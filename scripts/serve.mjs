@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { modelProxyFromEnvironment } from './model-proxy.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.gif': 'image/gif', '.wasm': 'application/wasm', '.md': 'text/plain; charset=utf-8' }
+const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.gif': 'image/gif', '.webm': 'video/webm', '.wasm': 'application/wasm', '.md': 'text/plain; charset=utf-8' }
 const port = Number(process.env.PORT ?? 4173)
 const modelProxy = modelProxyFromEnvironment()
 export const server = createServer(async (req, res) => {
@@ -20,7 +20,7 @@ export const server = createServer(async (req, res) => {
     const rel = relative(root, target)
     if (rel === '..' || rel.startsWith(`..${sep}`) || rel.split(sep).some(part => part.startsWith('.'))) { res.writeHead(403).end(); return }
     const source = await readFile(target)
-    res.writeHead(200, { 'Content-Type': mime[extname(target)] ?? 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache', 'Content-Security-Policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; frame-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'none'; frame-ancestors 'self'" })
+    res.writeHead(200, { 'Content-Length': source.length, 'Content-Type': mime[extname(target)] ?? 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache', 'Content-Security-Policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; frame-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'none'; frame-ancestors 'self'" })
     res.end(req.method === 'HEAD' ? undefined : source)
   } catch { res.writeHead(404).end('Not found') }
 })

@@ -11,8 +11,6 @@
 
 [**快速开始**](#-快速开始) · [**AI 绘图**](https://kanjieteam.github.io/kjdraw/ai/) · [**在线编辑器**](https://kanjieteam.github.io/kjdraw/) · [**文档**](https://kanjieteam.github.io/kjdraw/docs/latest/) · [**贡献技能包**](docs/contributing-skills.zh-CN.md) · [English](README.md)
 
-**v1.1** · [体验安装板与孔位表联动](https://kanjieteam.github.io/kjdraw/examples/engineering/index.html?lang=zh) · [Agent 提案审批](docs/engineering-agent.md) · [Excel 和 CSV 批量制图](docs/drawing-data.md) · [验图与差异对比](docs/drawing-review.md)
-
 [![GitHub release](https://img.shields.io/github/v/release/KanJieTeam/kjdraw?include_prereleases&style=flat-square&labelColor=30363d&color=2863f0)](https://github.com/KanJieTeam/kjdraw/releases)
 [![npm](https://img.shields.io/npm/v/@kanjieteam/kjdraw?style=flat-square&label=npm&labelColor=30363d&color=2863f0)](https://www.npmjs.com/package/@kanjieteam/kjdraw)
 [![License](https://img.shields.io/badge/license-Apache_2.0-2863f0?style=flat-square&labelColor=30363d)](LICENSE)
@@ -20,11 +18,11 @@
 </div>
 
 <p align="center">
-  <a href="https://kanjieteam.github.io/kjdraw/docs/media/ai-geology-live-20261003/">
-    <img src="docs/media/ai-geology-live-20261003/synthetic-live-model-highlights-color.gif" alt="真实 DeepSeek 在同一张合成地质剖面中完成十轮审阅修改、撤销重做和 DXF 重开" width="100%" />
+  <a href="https://kanjieteam.github.io/kjdraw/docs/media/fixture-plate/zh.html">
+    <img src="docs/media/fixture-plate/zh.gif" alt="用一句话生成多孔夹具板，审批后修改图名、撤销、重做，导出 DXF 再打开选取图元" width="100%" />
   </a>
   <br/>
-  <sub>真实 DeepSeek · 同一张合成剖面，十轮修改 · 精简录屏。<a href="https://kanjieteam.github.io/kjdraw/docs/media/ai-geology-live-20261003/">完整录屏与检查结果 ↗</a></sub>
+  <sub>「帮我画张多孔铝合金夹具板的加工图，尺寸你定。」 <a href="https://kanjieteam.github.io/kjdraw/docs/media/fixture-plate/zh.html">看实录，下载 DXF ↗</a></sub>
 </p>
 
 ## 画出来，还能继续改
@@ -57,10 +55,18 @@ npx skills add KanJieTeam/kjdraw -g
 | 能力 | 当前范围 |
 | --- | --- |
 | **读懂现有图纸** | 已提供：对支持的对象进行分页读取、空间与属性查询、在线图档/KJD 内稳定的对象 ID、图层、块引用、拓扑和修改影响分析；DXF 重新导入可能生成新的内部 ID |
+| **图纸与表格联动** | [拖动安装板上的孔](https://kanjieteam.github.io/kjdraw/examples/engineering/index.html?lang=zh)，坐标表同步更新。也可以直接修改表格移动孔位，保存为 KJD 后可继续联动编辑 |
+| **批量制图** | [用 Excel、CSV 或 JSON 生成图纸](docs/drawing-data.md)，导出 DXF 前可[检查图纸、对比修订前后的差异](docs/drawing-review.md) |
 | **高层工程成图** | 示例工作流：机械加工图、建筑平面图、场地与管线图、道路平纵横、钻孔柱状图、地质剖面图、统计柱状图／条形图和折线图；完整生产流程仍在验证 |
 | **多轮改图** | 已提供部分命令：对支持的对象及组合进行定位、移动、复制、旋转、缩放、偏移、拉伸、延长、改文字、换图层和删除；真实模型多轮任务仍需验证 |
-| **审核与修订** | 已提供：绑定图纸版本的修改提案、真人审批、单事务提交、撤销，以及在支持范围内保存和重开检查 |
+| **审核与修订** | 已提供：绑定图纸版本的修改提案、[审批流程](docs/engineering-agent.md)、单事务提交、撤销，以及在支持范围内保存和重开检查 |
 | **嵌入你的产品** | 已提供：同一引擎的 TypeScript/JavaScript SDK、React、Vue、完整编辑器、CLI、MCP 和本地文件工作流 |
+
+### 用 107,213 条线的纽约城市图实测大图编辑
+
+[观看原速录屏](https://kanjieteam.github.io/kjdraw/docs/media/lower-manhattan/zh.html) · [计时与测试条件](docs/large-dxf.md#lower-manhattan-recording)
+
+[![纽约市开放数据转成的 DXF，展示下曼哈顿和布鲁克林的建筑、道路与桥梁](docs/media/lower-manhattan/fit.png)](https://kanjieteam.github.io/kjdraw/docs/media/lower-manhattan/zh.html)
 
 ## KJDraw 适合你吗？
 

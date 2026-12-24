@@ -14,7 +14,6 @@ import { validateSyntheticGifManifest, planSyntheticGifCuts } from '../scripts/e
 const root = fileURLToPath(new URL('../', import.meta.url))
 const directory = resolve(root, 'docs/media/ai-geology-live-20261003')
 const pageFile = resolve(directory, 'index.html')
-const pageUrl = 'https://kanjieteam.github.io/kjdraw/docs/media/ai-geology-live-20261003/'
 const gifName = 'synthetic-live-model-highlights.gif'
 const readmeGifName = 'synthetic-live-model-highlights-color.gif'
 const videoName = 'synthetic-live-model-workflow.webm'
@@ -44,20 +43,11 @@ async function evidence() {
   return { manifest, prepared, cutlist }
 }
 
-test('both public README heroes link the published color GIF to its full recording evidence page', async () => {
-  // The README uses the color variant; the original GIF below stays bound to
-  // its byte-exact recording cutlist and provenance checks.
-  const expectedImage = `docs/media/ai-geology-live-20261003/${readmeGifName}`
-  for (const file of ['README.md', 'README.zh-CN.md']) {
-    const source = await text(resolve(root, file))
-    const links = [...source.matchAll(/<a\b[^>]*\bhref=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)]
-    const heroes = links.filter(link => [...link[2].matchAll(/<img\b[^>]*\bsrc=["']([^"']+)["']/gi)]
-      .some(image => image[1] === expectedImage))
-    assert.equal(heroes.length, 1, `${file}: exactly one actual recording hero is required`)
-    assert.equal(heroes[0][1], pageUrl, `${file}: hero must open the evidence page, not an unrelated editor`)
-    await regularFile(resolve(root, expectedImage))
-    await regularFile(pageFile)
-  }
+test('archived color highlight and evidence page remain available after the README feature changes', async () => {
+  const file = resolve(directory, readmeGifName)
+  assert.equal((await regularFile(file)).size, 2028600)
+  assert.equal(await sha(file), '7765817ac69bcd1c523f7617392b4b8e52b3f240acb3f64a53c094281196bbf3')
+  await regularFile(pageFile)
 })
 
 test('public evidence page preserves its original CSS rules in a self-hosted file and reuses the existing SVG favicon', async () => {

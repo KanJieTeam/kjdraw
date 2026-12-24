@@ -7,3 +7,7 @@
 docs/benchmarks/**/*.dxf -text
 # Keep actual recorded DXF downloads byte-identical in the public evidence.
 docs/media/ai-geology-live-20261003/*.dxf binary
+docs/media/fixture-plate/*.dxf binary
+docs/media/fixture-plate/*.webm binary
+docs/media/fixture-plate/*.gif binary
+docs/media/lower-manhattan/*.webm binary

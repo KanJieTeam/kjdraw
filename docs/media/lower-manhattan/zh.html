@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>纽约下曼哈顿的 107,213 条线 · KJDraw</title>
+  <link rel="icon" href="../../assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../fixture-plate/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="../../../"><img src="../../assets/mark.svg" width="28" height="28" alt="">KJDraw</a>
+    <nav><a href="index.html">English</a><a href="../../../">打开编辑器 ↗</a></nav>
+  </header>
+  <main>
+    <h1>纽约下曼哈顿的 107,213 条线</h1>
+    <p class="prompt">纽约市开放地理数据转成的 DXF。原速查看线框逐步加载，放大至一栋建筑，再框选并移动 8 条线。</p>
+    <video controls playsinline preload="metadata" width="1440" height="900" poster="fit.png" aria-label="大图导入与编辑原速实录">
+      <source src="open-edit.webm" type="video/webm">
+      <a href="open-edit.webm">打开视频</a>
+    </video>
+    <div class="actions">
+      <a class="button" download href="open-edit.webm">下载原速视频</a>
+      <a href="run.json">计时与坐标核验</a>
+      <a href="https://github.com/KanJieTeam/kjdraw/blob/main/docs/large-dxf.md">性能测试说明</a>
+    </div>
+    <section>
+      <h2>从选定文件到可编辑</h2>
+      <p>本次从文件选择事件开始计时，108 毫秒观察到首次预览更新，4.576 秒后编辑器就绪。再等两个动画帧，分别为 140 毫秒和 4.583 秒。这些时间来自浏览器事件，屏幕实际显示可能有延迟。</p>
+      <p>本次由 Playwright 操作 Windows 上的 Chrome 159，处理器为 Intel Core i9-13900HX。KJDraw 使用 Rust/WASM 和一个导入 Worker。打开文件前已关闭对象捕捉，开启时密集图纸上的鼠标悬停仍可能卡顿。此处展示单次实录。</p>
+      <p>图纸有 11 个非空图层。选中的 8 条线向东移动 4 米、向南移动 2 米，随后撤销、重做、再次撤销，最终恢复原位。6 个检查点分别核对了 16 个端点，全部符合预期。</p>
+      <h2>地图来源与转换</h2>
+      <p>数据来自纽约市 NYC Open Data，覆盖下曼哈顿、东河及布鲁克林部分区域。演示用 DXF 由公开地理要素转换而来，纽约市提供的是地理数据。</p>
+      <p><a href="https://data.cityofnewyork.us/d/5zhs-2jue">建筑</a> · <a href="https://data.cityofnewyork.us/d/i36f-5ih7">道路</a> · <a href="https://data.cityofnewyork.us/d/y6ja-fw4f">公园</a> · <a href="https://data.cityofnewyork.us/d/6hbv-tek4">水工构筑物</a> · <a href="https://data.cityofnewyork.us/d/59xk-wagz">岸线</a> · <a href="https://data.cityofnewyork.us/d/ue2e-9jm2">广场</a> · <a href="https://data.cityofnewyork.us/d/r9cu-9r7b">交通构筑物</a> · <a href="https://data.cityofnewyork.us/d/anc7-97cy">铁路</a></p>
+      <p>经纬度用局部近似换算为米，裁取 3,980 × 2,480 米窗口，以 0.02 米容差简化轮廓并逐段写入 LINE。建筑按屋顶高度分层。图元数量按线段统计，仅用于演示编辑性能。 <a href="https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje">数据使用条款</a></p>
+    </section>
+  </main>
+</body>
+</html>

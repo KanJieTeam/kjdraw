@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>一句话画出可编辑的夹具板 · KJDraw</title>
+  <link rel="icon" href="../../assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="../../../"><img src="../../assets/mark.svg" width="28" height="28" alt="">KJDraw</a>
+    <nav><a href="index.html">English</a><a href="../../../ai/">体验 AI 绘图 ↗</a></nav>
+  </header>
+  <main>
+    <h1>一句话画出可编辑的夹具板</h1>
+    <p class="prompt">「帮我画张多孔铝合金夹具板的加工图，尺寸你定。」</p>
+    <video controls playsinline preload="metadata" width="1360" height="800" aria-label="KJDraw 与 DeepSeek 浏览器实录">
+      <source src="zh.webm" type="video/webm">
+      <a href="zh.webm">打开录屏</a>
+    </video>
+    <div class="actions">
+      <a class="button" download href="zh-restored.dxf">下载最终 DXF</a>
+      <a download href="zh-created.dxf">初版 DXF</a>
+      <a download href="zh.webm">下载视频</a>
+      <a href="recordings.json">验收数据</a>
+    </div>
+    <section>
+      <h2>第二轮只改图名</h2>
+      <p>首轮审批后，图纸包含 84 个模型空间图元，其中有 8 个原生尺寸。第二句是“把图名改成「工作台定位板」。”只有一个文字对象变化，其余 83 个图元保持不变。</p>
+      <p>撤销再重做，导出的 DXF 与修订版逐字节一致。ezdxf 独立回读未发现错误或修复项。编辑器还统计尺寸块内的图元，因此显示的总数会更高。</p>
+      <h2>录制说明</h2>
+      <p>Playwright 操作 KJDraw 网页并点击审批按钮，通过官方接口调用真实 DeepSeek Flash。视频从连接配置完成后开始，结尾接上在独立编辑器中打开下载文件的实录。首页动图经过裁切、加字幕、突出鼠标和缩短等待。中英文分别录制。</p>
+      <p>图纸采用模型选择的示例尺寸。实际加工前请复核设计、尺寸和标注。</p>
+    </section>
+  </main>
+</body>
+</html>

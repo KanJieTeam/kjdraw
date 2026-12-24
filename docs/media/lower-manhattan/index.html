@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>107,213 lines in Lower Manhattan · KJDraw</title>
+  <link rel="icon" href="../../assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../fixture-plate/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="../../../"><img src="../../assets/mark.svg" width="28" height="28" alt="">KJDraw</a>
+    <nav><a href="zh.html">中文</a><a href="../../../">Open editor ↗</a></nav>
+  </header>
+  <main>
+    <h1>107,213 lines in Lower Manhattan</h1>
+    <p class="prompt">A real-time browser capture of a DXF made from NYC Open Data. Watch the preview fill in, then zoom to a building and move eight lines.</p>
+    <video controls playsinline preload="metadata" width="1440" height="900" poster="fit.png" aria-label="Real-time import and edit">
+      <source src="open-edit.webm" type="video/webm">
+      <a href="open-edit.webm">Open recording</a>
+    </video>
+    <div class="actions">
+      <a class="button" download href="open-edit.webm">Download recording</a>
+      <a href="run.json">Timing and geometry checks</a>
+      <a href="https://github.com/KanJieTeam/kjdraw/blob/main/docs/large-dxf.md">Benchmark guide</a>
+    </div>
+    <section>
+      <h2>From file selection to editing</h2>
+      <p>In this run the first preview update arrived at 108 ms and the editor reported ready at 4.576 s. Timing starts at the file input change event. After two animation frames the corresponding samples were 140 ms and 4.583 s. These are browser event timings, not direct display measurements.</p>
+      <p>Playwright controlled Chrome 159 on Windows with an Intel Core i9-13900HX. KJDraw used its Rust/WASM backend and one import Worker. Object snap was turned off before opening the file. With snap on, hovering over a dense scene can still stall the editor. This is one recorded run.</p>
+      <p>The drawing has 11 populated layers. The eight selected lines move 4 m east and 2 m south. Undo, redo and a final undo return the drawing to its original position. All 16 endpoints matched expectations at each of six checkpoints.</p>
+      <h2>Map sources and conversion</h2>
+      <p>City of New York, NYC Open Data. The map covers Lower Manhattan, the East River and part of Brooklyn. KJDraw converted public geographic features to an illustrative local DXF. The city did not supply this CAD file.</p>
+      <p><a href="https://data.cityofnewyork.us/d/5zhs-2jue">Buildings</a> · <a href="https://data.cityofnewyork.us/d/i36f-5ih7">Roadbeds</a> · <a href="https://data.cityofnewyork.us/d/y6ja-fw4f">Parks</a> · <a href="https://data.cityofnewyork.us/d/6hbv-tek4">Waterfront structures</a> · <a href="https://data.cityofnewyork.us/d/59xk-wagz">Shoreline</a> · <a href="https://data.cityofnewyork.us/d/ue2e-9jm2">Plazas</a> · <a href="https://data.cityofnewyork.us/d/r9cu-9r7b">Transport structures</a> · <a href="https://data.cityofnewyork.us/d/anc7-97cy">Rail</a></p>
+      <p>We projected longitude and latitude onto approximate local meter axes, clipped a 3,980 × 2,480 m window, simplified outlines at 0.02 m and wrote individual LINE entities. Buildings are grouped by roof height. Counts refer to segments, not buildings. This view is for performance testing only. <a href="https://data.cityofnewyork.us/stories/s/Terms-of-Use/k9k7-3cje">NYC Open Data terms</a></p>
+    </section>
+  </main>
+</body>
+</html>

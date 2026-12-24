@@ -1,0 +1,196 @@
+{
+  "application": "KJDraw 1.1.0",
+  "browser": "159.0.8154.112",
+  "platform": "Windows",
+  "cpu": "Intel Core i9-13900HX",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "backend": "Rust/WASM",
+  "workers": 1,
+  "objectSnap": false,
+  "file": {
+    "filename": "Lower-Manhattan-OTI.dxf",
+    "bytes": 6827594,
+    "sha256": "1bd61e726472338ab22d104e53247f1bbee0d3cd97011c83167599f58179d396",
+    "count": 107213,
+    "tally": {
+      "LINE": 107213
+    }
+  },
+  "screenCapture": {
+    "trimmedStartupFrames": 56,
+    "fps": 25,
+    "speed": 1,
+    "sourceSHA256": "3ea95b1076ec2049f5c391303452356c2a6fb95ef5e3e01d5fdccf6f4b314958",
+    "publishedSHA256": "d2a49aa688829f902e3b3d5196573c50b15651f3aecddc8697d029b40cc5a58f",
+    "posterSHA256": "cc574f5d1fa7644a783b53e0592bf2978a96c348ad087f5072d5430aa88cc108"
+  },
+  "sources": {
+    "buildings": "5zhs-2jue",
+    "roads": "i36f-5ih7",
+    "parks": "y6ja-fw4f",
+    "shore": "59xk-wagz",
+    "structures": "r9cu-9r7b",
+    "piers": "6hbv-tek4",
+    "plaza": "ue2e-9jm2",
+    "rail": "anc7-97cy"
+  },
+  "conversion": {
+    "source": "NYC Open Data",
+    "originLonLat": [
+      -74.0224,
+      40.69925
+    ],
+    "approximateMetersPerDegree": [
+      84500,
+      111055
+    ],
+    "windowMeters": [
+      3980,
+      2480
+    ],
+    "simplificationMeters": 0.02,
+    "precisionMeters": 0.01,
+    "layers": {
+      "ROAD": 50169,
+      "MID": 13125,
+      "LOW": 18101,
+      "HIGH": 4833,
+      "TOWER": 1954,
+      "PARK": 8638,
+      "PIER": 3249,
+      "SHORE": 1382,
+      "PLAZA": 3496,
+      "BRIDGE": 2109,
+      "TRACK": 157
+    },
+    "sourceFeatures": {
+      "roads": 1805,
+      "houses": 4717,
+      "parks": 310,
+      "piers": 83,
+      "shore": 3,
+      "plaza": 118,
+      "structures": 49,
+      "rail": 21
+    }
+  },
+  "independentRead": {
+    "tool": "ezdxf 1.4.4",
+    "modelSpace": 107213,
+    "errors": 0,
+    "fixes": 0
+  },
+  "timingOrigin": "File input change. One run. Preview and ready are DOM observations. The following frame samples wait for two animation callbacks.",
+  "timing": {
+    "previewFrames": 11,
+    "firstPreviewMs": 108.2,
+    "previewPaintedByMs": 140.1,
+    "editableMs": 4576,
+    "editablePaintedByMs": 4582.9
+  },
+  "moveMeters": [
+    4,
+    -2
+  ],
+  "checks": [
+    {
+      "name": "selection",
+      "revision": 1,
+      "moved": false,
+      "handles": [
+        "11D71",
+        "11D72",
+        "11D73",
+        "11D74",
+        "11D75",
+        "11D76",
+        "11D77",
+        "11D78"
+      ],
+      "sourceVerticesMatched": 16
+    },
+    {
+      "name": "moved",
+      "revision": 2,
+      "moved": true,
+      "handles": [
+        "11D71",
+        "11D72",
+        "11D73",
+        "11D74",
+        "11D75",
+        "11D76",
+        "11D77",
+        "11D78"
+      ],
+      "sourceVerticesMatched": 16
+    },
+    {
+      "name": "undo",
+      "revision": 3,
+      "moved": false,
+      "handles": [
+        "11D71",
+        "11D72",
+        "11D73",
+        "11D74",
+        "11D75",
+        "11D76",
+        "11D77",
+        "11D78"
+      ],
+      "sourceVerticesMatched": 16
+    },
+    {
+      "name": "redo",
+      "revision": 4,
+      "moved": true,
+      "handles": [
+        "11D71",
+        "11D72",
+        "11D73",
+        "11D74",
+        "11D75",
+        "11D76",
+        "11D77",
+        "11D78"
+      ],
+      "sourceVerticesMatched": 16
+    },
+    {
+      "name": "restore",
+      "revision": 5,
+      "moved": false,
+      "handles": [
+        "11D71",
+        "11D72",
+        "11D73",
+        "11D74",
+        "11D75",
+        "11D76",
+        "11D77",
+        "11D78"
+      ],
+      "sourceVerticesMatched": 16
+    },
+    {
+      "name": "final",
+      "revision": 5,
+      "moved": false,
+      "handles": [
+        "11D71",
+        "11D72",
+        "11D73",
+        "11D74",
+        "11D75",
+        "11D76",
+        "11D77",
+        "11D78"
+      ],
+      "sourceVerticesMatched": 16
+    }
+  ]
+}

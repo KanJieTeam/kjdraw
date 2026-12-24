@@ -1,7 +1,9 @@
+import { KJDRAW_VERSION } from '../../packages/kjdraw-sdk/src/version.js'
+
 const messages = {
   en: {
     output: 'OUTPUT', outputLayout: 'Output layout', pageSetup: 'Page setup', dimensionStyles: 'Dimension styles', textStyles: 'Text styles', printDrawing: 'Print / PDF',
-    preview: '1.0 RELEASE CANDIDATE', docs: 'Documentation ↗', github: 'GitHub ↗', settings: 'Settings', settingsTitle: 'Keyboard shortcut settings', language: '中文',
+    preview: `v${KJDRAW_VERSION}`, docs: 'Documentation ↗', github: 'GitHub ↗', settings: 'Settings', settingsTitle: 'Keyboard shortcut settings', language: '中文',
     open: 'Open DWG / DXF / KJD / KJP', openShort: 'Open', dwgProviderShort: 'DWG service', dwgProviderTitle: 'Configure the browser-only DWG conversion service address', fileOpenErrorTitle: 'Could not open file', fileOpenRetry: 'Choose another file', dismiss: 'Dismiss', snapshot: 'Snapshot', save: 'Download KJP', saveShort: 'Save KJP', saveLocalShort: 'Save local', export: 'Export DXF ↗', exportShort: 'DXF', memory: 'In memory', file: 'FILE', view: 'VIEW', construct: 'CONSTRUCT',
     home: 'HOME', draw: 'DRAW', modify: 'MODIFY', inspect: 'INSPECT', command: 'COMMAND', undo: 'Undo', redo: 'Redo',
     layout: 'Workbench layout', layout_classic: 'Classic', layout_compact: 'Compact', layout_focus: 'Focus',
@@ -33,7 +35,7 @@ const messages = {
   },
   zh: {
     output: '出图', outputLayout: '出图布局', pageSetup: '页面设置', dimensionStyles: '标注样式', textStyles: '文字样式', printDrawing: '打印 / PDF',
-    preview: '1.0 候选版', docs: '开发文档 ↗', github: 'GitHub ↗', settings: '设置', settingsTitle: '快捷键设置', language: 'EN',
+    preview: `v${KJDRAW_VERSION}`, docs: '开发文档 ↗', github: 'GitHub ↗', settings: '设置', settingsTitle: '快捷键设置', language: 'EN',
     open: '打开 DWG / DXF / KJD / KJP', openShort: '打开', dwgProviderShort: 'DWG 服务', dwgProviderTitle: '配置仅保存在当前浏览器的 DWG 转换服务地址', fileOpenErrorTitle: '无法打开文件', fileOpenRetry: '重新选择文件', dismiss: '关闭', snapshot: '快照', save: '下载 KJP', saveShort: '保存 KJP', saveLocalShort: '保存到本地', export: '导出 DXF ↗', exportShort: '导出 DXF', memory: '仅在内存中', file: '文件', view: '视图', construct: '构造',
     home: '常用', draw: '绘图', modify: '修改', inspect: '测量', command: '命令行', undo: '撤销', redo: '重做',
     layout: '工作台布局', layout_classic: '经典布局', layout_compact: '紧凑布局', layout_focus: '专注布局',

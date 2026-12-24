@@ -11,8 +11,6 @@ that stay editable, verifiable, undoable, and reopenable.
 
 [**Quick start**](#-quick-start) · [**Try with AI**](https://kanjieteam.github.io/kjdraw/ai/) · [**Live editor**](https://kanjieteam.github.io/kjdraw/) · [**Docs**](https://kanjieteam.github.io/kjdraw/docs/latest/) · [**Contribute Skills**](docs/contributing-skills.md) · [简体中文](README.zh-CN.md)
 
-**v1.1** · [Edit a mounting plate](https://kanjieteam.github.io/kjdraw/examples/engineering/index.html) · [Agent approvals](docs/engineering-agent.md) · [Draw from Excel or CSV](docs/drawing-data.md) · [Audit and compare](docs/drawing-review.md)
-
 [![GitHub release](https://img.shields.io/github/v/release/KanJieTeam/kjdraw?include_prereleases&style=flat-square&labelColor=30363d&color=2863f0)](https://github.com/KanJieTeam/kjdraw/releases)
 [![npm](https://img.shields.io/npm/v/@kanjieteam/kjdraw?style=flat-square&label=npm&labelColor=30363d&color=2863f0)](https://www.npmjs.com/package/@kanjieteam/kjdraw)
 [![License](https://img.shields.io/badge/license-Apache_2.0-2863f0?style=flat-square&labelColor=30363d)](LICENSE)
@@ -20,11 +18,11 @@ that stay editable, verifiable, undoable, and reopenable.
 </div>
 
 <p align="center">
-  <a href="https://kanjieteam.github.io/kjdraw/docs/media/ai-geology-live-20261003/">
-    <img src="docs/media/ai-geology-live-20261003/synthetic-live-model-highlights-color.gif" alt="Real DeepSeek session: ten reviewed edits to one synthetic geological section, followed by undo, redo and DXF reopening" width="100%" />
+  <a href="https://kanjieteam.github.io/kjdraw/docs/media/fixture-plate/">
+    <img src="docs/media/fixture-plate/en.gif" alt="One prompt creates a fixture plate. Review it, change the title, undo, redo and reopen the DXF to select individual objects." width="100%" />
   </a>
   <br/>
-  <sub>Real DeepSeek · ten edits on one synthetic section · condensed recording. <a href="https://kanjieteam.github.io/kjdraw/docs/media/ai-geology-live-20261003/">Full recording and checks ↗</a></sub>
+  <sub>“Draw a multi-hole aluminum fixture plate. You choose the dimensions.” <a href="https://kanjieteam.github.io/kjdraw/docs/media/fixture-plate/">Watch the recording and get the DXF ↗</a></sub>
 </p>
 
 ## Draw it. Then keep editing it.
@@ -57,10 +55,18 @@ Prefer not to install? [Try with AI](https://kanjieteam.github.io/kjdraw/ai/) in
 | Workflow | Current scope |
 | --- | --- |
 | **Understand existing drawings** | Available: paged reads, spatial and property queries, stable IDs within a live/KJD document, layers, block references, topology and change-impact inspection for supported objects. DXF reimport may assign new internal IDs |
+| **Edit linked parts** | [Move a mounting hole](https://kanjieteam.github.io/kjdraw/examples/engineering/index.html?lang=en) and see the coordinate table update, or edit the row to move the hole. Keep the links in KJD |
+| **Automate drawing production** | [Draw from Excel, CSV or JSON](docs/drawing-data.md), then [audit and compare revisions](docs/drawing-review.md) before exporting DXF |
 | **Generate engineering drawings** | Sample workflows: manufacturing parts, floor plans, site and utility plans, road alignments, borehole logs, geological sections and charts. Complete production workflows are still being validated |
 | **Keep editing through conversation** | Available command subset: select, move, copy, rotate, scale, offset, stretch, lengthen, edit text, change layers and delete for supported objects and combinations; model-guided multi-turn tasks still need real-world validation |
-| **Review and revise safely** | Available: revision-bound proposals, human approval, one-transaction changes, undo and save/reopen checks for the supported workflow |
+| **Review and revise safely** | Available: revision-bound proposals, [host approval](docs/engineering-agent.md), one-transaction changes, undo and save/reopen checks for the supported workflow |
 | **Embed CAD in your product** | Available: TypeScript/JavaScript SDK, React and Vue components, packaged editor, CLI, MCP and local file workflows on the same engine |
+
+### Open and edit a 107,213-line city map
+
+[Watch the real-time recording](https://kanjieteam.github.io/kjdraw/docs/media/lower-manhattan/) · [Timing and test conditions](docs/large-dxf.md#lower-manhattan-recording)
+
+[![Lower Manhattan and Brooklyn in KJDraw, with streets, buildings and bridges from NYC Open Data](docs/media/lower-manhattan/fit.png)](https://kanjieteam.github.io/kjdraw/docs/media/lower-manhattan/)
 
 ## Is KJDraw right for you?
 

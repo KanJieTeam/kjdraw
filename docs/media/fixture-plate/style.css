@@ -1,0 +1,15 @@
+* { box-sizing: border-box }
+body { margin: 0 auto; max-width: 1080px; padding: 0 4% 5rem; color: #162132; font: 16px/1.65 system-ui, sans-serif }
+a { color: #1c53c0; text-decoration: none }
+a:hover { text-decoration: underline }
+header, nav, .brand, .actions { display: flex; align-items: center; gap: 1.35rem; flex-wrap: wrap }
+header { justify-content: space-between; padding: 1.1rem 0; border-bottom: 1px solid #dee3eb; font-size: .9rem }
+.brand { font-weight: 750; font-size: 1.25rem; gap: .5rem; color: inherit }
+h1 { margin: 2.25rem 0 .6rem; font-size: clamp(1.75rem,4vw,2.85rem); line-height: 1.2; letter-spacing: -.025em }
+.prompt { margin: .8rem 0 1.75rem; color: #415570; font-size: 1.15rem }
+video { display: block; width: 100%; height: auto; background-color: #081016; border: 1px solid #d4dce6; border-radius: .6rem }
+.actions { padding: 1.4rem 0; gap: 1rem 1.6rem; border-bottom: 1px solid #dee3eb; font-size: .95rem }
+.button { background-color: #205bde; color: #fff; padding: .55rem 1.1rem; border-radius: .35rem; font-weight: 650 }
+section { max-width: 78ch }
+h2 { margin: 2rem 0 .6rem; font-size: 1.3rem }
+p { margin: .65rem 0 }

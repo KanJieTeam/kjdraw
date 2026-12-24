@@ -26,6 +26,14 @@ const drawing = await sdk.readDocument(file, {
 
 Use `try/finally` around the read to remove custom previews on success, cancellation or error. A host can omit both callbacks. `readDocument` registers the finished drawing with the SDK. Release it with `sdk.closeDocument(drawing.id)` when closing a tab.
 
+## Lower Manhattan recording
+
+[Watch the browser at normal speed](https://kanjieteam.github.io/kjdraw/docs/media/lower-manhattan/) or inspect the [timing and geometry checks](media/lower-manhattan/run.json). The DXF was converted from eight [NYC Open Data](https://opendata.cityofnewyork.us/) datasets, including [building footprints](https://data.cityofnewyork.us/d/5zhs-2jue) and [roadbeds](https://data.cityofnewyork.us/d/i36f-5ih7). The video page links every source. It shows 107,213 individual line segments across 11 populated layers. This workload exercises line geometry. Drawings containing blocks, hatches or text may behave differently.
+
+On one Windows laptop with Chrome 159 and an i9-13900HX, preview updates started 108 ms after the file input changed. The editor left its busy state after 4.576 s. Two animation frames later the elapsed times were 140 ms and 4.583 s respectively. The editor was already loaded and used Rust/WASM with a module Worker. Object snap was disabled before import. With snap enabled, hover can still trigger an expensive scan of the drawing. The recording keeps the import and edits at their original speed. Only the first 2.24 s of browser startup were trimmed.
+
+The separate benchmark below uses generated geometry so repeated runs can compare the exact same inputs.
+
 ## Worker selection
 
 - `'auto'` is the default. A browser File or Blob of at least 1 MiB uses a dedicated module Worker. An unavailable Worker or bootstrap failure falls back to the cooperative reader. A failed import after startup propagates its error without replaying the file.

@@ -1,0 +1,122 @@
+{
+  "sourceCommit": "781588bb406b5553fc331dd0b8fd19f4b6b56be0",
+  "model": "deepseek-flash",
+  "endpoint": "https://api.deepseek.com/chat/completions",
+  "review": "Playwright clicked approval in the web app for two synthetic requests per session.",
+  "scope": "Selected independent browser recordings. GIFs are captioned highlights. Videos trim connection setup and append a separate editor session. Dimensions are illustrative.",
+  "validator": "ezdxf 1.4.4",
+  "sessions": {
+    "en": {
+      "prompts": [
+        "Draw a multi-hole aluminum fixture plate. You choose the dimensions.",
+        "Change the drawing title to Workbench Fixture."
+      ],
+      "modelResponses": 5,
+      "eventsMs": {
+        "connected": 899,
+        "input": 4981,
+        "thinking": 7141,
+        "preview": 16028,
+        "approved": 18790,
+        "zoom": 21398,
+        "created": 23725,
+        "followup": 29852,
+        "preview2": 41378,
+        "revision": 44672,
+        "revised": 47066,
+        "undo": 49097,
+        "redo": 50956,
+        "restored": 53100,
+        "done": 53806
+      },
+      "sha256": {
+        "en-created.dxf": "09264d2081a7ea8203dd0a6839456bb07c2dc9553c54092d0b559871375660c3",
+        "en-restored.dxf": "c72e44da6ed9470998653f90d2607dfca7492ca2c124fed26f0c934145644efa",
+        "en.gif": "e3810ac4589cf81a7e1b4fd1dc75e6919c8259044d0ab10d4df7fc89a6894c11",
+        "en.webm": "1f319db80546eec7ba5a05e7106ae52f0379dfe398fe9632a0b54d760ae052f5"
+      },
+      "sha256BeforeUndo": "c72e44da6ed9470998653f90d2607dfca7492ca2c124fed26f0c934145644efa",
+      "created": {
+        "modelSpace": 106,
+        "types": {
+          "LWPOLYLINE": 4,
+          "TEXT": 15,
+          "LINE": 62,
+          "DIMENSION": 8,
+          "CIRCLE": 17
+        },
+        "errors": 0,
+        "repairs": 0
+      },
+      "changedTitleHandle": "74",
+      "restored": {
+        "modelSpace": 106,
+        "types": {
+          "LWPOLYLINE": 4,
+          "TEXT": 15,
+          "LINE": 62,
+          "DIMENSION": 8,
+          "CIRCLE": 17
+        },
+        "errors": 0,
+        "repairs": 0
+      }
+    },
+    "zh": {
+      "prompts": [
+        "帮我画张多孔铝合金夹具板的加工图，尺寸你定。",
+        "把图名改成「工作台定位板」。"
+      ],
+      "modelResponses": 4,
+      "eventsMs": {
+        "connected": 958,
+        "input": 3842,
+        "thinking": 6024,
+        "preview": 17936,
+        "approved": 20732,
+        "zoom": 23374,
+        "created": 25698,
+        "followup": 28859,
+        "preview2": 38841,
+        "revision": 42162,
+        "revised": 44558,
+        "undo": 46466,
+        "redo": 48302,
+        "restored": 50450,
+        "done": 51165
+      },
+      "sha256": {
+        "zh-created.dxf": "a62cf7d0266b073300db767fe0e5a6f999ec0bf755c7c8b008712ba1960610d3",
+        "zh-restored.dxf": "8a9af38fe20779a1637151c1e90720ca88a106a195f16465cff9069906fb8782",
+        "zh.gif": "bc988d332f29f0887e26684143837971fcb55c8de3462ea36520daae9ee7ec67",
+        "zh.webm": "409f72154b573c84d7e8fe28d61472fa2fe2337d715ccf025eea815e9fdac517"
+      },
+      "sha256BeforeUndo": "8a9af38fe20779a1637151c1e90720ca88a106a195f16465cff9069906fb8782",
+      "created": {
+        "modelSpace": 84,
+        "types": {
+          "LWPOLYLINE": 4,
+          "TEXT": 15,
+          "LINE": 46,
+          "DIMENSION": 8,
+          "CIRCLE": 11
+        },
+        "errors": 0,
+        "repairs": 0
+      },
+      "changedTitleHandle": "5E",
+      "restored": {
+        "modelSpace": 84,
+        "types": {
+          "LWPOLYLINE": 4,
+          "TEXT": 15,
+          "LINE": 46,
+          "DIMENSION": 8,
+          "CIRCLE": 11
+        },
+        "errors": 0,
+        "repairs": 0
+      }
+    }
+  }
+}

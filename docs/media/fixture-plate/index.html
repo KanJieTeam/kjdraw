@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>From one prompt to editable CAD · KJDraw</title>
+  <link rel="icon" href="../../assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="../../../"><img src="../../assets/mark.svg" width="28" height="28" alt="">KJDraw</a>
+    <nav><a href="zh.html">中文</a><a href="../../../ai/">Try with AI ↗</a></nav>
+  </header>
+  <main>
+    <h1>From one prompt to editable CAD</h1>
+    <p class="prompt">“Draw a multi-hole aluminum fixture plate. You choose the dimensions.”</p>
+    <video controls playsinline preload="metadata" width="1360" height="800" aria-label="KJDraw and DeepSeek browser recording">
+      <source src="en.webm" type="video/webm">
+      <a href="en.webm">Open the recording</a>
+    </video>
+    <div class="actions">
+      <a class="button" download href="en-restored.dxf">Download final DXF</a>
+      <a download href="en-created.dxf">Original DXF</a>
+      <a download href="en.webm">Video</a>
+      <a href="recordings.json">Verification data</a>
+    </div>
+    <section>
+      <h2>What changed</h2>
+      <p>The first approval produced 106 model-space objects, including eight native dimensions. The follow-up was “Change the drawing title to Workbench Fixture.” Only one text object changed. All other 105 objects retained their geometry and identity.</p>
+      <p>After undo and redo, the exported DXF matched the revised file byte for byte. Independent inspection with ezdxf found no errors or repairs. The editor also lists objects in dimension blocks, so its total differs from the model-space count.</p>
+      <h2>How this was recorded</h2>
+      <p>Playwright drove the KJDraw web app and clicked the approval controls in a synthetic example. The model was DeepSeek Flash via the official API. The video shows the session after connection setup, followed by the downloaded file opened in a separate editor session. The README highlight uses crops, captions, a pointer and shortened waits. English and Chinese are independent runs.</p>
+      <p>The model chose illustrative dimensions. Check the design and annotations before using any drawing for fabrication.</p>
+    </section>
+  </main>
+</body>
+</html>
