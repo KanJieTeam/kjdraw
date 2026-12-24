@@ -109,3 +109,27 @@ test('duplicate Locate zooms to the union of all rendered block instances and ma
     expect(await modelSvg.getAttribute('viewBox')).toBe(initial)
   } finally { await rm(directory, { recursive: true, force: true }) }
 })
+
+test('locating a revised title highlights glyph fills without thickening the text strokes', async ({ page }) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'kjdraw-review-title-'))
+  try {
+    const folder = path.resolve('docs/media/fixture-plate')
+    const report = await reviewDrawingFiles({
+      before: path.join(folder, 'zh-created.dxf'), after: path.join(folder, 'zh-restored.dxf'),
+      units: 'millimeter', scope: 'model', identity: 'same-lineage-handles',
+    })
+    expect(report.comparison.counts).toMatchObject({ modified: 1, unchanged: 83 })
+    const output = await writeReviewReport(report, directory)
+    await page.goto(pathToFileURL(output).href)
+    await page.getByRole('button', { name: 'Locate', exact: true }).click()
+    const titles = page.locator('svg .selected text')
+    await expect(titles).toHaveCount(2)
+    await expect(titles.last()).toHaveText('工作台定位板')
+    for (const title of await titles.all()) {
+      await expect(title).toHaveCSS('stroke', 'none')
+      await expect(title).toHaveCSS('fill', 'rgb(175, 68, 0)')
+    }
+    await page.getByRole('button', { name: 'Reset previews' }).click()
+    await expect(titles).toHaveCount(0)
+  } finally { await rm(directory, { recursive: true, force: true }) }
+})
