@@ -10,11 +10,13 @@ node packages/kjdraw-sdk/bin/kjdraw.mjs audit revised/drawing.kjd
 node packages/kjdraw-sdk/bin/kjdraw.mjs batch examples/engineering/plan.csv workshop
 ```
 
-Each batch writes an editable **drawing.kjd**, **drawing.dxf**, **drawing.svg**, **print.html** and **report.json**. Open the print page to preview or save a PDF from your browser. The plot fits the model on A3. Elevated points retain Z in KJD and DXF and project onto XY for plotting. The report lists projected point IDs, drawing changes, [audit findings and DXF verification](drawing-review.md). Review warnings before using a drawing. A failed DXF verification stops the batch before creating files.
+Each batch writes an editable **drawing.kjd**, **drawing.dxf**, **drawing.svg**, **print.html** and **report.json**. Open the print page to preview or save a PDF from your browser. The plot fits the model on A3. Elevated points retain Z in KJD and DXF and project onto XY for plotting. The report lists projected point IDs, drawing changes, [audit findings and DXF verification](drawing-review.md). Review warnings before using a drawing. A drawing audit error or failed DXF verification stops the batch before creating files.
+
+Use a visible, unlocked and printable model layer. Hidden content is excluded from the fitted plot window. The CLI rejects changes to non-printable entities. Compare successive revisions of the same KJD. Separately generated primitive drawings receive different entity IDs even when their coordinates match.
 
 ## Data format
 
-Use a UTF-8 CSV or TSV header, a JSON array of flat objects, or a single visible worksheet in an XLSX file. Use literal text and numbers. XLSX needs Python 3.9+ on PATH or an executable path in `KJDRAW_PYTHON`. Export values first if the workbook has formulas, merged cells or macros. The converter reads raw numbers and ignores display formats. Store identifiers with leading zeroes as text.
+Use a UTF-8 CSV or TSV header, a JSON array of flat objects, or a single visible worksheet in an XLSX file. Use literal text and numbers. XLSX needs Python 3.9+ on PATH or an executable path in `KJDRAW_PYTHON`. Export values first if the workbook has formulas, hidden rows or columns, merged cells or macros. The converter reads raw numbers and ignores display formats. Store identifiers with leading zeroes as text.
 
 Every row has a case-sensitive `kind`. Leave unused cells empty. New documents use millimeters. Dimensions and coordinates are in model units.
 

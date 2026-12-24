@@ -39,7 +39,7 @@ test('one transaction covers all recipes, custom handlers, abort and stale input
   const line = { kind: 'line', x: 10, y: 20, x2: 20, y2: 40 }
   const circle = { kind: 'circle', x: 10, y: 20, radius: 2 }
   const fingerprint = doc.fingerprint()
-  for (const bad of [{...circle,radius:-1},{...circle,x:'=A1'},{...line,extra:1},{kind:'eval'},{kind:'toString'}]) {
+  for (const bad of [{...line,x2:10,y2:20},{kind:'room',x:1e7,y:0,width:1e-20,height:500},{...circle,radius:-1},{...circle,x:'=A1'},{...line,extra:1},{kind:'eval'},{kind:'toString'}]) {
     await assert.rejects(applyDrawingData(doc,[line,bad]), /Row 2/)
     assert.equal(doc.fingerprint(), fingerprint)
   }
@@ -98,26 +98,64 @@ test('headless batch produces a printable, independently reopenable bundle and p
   assert.equal((await readdir(plan)).length,5)
 })
 
+test('batch refuses protected and non-printable target layers before writing files', async t => {
+  const dir = await mkdtemp(join(tmpdir(),'kjdraw-layer-'))
+  t.after(()=>rm(dir,{recursive:true,force:true}))
+  const base = join(dir,'source.kjd')
+  for (const payload of [{locked:true}, {visible:false}, {frozen:true}, {plottable:false}]) {
+    const doc = drawing()
+    await doc.transact('protect layer', tx => tx.updateObject(tx._draft().tables.layers.currentId, { payload }))
+    await writeFile(base, doc.serialize())
+    const result = cli('batch',example('plan.csv'),join(dir,'out'),'--base',base)
+    assert.notEqual(result.status,0)
+    assert.match(result.stderr,/protected layer|non-printable/)
+    assert.deepEqual(await readdir(dir),['source.kjd'])
+  }
+})
+
+test('hidden distant geometry cannot shrink the printable area', async t => {
+  const dir = await mkdtemp(join(tmpdir(),'kjdraw-window-'))
+  t.after(()=>rm(dir,{recursive:true,force:true}))
+  const base = join(dir,'source.kjd'), file = join(dir,'line.csv')
+  const doc = drawing()
+  await doc.transact('distant point', tx => {
+    const layer = tx.upsertTableRecord('layers',{ name:'HIDDEN', payload:{ visible:false } })
+    tx.createEntity('POINT',{ position:[500000,5000000], layerId:layer.id })
+  })
+  await writeFile(base,doc.serialize())
+  await writeFile(file,'kind,x,y,x2,y2\nline,0,0,100,0')
+  const plot = async (id,...args) => {
+    const out = join(dir,id)
+    run('batch',file,out,...args)
+    return (await readFile(join(out,'drawing.svg'),'utf8')).match(/<(?:path|line) [^>]+>/g)
+  }
+  const normal = await plot('normal')
+  assert.ok(normal?.length)
+  assert.deepEqual(await plot('far','--base',base),normal)
+})
+
 test('bounded XLSX reader resolves shared and inline strings and rejects formulas', async t => {
   const dir = await mkdtemp(join(tmpdir(),'kjdraw-xlsx-'))
   t.after(()=>rm(dir,{recursive:true,force:true}))
   const file = join(dir,'survey.xlsx')
   const python = process.env.KJDRAW_PYTHON || (process.platform === 'win32' ? 'python' : 'python3')
-  const generate = formula => {
+  const generate = (formula, hidden = false) => {
     const source = `from zipfile import ZipFile, ZIP_DEFLATED
 import sys
 ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 with ZipFile(sys.argv[1],"w",ZIP_DEFLATED) as z:
  z.writestr("xl/workbook.xml",f'<workbook xmlns="{ns}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Plan" r:id="rId2"/></sheets></workbook>')
  z.writestr("xl/_rels/workbook.xml.rels",'<Relationships><Relationship Id="rId2" Target="worksheets/sheet2.xml"/></Relationships>')
- z.writestr("xl/sharedStrings.xml",f'<sst xmlns="{ns}"><si><t>point</t></si></sst>')
- z.writestr("xl/worksheets/sheet2.xml",f'<worksheet xmlns="{ns}"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>kind</t></is></c><c r="B1" t="inlineStr"><is><t>x</t></is></c><c r="C1" t="inlineStr"><is><t>y</t></is></c></row><row r="2"><c r="A2" t="s"><v>0</v></c><c r="B2">${formula ? '<f>2+3</f>' : ''}<v>5</v></c><c r="C2"><v>7</v></c></row></sheetData></worksheet>')`
+ z.writestr("xl/sharedStrings.xml",f'<sst xmlns="{ns}"><si><r><t>po</t></r><r><t>int</t></r><rPh sb="0" eb="1"><t>reading</t></rPh></si></sst>')
+ z.writestr("xl/worksheets/sheet2.xml",f'<worksheet xmlns="{ns}">${hidden ? '<cols><col min="3" max="3" hidden="1"/></cols>' : ''}<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>kind</t><rPh sb="0" eb="1"><t>reading</t></rPh></is></c><c r="B1" t="inlineStr"><is><t>x</t></is></c><c r="C1" t="inlineStr"><is><t>y</t></is></c></row><row r="2"><c r="A2" t="s"><v>0</v></c><c r="B2">${formula ? '<f>2+3</f>' : ''}<v>5</v></c><c r="C2"><v>7</v></c></row></sheetData></worksheet>')`
     const result = spawnSync(python,['-I','-c',source,file],{encoding:'utf8',windowsHide:true})
     assert.equal(result.status,0,result.stderr)
   }
   generate(false)
   const output = join(dir,'out')
   assert.equal(run('batch',file,output).entities,1)
+  generate(false,true)
+  assert.match(cli('batch',file,join(dir,'bad')).stderr,/unhide/)
   generate(true)
   assert.match(cli('batch',file,join(dir,'bad')).stderr,/formula/)
   await writeFile(file,'not a spreadsheet')

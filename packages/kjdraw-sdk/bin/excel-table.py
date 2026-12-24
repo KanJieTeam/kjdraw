@@ -24,7 +24,10 @@ def read_part(archive, name):
 
 
 def text_runs(node):
-    return "".join(item.text or "" for item in node.iter(NS + "t"))
+    # Phonetic runs (rPh) contain pronunciation hints, not displayed values.
+    return "".join((item.text or "") if item.tag == NS + "t" else
+                   (item.findtext(NS + "t") or "") for item in node
+                   if item.tag in (NS + "t", NS + "r"))
 
 
 def table(archive):
@@ -51,6 +54,8 @@ def table(archive):
     sheet = read_part(archive, name)
     if sheet.find(".//" + NS + "f") is not None or sheet.find(NS + "mergeCells") is not None:
         raise ValueError("use values only, without formulas or merged cells")
+    if any(col.get("hidden") in ("1", "true") for col in sheet.findall(NS + "cols/" + NS + "col")):
+        raise ValueError("unhide worksheet columns before import")
     rows = []
     header = None
     total = 0
@@ -73,7 +78,10 @@ def table(archive):
             kind = cell.get("t", "n")
             raw = cell.findtext(NS + "v", "")
             if kind == "inlineStr":
-                value = text_runs(cell)
+                inline = cell.find(NS + "is")
+                if inline is None:
+                    raise ValueError("missing inline text")
+                value = text_runs(inline)
             elif kind == "s" and raw.isdecimal():
                 value = strings[int(raw)]
             elif kind == "n":

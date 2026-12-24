@@ -138,6 +138,9 @@ function plate(tx, row) {
 }
 function primitive(tx, row) {
     const { kind } = row;
+    const target = tx._draft().tables.layers.currentId;
+    const layer = target ? tx.getObject(target) : null;
+    if (!layer || layer.erased || layer.payload.locked || layer.payload.frozen || layer.payload.visible === false) fail('Missing or protected layer');
     const x = numeric(row.x, 'x'), y = numeric(row.y, 'y');
     if (kind === 'line') {
         allow(row, [
@@ -146,14 +149,16 @@ function primitive(tx, row) {
             'x2',
             'y2'
         ]);
+        const x2 = numeric(row.x2, 'x2'), y2 = numeric(row.y2, 'y2');
+        if (x === x2 && y === y2) fail('Zero-length line');
         tx.createEntity('LINE', {
             start: [
                 x,
                 y
             ],
             end: [
-                numeric(row.x2, 'x2'),
-                numeric(row.y2, 'y2')
+                x2,
+                y2
             ]
         });
         return;
@@ -198,7 +203,7 @@ function primitive(tx, row) {
             'textHeight'
         ]);
         const w = numeric(row.width, 'width'), h = numeric(row.height, 'height');
-        if (w <= 0 || h <= 0) fail('Width and height must be positive');
+        if (x + w <= x || y + h <= y) fail('Width and height must be positive at drawing precision');
         tx.createEntity('LWPOLYLINE', {
             closed: true,
             vertices: [

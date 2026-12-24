@@ -29,10 +29,19 @@ async function loadTable(file) {
 
 // Print through the same bounded model window as the public SVG API.
 // Plot setup lives only on a fork, never in the editable source or its history.
-async function printFiles(document) {
+async function printFiles(document, changes) {
   const drawing = document.fork()
   const { modelSpaceId, layoutIds } = drawing.spaces
-  const elevated = drawing.listEntities({ ownerId: modelSpaceId }).filter(
+  const changed = new Set([...changes.added, ...changes.modified])
+  const printable = drawing.listEntities({ ownerId: modelSpaceId }).filter(entity => {
+    const layer = drawing.getObject(entity.payload.layerId)?.payload
+    const visible = layer && layer.visible !== false && !layer.frozen && layer.plottable !== false && entity.payload.visible !== false
+    if (!visible && changed.has(entity.id)) throw Error('Batch changed a non-printable entity on layer ' + entity.payload.layerId)
+    changed.delete(entity.id)
+    return visible
+  })
+  if (changed.size) throw Error('Batch output requires model space geometry')
+  const elevated = printable.filter(
     e => e.type === 'POINT' && e.payload.position[2] !== 0)
   if (elevated.length) await drawing.transact('Project survey points for printing', tx => {
     for (const { id, payload } of elevated) {
@@ -43,7 +52,7 @@ async function printFiles(document) {
   const layoutId = layoutIds.find(id => drawing.getObject(id)?.payload.blockRecordId === modelSpaceId)
   let left = Infinity, bottom = Infinity, right = -Infinity, top = -Infinity
   const cache = new WeakMap()
-  for (const entity of drawing.listEntities({ ownerId: modelSpaceId })) {
+  for (const entity of printable) {
     const bounds = displayedEntityBounds(drawing, entity, cache)
     if (!bounds) throw Error('Cannot fit ' + entity.type + ' to a bounded print window')
     left = Math.min(left, bounds[0]); bottom = Math.min(bottom, bounds[1])
@@ -59,6 +68,7 @@ async function printFiles(document) {
     flags: 20, standardScaleType: 0,
   } }, { document: drawing })
   const { svg, report } = exportDrawingSvg(drawing, { layoutId })
+  if (!report.rendered) throw Error('No printable entities rendered')
   const { html } = createDrawingPrintHtml(drawing, { layoutId })
   return { svg, html, report: { ...report, projectedPointIds: elevated.map(e => e.id) } }
 }
@@ -77,7 +87,9 @@ export async function batch(args, openInput) {
   const verification = await verifyDrawingDXF(document)
   if (!verification.ok) throw Error('DXF verification failed. ' + verification.issues.join(', '))
   const issues = auditDrawing(document)
-  const plot = await printFiles(document)
+  const errors = issues.filter(issue => issue.severity === 'error')
+  if (errors.length) throw Error('Drawing audit failed. ' + [...new Set(errors.map(issue => issue.code))].join(', '))
+  const plot = await printFiles(document, diff)
   const dxf = await sdk.writeDocument(document, { format: 'DXF' })
   const report = {
     rows: rows.length, documentId: document.id, revision: document.revision,

@@ -115,10 +115,15 @@ function plate(tx: KJTransaction, row: DrawingRow): void {
 
 function primitive(tx: KJTransaction, row: DrawingRow): void {
   const { kind } = row
+  const target = tx._draft().tables.layers.currentId
+  const layer = target ? tx.getObject(target) : null
+  if (!layer || layer.erased || layer.payload.locked || layer.payload.frozen || layer.payload.visible === false) fail('Missing or protected layer')
   const x = numeric(row.x, 'x'), y = numeric(row.y, 'y')
   if (kind === 'line') {
     allow(row, ['x','y','x2','y2'])
-    tx.createEntity('LINE', { start: [x,y], end: [numeric(row.x2, 'x2'),numeric(row.y2, 'y2')] })
+    const x2 = numeric(row.x2, 'x2'), y2 = numeric(row.y2, 'y2')
+    if (x === x2 && y === y2) fail('Zero-length line')
+    tx.createEntity('LINE', { start: [x,y], end: [x2,y2] })
     return
   }
   if (kind === 'circle') {
@@ -132,7 +137,7 @@ function primitive(tx: KJTransaction, row: DrawingRow): void {
   } else {
     allow(row, ['x','y','width','height','label','textHeight'])
     const w = numeric(row.width,'width'), h = numeric(row.height,'height')
-    if (w <= 0 || h <= 0) fail('Width and height must be positive')
+    if (x + w <= x || y + h <= y) fail('Width and height must be positive at drawing precision')
     tx.createEntity('LWPOLYLINE', { closed: true, vertices: [[x,y],[x+w,y],[x+w,y+h],[x,y+h]] })
     if (kind === 'equipment') {
       tx.createEntity('LINE', { start: [x,y], end: [x+w,y+h] })
