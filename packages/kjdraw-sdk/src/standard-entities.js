@@ -284,27 +284,48 @@ function normalizeHatch(payload) {
 export function isStandardEntityType(type) {
     return STANDARD.has(normalizeName(type));
 }
+function lineGeometry(payload) {
+    const start = point3(payload.start, 'start'), end = point3(payload.end, 'end');
+    const degenerate = length2([
+        end[0] - start[0],
+        end[1] - start[1]
+    ]) <= 1e-15 && Math.abs(end[2] - start[2]) <= 1e-15;
+    return {
+        start,
+        end,
+        degenerate
+    };
+}
+function circleGeometry(payload) {
+    return {
+        center: point3(payload.center, 'center'),
+        radius: positive(payload.radius, 'radius'),
+        normal: vector3(payload.normal ?? [
+            0,
+            0,
+            1
+        ], 'normal')
+    };
+}
+export function validateImportedPayload(type, payload) {
+    if (type !== 'LINE' && type !== 'CIRCLE') {
+        normalizeStandardEntityPayload(type, payload);
+        return;
+    }
+    if (payload.linetypeScale != null) positive(payload.linetypeScale, 'linetypeScale');
+    if (type === 'LINE') lineGeometry(payload);
+    else circleGeometry(payload);
+}
 export function normalizeStandardEntityPayload(type, input = {}) {
     const normalizedType = normalizeName(type);
     const payload = input;
     if (!STANDARD.has(normalizedType)) return clone(payload);
     switch(normalizedType){
         case 'LINE':
-            {
-                const value = {
-                    ...base(payload),
-                    start: point3(payload.start, 'start'),
-                    end: point3(payload.end, 'end')
-                };
-                const degenerate = length2([
-                    value.end[0] - value.start[0],
-                    value.end[1] - value.start[1]
-                ]) <= 1e-15 && Math.abs(value.end[2] - value.start[2]) <= 1e-15;
-                return {
-                    ...value,
-                    degenerate
-                };
-            }
+            return {
+                ...base(payload),
+                ...lineGeometry(payload)
+            };
         case 'RAY':
         case 'XLINE':
             return {
@@ -320,13 +341,7 @@ export function normalizeStandardEntityPayload(type, input = {}) {
         case 'CIRCLE':
             return {
                 ...base(payload),
-                center: point3(payload.center, 'center'),
-                radius: positive(payload.radius, 'radius'),
-                normal: vector3(payload.normal ?? [
-                    0,
-                    0,
-                    1
-                ], 'normal')
+                ...circleGeometry(payload)
             };
         case 'ARC':
             return {

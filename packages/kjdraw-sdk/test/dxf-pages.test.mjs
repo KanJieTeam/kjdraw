@@ -71,3 +71,19 @@ test('worker mode is optional in Node and byte limits apply before launch', asyn
   await assert.rejects(adapter.read(file, { dxfWorker: true }), /Worker is unavailable/)
   await assert.rejects(adapter.read(file, { dxfWorker: true, maxBytes: 4 }), /byte read limit/)
 })
+
+test('paged primitive checks reject the same invalid geometry as synchronous graph validation', async () => {
+  const doc = KJDocument.create()
+  await doc.transact('curves', tx => {
+    tx.createEntity('LINE', { start: [1,2], end: [3,4] }, { id: 'line' })
+    tx.createEntity('CIRCLE', { center: [0,0], radius: 3 }, { id: 'circle' })
+  })
+  for (const [id, invalid] of [['line', { start: [] }], ['line', { end: [1,2,'bad'] }],
+    ['line', { linetypeScale: 0 }], ['circle', { normal: [0,0,0] }], ['circle', { radius: -1 }],
+    ['circle', { center: null }], ['circle', { contractVersion: 2 }]]) {
+    const { objects, ...metadata } = doc.toJSON()
+    Object.assign(objects[id].payload, invalid)
+    const records = Object.values(objects)
+    await assert.rejects(KJDocument.openObjectPages(JSON.stringify(metadata), records.length, pages(records)), /validation/)
+  }
+})

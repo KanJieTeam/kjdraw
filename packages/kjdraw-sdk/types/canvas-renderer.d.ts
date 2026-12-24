@@ -107,6 +107,12 @@ export declare class KJCanvasRenderer {
     get grid(): boolean;
     get selection(): readonly string[];
     get report(): Readonly<KJCanvasRenderReport>;
+    /** Prepare the default spatial index without changing the displayed drawing.
+     * Attach with setDocument when ready. A changed revision or space invalidates it. */
+    prepareDocument(document: KJDocument, options?: {
+        spaceId?: string | null;
+        signal?: AbortSignal;
+    }): Promise<void>;
     /** Optionally fit the incoming drawing before painting the first frame. */
     setDocument(document: KJDocument | null, options?: {
         fit?: boolean;

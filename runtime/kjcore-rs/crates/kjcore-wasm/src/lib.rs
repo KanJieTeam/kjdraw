@@ -310,7 +310,13 @@ unsafe fn numbers_from_raw(pointer: *const f64, count: usize) -> Result<Vec<f64>
     }
 }
 
-unsafe fn utf8_from_raw(pointer: *const u8, length: usize) -> Result<String, CadModelError> {
+// The caller owns a readable input buffer for the duration of this call.
+// Keep the borrow inside the callback, including on failure paths.
+unsafe fn with_utf8<R>(
+    pointer: *const u8,
+    length: usize,
+    read: impl FnOnce(&str) -> Result<R, CadModelError>,
+) -> Result<R, CadModelError> {
     if length > 0 && pointer.is_null() {
         return Err(CadModelError::InvalidOperation(
             "KJD input pointer is null".to_owned(),
@@ -321,12 +327,11 @@ unsafe fn utf8_from_raw(pointer: *const u8, length: usize) -> Result<String, Cad
     } else {
         slice::from_raw_parts(pointer, length)
     };
-    str::from_utf8(bytes)
-        .map(str::to_owned)
-        .map_err(|_| CadModelError::Json {
-            offset: 0,
-            message: "KJD input is not valid UTF-8".to_owned(),
-        })
+    let text = str::from_utf8(bytes).map_err(|_| CadModelError::Json {
+        offset: 0,
+        message: "KJD input is not valid UTF-8".to_owned(),
+    })?;
+    read(text)
 }
 
 #[no_mangle]
@@ -610,9 +615,7 @@ pub unsafe extern "C" fn kjcore_free_u8(pointer: *mut u8, capacity: usize) {
 /// Positive values are opaque session handles; negative values are stable error codes.
 #[no_mangle]
 pub unsafe extern "C" fn kjcore_document_open_kjd(pointer: *const u8, length: usize) -> i32 {
-    let document = match utf8_from_raw(pointer, length)
-        .and_then(|source| CadDocumentSession::from_kjd_json(&source))
-    {
+    let document = match with_utf8(pointer, length, CadDocumentSession::from_kjd_json) {
         Ok(document) => document,
         Err(error) => return fail_model(error),
     };
@@ -652,9 +655,9 @@ pub unsafe extern "C" fn kjcore_document_import_begin(
     length: usize,
     count: u32,
 ) -> i32 {
-    let pending = match utf8_from_raw(pointer, length)
-        .and_then(|text| CadDocumentImport::begin(&text, count as usize))
-    {
+    let pending = match with_utf8(pointer, length, |text| {
+        CadDocumentImport::begin(text, count as usize)
+    }) {
         Ok(pending) => pending,
         Err(error) => return fail_model(error),
     };
@@ -690,10 +693,32 @@ pub unsafe extern "C" fn kjcore_document_import_append(
         let Some(import) = imports.pending.get_mut(&handle) else {
             return fail_model(missing_import(handle));
         };
-        match utf8_from_raw(pointer, length).and_then(|text| import.append(&text)) {
+        match with_utf8(pointer, length, |text| import.append(text)) {
             Ok(()) => {
                 succeed();
                 1
+            }
+            Err(error) => {
+                imports.pending.remove(&handle);
+                fail_model(error)
+            }
+        }
+    })
+}
+
+/// Optional validation slices before finish. Returns 0 while pending, 1 when
+/// ready to publish, or a negative error after discarding the staging area.
+#[no_mangle]
+pub extern "C" fn kjcore_document_import_validate_step(handle: u32, budget: u32) -> i32 {
+    IMPORTS.with(|imports| {
+        let mut imports = imports.borrow_mut();
+        let Some(import) = imports.pending.get_mut(&handle) else {
+            return fail_model(missing_import(handle));
+        };
+        match import.validate_step(budget as usize) {
+            Ok(ready) => {
+                succeed();
+                i32::from(ready)
             }
             Err(error) => {
                 imports.pending.remove(&handle);
@@ -806,9 +831,7 @@ pub unsafe extern "C" fn kjcore_document_commit_kjd(
             "expected revision must be a non-negative integer".to_owned(),
         ));
     }
-    let candidate = match utf8_from_raw(pointer, length)
-        .and_then(|source| CadDocumentSession::from_kjd_json(&source))
-    {
+    let candidate = match with_utf8(pointer, length, CadDocumentSession::from_kjd_json) {
         Ok(document) => document,
         Err(error) => return fail_model(error),
     };
@@ -833,7 +856,7 @@ pub unsafe extern "C" fn kjcore_document_export_page(
     length: usize,
 ) -> i32 {
     match with_document(handle, |doc| {
-        doc.document().export_page(&utf8_from_raw(pointer, length)?)
+        with_utf8(pointer, length, |cursor| doc.document().export_page(cursor))
     }) {
         Ok(page) => store_bytes(page.into_bytes()),
         Err(error) => fail_model(error),
@@ -863,7 +886,9 @@ pub unsafe extern "C" fn kjcore_document_commit_object_delta(
         ));
     }
     match with_document_mut(handle, |doc| {
-        doc.commit_object_delta(expected_revision as u64, &utf8_from_raw(pointer, length)?)
+        with_utf8(pointer, length, |text| {
+            doc.commit_object_delta(expected_revision as u64, text)
+        })
     }) {
         Ok(receipt) => store_bytes(receipt.into_bytes()),
         Err(error) => fail_model(error),
@@ -873,6 +898,21 @@ pub unsafe extern "C" fn kjcore_document_commit_object_delta(
 #[no_mangle]
 pub extern "C" fn kjcore_byte_result_len() -> usize {
     BYTE_RESULT.with(|result| result.borrow().len())
+}
+
+/// Borrow the last byte result for immediate, read-only decoding in the host.
+/// Never free this pointer or retain it across a new result or failed operation.
+/// An empty result has a null pointer. The indexed reader remains available.
+#[no_mangle]
+pub extern "C" fn kjcore_byte_result_ptr() -> *const u8 {
+    BYTE_RESULT.with(|result| {
+        let bytes = result.borrow();
+        if bytes.is_empty() {
+            std::ptr::null()
+        } else {
+            bytes.as_ptr()
+        }
+    })
 }
 
 #[no_mangle]
@@ -1135,6 +1175,65 @@ pub unsafe extern "C" fn rational_bspline_length_2d(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn staged_validation_abort_failure_and_borrowed_result_lifetimes() {
+        let envelope = r#"{
+            "schema":"com.kanjie.kjdraw.document","schemaVersion":1,
+            "documentId":"drawing","revision":0,"header":{"handseed":"4"},
+            "tables":{
+                "layers":{"recordIds":[]},"linetypes":{"recordIds":[]},
+                "textStyles":{"recordIds":[]},"dimensionStyles":{"recordIds":[]},
+                "ucs":{"recordIds":[]},"views":{"recordIds":[]},
+                "blockRecords":{"recordIds":["model"]}
+            },
+            "spaces":{"modelSpaceId":"model","paperSpaceIds":[],"layoutIds":["layout"],"activeLayoutId":"layout"},
+            "namedObjectsDictionaryId":"dict","metadata":{"title":"制图"},"resources":{}
+        }"#;
+        let records = r#"{
+            "dict":{"id":"dict","handle":"1","kind":"dictionary","type":"DICTIONARY"},
+            "layout":{"id":"layout","handle":"2","kind":"layout","type":"LAYOUT","payload":{"blockRecordId":"model"}},
+            "model":{"id":"model","handle":"3","kind":"block-record","type":"BLOCK_RECORD"}
+        }"#;
+        let stage = || unsafe {
+            let handle = kjcore_document_import_begin(envelope.as_ptr(), envelope.len(), 3);
+            assert!(handle > 0);
+            assert_eq!(
+                kjcore_document_import_append(handle as u32, records.as_ptr(), records.len()),
+                1
+            );
+            handle as u32
+        };
+        let cancelled = stage();
+        assert_eq!(kjcore_document_import_validate_step(cancelled, 1), 0);
+        assert_eq!(kjcore_document_import_abort(cancelled), 1);
+        assert_eq!(kjcore_document_import_validate_step(cancelled, 1), -105);
+        assert_eq!(kjcore_document_import_finish(cancelled), -105);
+        let failed = stage();
+        assert_eq!(kjcore_document_import_validate_step(failed, 0), -106);
+        assert_eq!(kjcore_document_import_abort(failed), 0);
+        assert_eq!(kjcore_document_import_finish(failed), -105);
+        let valid = stage();
+        for result in [0, 0, 1] {
+            assert_eq!(kjcore_document_import_validate_step(valid, 1), result);
+        }
+        let session = kjcore_document_import_finish(valid);
+        assert!(session > 0);
+        let length = kjcore_document_serialize_kjd(session as u32);
+        assert!(length > 0);
+        assert_eq!(kjcore_byte_result_len(), length as usize);
+        let ptr = kjcore_byte_result_ptr();
+        assert!(!ptr.is_null());
+        let view = unsafe { slice::from_raw_parts(ptr, length as usize) };
+        assert!(str::from_utf8(view).unwrap().contains("制图"));
+        for (i, byte) in view.iter().enumerate() {
+            assert_eq!(kjcore_byte_result_value(i), u32::from(*byte));
+        }
+        assert_eq!(kjcore_document_close(session as u32), 1);
+        assert_eq!(kjcore_document_serialize_kjd(session as u32), -105);
+        assert_eq!(kjcore_byte_result_len(), 0);
+        assert!(kjcore_byte_result_ptr().is_null());
+    }
 
     #[test]
     fn raw_abi_encodes_intersection_without_bindgen() {

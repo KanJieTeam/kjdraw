@@ -1,9 +1,12 @@
 //! Staging and atomic updates share the ordinary KJD parser and graph validator.
 use super::{
     expect_object, json_shape, take_string, take_u64, CadDocument, CadModelError, CadObject,
-    CadValue,
+    CadValue, JsonParser, ObjectFields,
 };
-use std::{cell::OnceCell, collections::BTreeMap};
+use std::{
+    cell::OnceCell,
+    collections::{btree_map::Entry, BTreeMap, BTreeSet},
+};
 
 fn invalid(reason: &str) -> CadModelError {
     CadModelError::InvalidOperation(reason.into())
@@ -14,6 +17,7 @@ fn invalid(reason: &str) -> CadModelError {
 pub struct CadDocumentImport {
     staged: Option<CadDocument>,
     count: usize,
+    validation: Option<ImportValidation>,
 }
 
 impl CadDocumentImport {
@@ -25,6 +29,7 @@ impl CadDocumentImport {
         Ok(Self {
             staged: Some(CadDocument::from_envelope(root)?),
             count,
+            validation: None,
         })
     }
 
@@ -33,34 +38,176 @@ impl CadDocumentImport {
             .staged
             .take()
             .ok_or_else(|| invalid("aborted import"))?;
-        let batch = expect_object(CadValue::parse_json(input)?, "objects")?;
-        if batch.is_empty() || batch.len() > self.count - doc.objects.len() {
-            return Err(invalid("unexpected object batch size"));
+        if self.validation.is_some() {
+            return Err(invalid("cannot append during validation"));
         }
-        for (id, value) in batch {
-            let object = CadObject::from_value(value, &format!("objects.{id}"))?;
-            if object.id != id {
+        // Consume one record at a time. A failed parse drops the complete
+        // staging area, so partial writes cannot leak into a live session.
+        let mut parser = JsonParser::new(input);
+        let mut seen = BTreeSet::new();
+        parser.whitespace();
+        parser.object_entries(|parser, id| {
+            if !seen.insert(id.clone()) {
+                return parser.error("duplicate object key");
+            }
+            if doc.objects.len() >= self.count {
+                return Err(invalid("unexpected object batch size"));
+            }
+            let mut fields = ObjectFields::default();
+            parser.object_entries(|parser, key| {
+                if fields.insert(key, parser.value()?).is_some() {
+                    return parser.error("duplicate object key");
+                }
+                Ok(())
+            })?;
+            let object = CadObject::from_fields(fields, &format!("objects.{id}"))?;
+            if object.id != id.as_ref() {
                 return Err(invalid("object key and ID must match"));
             }
-            if doc.objects.insert(id.clone(), object).is_some() {
-                return Err(CadModelError::DuplicateObject(id));
+            match doc.objects.entry(id.into_owned()) {
+                Entry::Vacant(slot) => {
+                    slot.insert(object);
+                }
+                Entry::Occupied(slot) => {
+                    return Err(CadModelError::DuplicateObject(slot.key().clone()))
+                }
             }
+            Ok(())
+        })?;
+        parser.finish()?;
+        if seen.is_empty() {
+            return Err(invalid("unexpected object batch size"));
         }
         self.staged = Some(doc);
         Ok(())
     }
 
-    pub fn finish(self) -> Result<CadDocument, CadModelError> {
-        let doc = self.staged.ok_or_else(|| invalid("aborted import"))?;
+    /// Seal the staging area on the first call. This never publishes a live
+    /// session. Only finish() can do that, after every check has completed.
+    pub fn validate_step(&mut self, budget: usize) -> Result<bool, CadModelError> {
+        let doc = self
+            .staged
+            .take()
+            .ok_or_else(|| invalid("aborted import"))?;
         if doc.objects.len() != self.count {
             return Err(invalid("incomplete object import"));
         }
-        doc.validate()?;
-        Ok(doc)
+        if budget == 0 {
+            return Err(invalid("validation budget must be positive"));
+        }
+        let mut scan = self.validation.take().unwrap_or_default();
+        scan.advance(&doc, budget)?;
+        let ready = scan.complete;
+        self.staged = Some(doc);
+        self.validation = Some(scan);
+        Ok(ready)
+    }
+
+    pub fn finish(mut self) -> Result<CadDocument, CadModelError> {
+        if self.validation.is_some() {
+            while !self.validate_step(4096)? {}
+        } else {
+            let doc = self
+                .staged
+                .as_ref()
+                .ok_or_else(|| invalid("aborted import"))?;
+            if doc.objects.len() != self.count {
+                return Err(invalid("incomplete object import"));
+            }
+            doc.validate()?;
+        }
+        self.staged.ok_or_else(|| invalid("aborted import"))
     }
 
     pub fn finish_session(self) -> Result<CadDocumentSession, CadModelError> {
         self.finish().map(CadDocumentSession::validated)
+    }
+}
+
+// Resume by ordered key. A single model-space block can contain all 100,000
+// entity IDs, so charge those references separately and resume within a block.
+#[derive(Default)]
+struct ImportValidation {
+    after: Option<String>,
+    edge_offset: Option<usize>,
+    handles: BTreeMap<(u64, usize), String>,
+    greatest: u64,
+    complete: bool,
+}
+
+impl ImportValidation {
+    fn advance(&mut self, doc: &CadDocument, mut remaining: usize) -> Result<(), CadModelError> {
+        use std::ops::Bound::{Excluded, Unbounded};
+        if self.complete {
+            return Ok(());
+        }
+        let mut issues = Vec::new();
+        if self.after.is_none() {
+            doc.validate_header(&mut issues);
+            doc.validate_tables(&mut issues);
+            doc.validate_space_registry(&mut issues);
+        }
+        let start = match self.after.as_ref() {
+            None => Unbounded,
+            Some(id) => Excluded(id),
+        };
+        let mut last = None;
+        let pending = self.edge_offset.take();
+        let resume = pending
+            .and_then(|_| self.after.as_ref())
+            .and_then(|id| doc.objects.get_key_value(id));
+        let mut records = resume
+            .into_iter()
+            .chain(doc.objects.range::<String, _>((start, Unbounded)))
+            .peekable();
+        while remaining > 0 && issues.is_empty() {
+            let Some((key, object)) = records.next() else {
+                break;
+            };
+            let offset = if last.is_none() { pending } else { None };
+            last = Some(key);
+            if offset.is_none() {
+                remaining -= 1;
+                let row = std::iter::once((key, object));
+                doc.validate_records(
+                    row.clone(),
+                    |value, width, key| {
+                        self.greatest = self.greatest.max(value);
+                        self.handles.insert((value, width), key.clone())
+                    },
+                    &mut issues,
+                );
+                doc.validate_cycles(row, &mut issues);
+                doc.validate_compound_attributes(std::iter::once(object), &mut issues);
+            }
+            if object.kind == "block-record" {
+                let ids = object
+                    .payload
+                    .get("entityIds")
+                    .and_then(CadValue::as_array)
+                    .unwrap_or_default();
+                let start = offset.unwrap_or_default();
+                let count = remaining.min(ids.len() - start);
+                let end = start + count;
+                doc.validate_owned_entities(object, &ids[start..end], &mut issues);
+                remaining -= count;
+                if end < ids.len() {
+                    self.edge_offset = Some(end);
+                }
+            } else {
+                doc.validate_space_records(std::iter::once(object), &mut issues);
+            }
+        }
+        if self.edge_offset.is_none() && records.peek().is_none() {
+            doc.validate_handseed(self.greatest, &mut issues);
+            self.complete = true;
+            self.handles.clear();
+        }
+        if !issues.is_empty() {
+            return Err(CadModelError::InvalidDocument(issues));
+        }
+        self.after = last.cloned();
+        Ok(())
     }
 }
 

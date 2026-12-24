@@ -8,8 +8,9 @@ import {
 import type { KJObjectKind, KJTableName } from './constants.js'
 import { KJValidationError } from './errors.js'
 import { validateDxfLayoutGeometry } from './layout-geometry.js'
+import { yieldImportTask } from './import-scheduler.js'
 import { createId } from './ids.js'
-import { isStandardEntityType, normalizeLegacyEntityPayload, normalizeStandardEntityPayload } from './standard-entities.js'
+import { validateImportedPayload, isStandardEntityType, normalizeLegacyEntityPayload, normalizeStandardEntityPayload } from './standard-entities.js'
 import {
   assertPlainObject,
   clone,
@@ -322,7 +323,7 @@ export function createEmptyDocumentState(options: KJDocumentOptions = {}): KJDoc
   }
 }
 
-function* validateObjectGraph(state: KJDocumentState, keys: string[], issues: KJValidationIssue[], previousState?: KJDocumentState): Generator<void> {
+function* validateObjectGraph(state: KJDocumentState, keys: string[], issues: KJValidationIssue[], previousState?: KJDocumentState, imported = false): Generator<void> {
   const handles = new Map<string, string>()
   let greatestHandle = 0n
   let work = 0
@@ -362,7 +363,10 @@ function* validateObjectGraph(state: KJDocumentState, keys: string[], issues: KJ
     }
     if (object?.kind === 'entity' && isStandardEntityType(object.type)) {
       if (object.payload?.contractVersion !== 1) issues.push({ path: `objects.${id}.payload.contractVersion`, message: 'Standard entity payload is not canonical' })
-      try { normalizeStandardEntityPayload(object.type, object.payload) }
+      try {
+        if (imported) validateImportedPayload(object.type, object.payload)
+        else normalizeStandardEntityPayload(object.type, object.payload)
+      }
       catch (error) { issues.push({ path: `objects.${id}.payload`, message: errorMessage(error) }) }
     }
     if (object?.kind === 'layout' && object.payload?.dxfPlotSettings !== undefined) {
@@ -380,6 +384,7 @@ function* validateObjectGraph(state: KJDocumentState, keys: string[], issues: KJ
   for (const key of keys) {
     if (++work % 1024 === 0) yield
     const object = state.objects[key]!
+    if (object.type !== 'INSERT' && object.type !== 'ATTRIB' && object.type !== 'SEQEND') continue
     const path = `objects.${object.id}.payload`
     if (object.kind === 'entity' && object.type === 'INSERT') {
       const ids = object.payload.attributeIds ?? []
@@ -413,8 +418,9 @@ function* validateObjectGraph(state: KJDocumentState, keys: string[], issues: KJ
   for (const id of keys) {
     if (++work % 1024 === 0) yield
     if (previousState?.objects[id] === state.objects[id]) continue
-    const visited = new Set([id])
     let ownerId = state.objects[id]?.ownerId
+    if (!ownerId || (ownerId !== id && !state.objects[ownerId]?.ownerId)) continue
+    const visited = new Set([id])
     while (ownerId) {
       if (visited.has(ownerId)) { issues.push({ path: `objects.${id}.ownerId`, message: 'Ownership cycle detected' }); break }
       visited.add(ownerId)
@@ -499,21 +505,21 @@ export function validateDocumentState(
 
 /** Validate a detached import. Callers must keep the input immutable until completion. */
 export async function validateDocumentStateAsync(input: unknown, signal?: AbortSignal): Promise<KJValidationResult> {
-  const steps = validationSteps(input, true)
+  const steps = validationSteps(input, true, undefined, true)
   let deadline = performance.now() + 10
   while (true) {
     signal?.throwIfAborted()
     const result = steps.next()
     if (result.done) return result.value
     if (performance.now() >= deadline) {
-      await new Promise(resolve => setTimeout(resolve, 0))
+      await yieldImportTask()
       deadline = performance.now() + 10
     }
   }
 }
 
 // Synchronous transactions and cooperative imports run the same graph checks.
-function* validationSteps(input: unknown, throwOnError: boolean, previousState?: KJDocumentState): Generator<void, KJValidationResult> {
+function* validationSteps(input: unknown, throwOnError: boolean, previousState?: KJDocumentState, imported = false): Generator<void, KJValidationResult> {
   const state = assertPlainObject(input, 'KJDocument') as unknown as KJDocumentState
   const issues: KJValidationIssue[] = []
   if (state.schema !== KJD_SCHEMA) issues.push({ path: 'schema', message: `Expected ${KJD_SCHEMA}` })
@@ -525,7 +531,7 @@ function* validationSteps(input: unknown, throwOnError: boolean, previousState?:
   }
   if (!issues.length) {
     const keys = Object.keys(state.objects)
-    yield* validateObjectGraph(state, keys, issues, previousState)
+    yield* validateObjectGraph(state, keys, issues, previousState, imported)
     validateTables(state, issues)
     yield* validateSpaces(state, keys, issues, previousState)
   }

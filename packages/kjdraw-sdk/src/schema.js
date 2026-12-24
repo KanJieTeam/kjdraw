@@ -2,8 +2,9 @@
 import { KJD_SCHEMA, KJD_SCHEMA_VERSION, KJ_OBJECT_KINDS, KJ_SPACE_NAMES, KJ_TABLE_NAMES } from './constants.js';
 import { KJValidationError } from './errors.js';
 import { validateDxfLayoutGeometry } from './layout-geometry.js';
+import { yieldImportTask } from './import-scheduler.js';
 import { createId } from './ids.js';
-import { isStandardEntityType, normalizeLegacyEntityPayload, normalizeStandardEntityPayload } from './standard-entities.js';
+import { validateImportedPayload, isStandardEntityType, normalizeLegacyEntityPayload, normalizeStandardEntityPayload } from './standard-entities.js';
 import { assertPlainObject, clone, fromHexHandle, normalizeName, nowIso, toHexHandle } from './utils.js';
 import { validatePlotSettings } from './plot-settings.js';
 function errorMessage(error) {
@@ -277,7 +278,7 @@ export function createEmptyDocumentState(options = {}) {
         }
     };
 }
-function* validateObjectGraph(state, keys, issues, previousState) {
+function* validateObjectGraph(state, keys, issues, previousState, imported = false) {
     const handles = new Map();
     let greatestHandle = 0n;
     let work = 0;
@@ -376,7 +377,8 @@ function* validateObjectGraph(state, keys, issues, previousState) {
                 message: 'Standard entity payload is not canonical'
             });
             try {
-                normalizeStandardEntityPayload(object.type, object.payload);
+                if (imported) validateImportedPayload(object.type, object.payload);
+                else normalizeStandardEntityPayload(object.type, object.payload);
             } catch (error) {
                 issues.push({
                     path: `objects.${id}.payload`,
@@ -404,6 +406,7 @@ function* validateObjectGraph(state, keys, issues, previousState) {
     for (const key of keys){
         if (++work % 1024 === 0) yield;
         const object = state.objects[key];
+        if (object.type !== 'INSERT' && object.type !== 'ATTRIB' && object.type !== 'SEQEND') continue;
         const path = `objects.${object.id}.payload`;
         if (object.kind === 'entity' && object.type === 'INSERT') {
             const ids = object.payload.attributeIds ?? [];
@@ -463,10 +466,11 @@ function* validateObjectGraph(state, keys, issues, previousState) {
     for (const id of keys){
         if (++work % 1024 === 0) yield;
         if (previousState?.objects[id] === state.objects[id]) continue;
+        let ownerId = state.objects[id]?.ownerId;
+        if (!ownerId || ownerId !== id && !state.objects[ownerId]?.ownerId) continue;
         const visited = new Set([
             id
         ]);
-        let ownerId = state.objects[id]?.ownerId;
         while(ownerId){
             if (visited.has(ownerId)) {
                 issues.push({
@@ -628,19 +632,19 @@ export function validateDocumentState(input, { throwOnError = true, previousStat
     return result.value;
 }
 export async function validateDocumentStateAsync(input, signal) {
-    const steps = validationSteps(input, true);
+    const steps = validationSteps(input, true, undefined, true);
     let deadline = performance.now() + 10;
     while(true){
         signal?.throwIfAborted();
         const result = steps.next();
         if (result.done) return result.value;
         if (performance.now() >= deadline) {
-            await new Promise((resolve)=>setTimeout(resolve, 0));
+            await yieldImportTask();
             deadline = performance.now() + 10;
         }
     }
 }
-function* validationSteps(input, throwOnError, previousState) {
+function* validationSteps(input, throwOnError, previousState, imported = false) {
     const state = assertPlainObject(input, 'KJDocument');
     const issues = [];
     if (state.schema !== KJD_SCHEMA) issues.push({
@@ -674,7 +678,7 @@ function* validationSteps(input, throwOnError, previousState) {
     }
     if (!issues.length) {
         const keys = Object.keys(state.objects);
-        yield* validateObjectGraph(state, keys, issues, previousState);
+        yield* validateObjectGraph(state, keys, issues, previousState, imported);
         validateTables(state, issues);
         yield* validateSpaces(state, keys, issues, previousState);
     }

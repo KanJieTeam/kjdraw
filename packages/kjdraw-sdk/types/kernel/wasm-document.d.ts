@@ -14,11 +14,13 @@ export interface KJCoreDocumentExports {
     kjcore_document_fingerprint: WasmNumberFunction;
     kjcore_document_commit_kjd: WasmNumberFunction;
     kjcore_byte_result_len: WasmNumberFunction;
+    kjcore_byte_result_ptr?: WasmNumberFunction;
     kjcore_byte_result_value: WasmNumberFunction;
     kjcore_last_error?: WasmNumberFunction;
     kjcore_document_export_page?: WasmNumberFunction;
     kjcore_document_import_begin?: WasmNumberFunction;
     kjcore_document_import_append?: WasmNumberFunction;
+    kjcore_document_import_validate_step?: WasmNumberFunction;
     kjcore_document_import_finish?: WasmNumberFunction;
     kjcore_document_import_abort?: WasmNumberFunction;
     kjcore_document_object_delta_version?: WasmNumberFunction;

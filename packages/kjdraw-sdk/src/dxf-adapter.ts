@@ -1084,17 +1084,19 @@ function entityPayload(record: DxfRecord, blockIds: ReadonlyMap<string, string>,
 
 function entityDrawingProperties(record: DxfRecord, resources: DxfImportResources): KJObjectPayload {
   const payload: KJObjectPayload = {}
+  // Single-valued groups need no temporary arrays. Keep the original
+  // validation order and first-occurrence semantics on nonstandard input.
   for (const [code, key] of [[62, 'color'], [420, 'trueColor'], [48, 'linetypeScale'], [370, 'lineweight'], [39, 'thickness']] as const) {
-    if (values(record, code).length) payload[key] = number(record, code)
+    if (first(record, code) != null) payload[key] = number(record, code)
   }
-  if (values(record, 60).length) payload.visible = number(record, 60) === 0
-  if (values(record, 6).length) {
-    const name = first(record, 6, 'BYLAYER')
+  if (first(record, 60) != null) payload.visible = number(record, 60) === 0
+  const name = first(record, 6)
+  if (name != null) {
     payload.linetypeName = name
     const id = resources.linetypeIds?.get(normalizeName(name))
     if (id) payload.linetypeId = id
   }
-  if ([210, 220, 230].some(code => values(record, code).length)) payload.normal = [number(record, 210), number(record, 220), number(record, 230, 1)]
+  if (first(record, 210) != null || first(record, 220) != null || first(record, 230) != null) payload.normal = [number(record, 210), number(record, 220), number(record, 230, 1)]
   return payload
 }
 
@@ -1214,8 +1216,11 @@ async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<K
   const insertNames = new Set<string>(), layoutHints = new Map<string, string>()
   const paperHints: { owner: string; layout: string }[] = []
   const handles = new Set<string>(), repeatedHandles = new Set<string>()
-  let entityCount = 0, sourceCount = 0
+  let entityCount = 0, sourceCount = 0, needsReferenceMap = false
   const countRecord = (record: DxfRecord): void => {
+    // A file consisting solely of independent lines and circles has no
+    // deferred cross-entity references. Include BLOCKS in this decision.
+    if (!needsReferenceMap && ((record.type !== 'LINE' && record.type !== 'CIRCLE') || first(record, 102) != null)) needsReferenceMap = true
     entityCount += 1 + (record.attributes?.length ?? 0) + Number(Boolean(record.attributes && record.sequenceEnd))
     if (entityCount > limits.maxEntities) throw new KJValidationError('DXF entity count exceeds the ' + limits.maxEntities + ' read limit')
     const handle = String(first(record, 5, '')).toUpperCase()
@@ -1281,12 +1286,9 @@ async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<K
     const inWorker = typeof globalThis.document === 'undefined' && typeof globalThis.postMessage === 'function'
     let importCompleted = 0
     const importCheckpoint = async (): Promise<void> => {
-      importCompleted += 1
-      if (importCompleted % 512 === 0) {
-        reportDXF(options, 'import', importCompleted, 'entities', importTotal)
-        if (!inWorker) await yieldDXF()
-        abortDXF(options)
-      }
+      reportDXF(options, 'import', importCompleted, 'entities', importTotal)
+      if (!inWorker) await yieldDXF()
+      abortDXF(options)
     }
     reportDXF(options, 'import', 0, 'entities', importTotal)
     const blockNames = new Set([
@@ -1380,23 +1382,24 @@ async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<K
     const dimensionReferences: { id: string; associations: DxfDimensionAssociationHandle[] }[] = []
     const hatchReferences: string[] = []
     const reactorReferences: { id: string; handles: string[] }[] = []
-    const importRecord = (record: DxfRecord, index: number, ownerId: string | undefined, scope: string, parentInsertId?: string): KJObjectRecord => {
+    type ImportedRecord = Pick<KJObjectRecord, 'id' | 'handle' | 'type'>
+    const importRecord = (record: DxfRecord, index: number, ownerId: string | undefined, scope: string, parentInsertId?: string): ImportedRecord => {
       const layerName = normalizeName(first(record, 8, '0'))
       const layerId = layerIds.get(layerName) ?? defaultLayerId
       const converted = entityPayload(record, blockIds, resources)
       const dimensionAssociations = record.type === 'DIMENSION' ? readDimensionAssociationHandles(record) : null
       const sourceHandle = String(first(record, 5, '')).toUpperCase()
       const handleAvailable = /^[0-9A-F]+$/.test(sourceHandle) && !occupiedHandles.has(sourceHandle)
-      const importedReactorHandles = ['VIEWPORT', 'PROXY_ENTITY'].includes(converted.type) ? [] : reactorHandles(record)
-      let created: KJObjectRecord
+      const importedReactorHandles = !needsReferenceMap || converted.type === 'VIEWPORT' || converted.type === 'PROXY_ENTITY' ? [] : reactorHandles(record)
+      let created: ImportedRecord
       try {
-        created = transaction.createEntity(converted.type, { ...converted.payload, ...entityDrawingProperties(record, resources), layerId, ...(parentInsertId ? { parentInsertId } : {}) }, {
+        created = transaction._createImportedEntity(converted.type, { ...converted.payload, ...entityDrawingProperties(record, resources), layerId, ...(parentInsertId ? { parentInsertId } : {}) }, {
           ...(ownerId === undefined ? {} : { ownerId }),
           ...(handleAvailable ? { handle: sourceHandle } : {}),
           source: { format: 'DXF', scope, entityIndex: index, originalHandle: sourceHandle || null },
         })
         occupiedHandles.add(created.handle)
-        if (sourceHandle) entityHandleIds.set(sourceHandle, entityHandleIds.has(sourceHandle) ? '' : created.id)
+        if (needsReferenceMap && sourceHandle) entityHandleIds.set(sourceHandle, entityHandleIds.has(sourceHandle) ? '' : created.id)
         if (created.type === 'VIEWPORT') viewportReferences.push({ id: created.id, record })
         if (created.type === 'DIMENSION' && dimensionAssociations) dimensionReferences.push({ id: created.id, associations: dimensionAssociations })
         if (created.type === 'LEADER') leaderReferences.push({ id: created.id, annotationHandle: converted.payload.annotationHandle ? String(converted.payload.annotationHandle).toUpperCase() : null })
@@ -1411,7 +1414,7 @@ async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<K
           source: { format: 'DXF', scope, entityIndex: index, originalHandle: sourceHandle || null },
         })
         occupiedHandles.add(created.handle)
-        if (sourceHandle) entityHandleIds.set(sourceHandle, entityHandleIds.has(sourceHandle) ? '' : created.id)
+        if (needsReferenceMap && sourceHandle) entityHandleIds.set(sourceHandle, entityHandleIds.has(sourceHandle) ? '' : created.id)
       }
       if (record.attributes && record.sequenceEnd) {
         const attributes = record.attributes.map((attribute, childIndex) => importRecord(attribute, childIndex, ownerId, `${scope}:attributes`, created.id))
@@ -1447,7 +1450,7 @@ async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<K
         const record = definition.records[index]!
         if (isSpaceBlock(definition.name)) importSpaceRecord(record, index, ownerId!, `block:${definition.name}`)
         else importRecord(record, index, ownerId, `block:${definition.name}`)
-        await importCheckpoint()
+        if (++importCompleted % 512 === 0) await importCheckpoint()
       }
     }
     let entityIndex = 0
@@ -1459,7 +1462,7 @@ async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<K
       if (sourceOwner && !ownerSpaces.has(sourceOwner) && !first(record, 410) && !values(record, 67).length) throw new KJValidationError('DXF entity references an unknown owner without a space hint')
       const ownerId = ownerSpaces.get(sourceOwner) ?? (paperSpace ? (paperSpaceIds.get(normalizeName(layoutName)) ?? fallbackPaperSpaceId) : modelSpaceId)
       importSpaceRecord(record, entityIndex++, ownerId, paperSpace ? `paper-space:${layoutName}` : 'model-space')
-      await importCheckpoint()
+      if (++importCompleted % 512 === 0) await importCheckpoint()
     }
     if (entityIndex !== sourceCount) throw new KJValidationError('DXF source changed during import')
     for (const id of hatchReferences) {

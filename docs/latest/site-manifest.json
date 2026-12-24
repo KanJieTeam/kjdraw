@@ -1,8 +1,8 @@
 {
   "schema": "com.kanjie.kjdraw.docs-site@1",
   "package": "@kanjieteam/kjdraw",
-  "version": "1.0.0",
-  "sourceDigest": "sha256:da81617e751d683c389f275458582ca4bd6dc0459fff3706f9cd03890e2a1515",
+  "version": "1.1.0",
+  "sourceDigest": "sha256:ee7dcda324380a77e713bc4e06c29b258dd1dbc30113e5d579e8cbf9b9bea98e",
   "locales": [
     "en",
     "zh"

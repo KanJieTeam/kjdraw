@@ -48,6 +48,17 @@ export declare class KJTransaction {
     /** Apply one containing-space matrix to an INSERT and its attached attributes. */
     transformEntity(id: string, matrix: AffineMatrix3Input): KJObjectRecord[];
     createObject(spec?: KJObjectSpec): KJObjectRecord;
+    /** Internal import receipt. The adapter never receives a live draft record. */
+    _createImportedEntity(type: string, payload: KJObjectPayload, options: {
+        ownerId?: string;
+        handle?: string;
+        source: {
+            format: 'DXF';
+            scope: string;
+            entityIndex: number;
+            originalHandle: string | null;
+        };
+    }): Pick<KJObjectRecord, 'id' | 'handle' | 'type'>;
     createEntity(type: string, payload?: KJObjectPayload, options?: KJObjectSpec): KJObjectRecord;
     updateObject(id: string, patch?: KJObjectPatch): KJObjectRecord;
     reparentObject(id: string, ownerId: string | null): KJObjectRecord;

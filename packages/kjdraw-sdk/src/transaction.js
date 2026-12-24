@@ -186,6 +186,32 @@ export class KJTransaction {
                 })));
     }
     createObject(spec = {}) {
+        return clone(this.#insertObject(spec));
+    }
+    _createImportedEntity(type, payload, options) {
+        const { source } = options;
+        const record = this.#insertObject({
+            kind: 'entity',
+            type,
+            payload,
+            ownerId: options.ownerId ?? this.#state.spaces.modelSpaceId,
+            ...options.handle == null ? {} : {
+                handle: options.handle
+            },
+            source: {
+                format: 'DXF',
+                scope: String(source.scope),
+                entityIndex: Number(source.entityIndex),
+                originalHandle: source.originalHandle == null ? null : String(source.originalHandle)
+            }
+        }, true);
+        return {
+            id: record.id,
+            handle: record.handle,
+            type: record.type
+        };
+    }
+    #insertObject(spec, imported = false) {
         this.#assertOpen();
         const id = String(spec.id ?? createId(spec.kind === 'entity' ? 'entity' : 'obj'));
         if (this.#state.objects[id]) throw new KJValidationError(`Duplicate object id: ${id}`);
@@ -198,10 +224,27 @@ export class KJTransaction {
                 layerId: spec.payload?.layerId ?? this.#state.tables.layers.currentId
             })
         } : spec;
-        const object = createObjectRecord({
+        const handle = this.#claimHandle(spec.handle);
+        const object = imported && (spec.type === 'LINE' || spec.type === 'CIRCLE') ? {
+            id,
+            handle,
+            kind: 'entity',
+            type: spec.type,
+            ownerId: requestedOwnerId,
+            name: null,
+            payload: normalizedSpec.payload,
+            extension: {
+                xdata: {},
+                xrecordIds: [],
+                reactorIds: [],
+                hyperlinks: []
+            },
+            erased: false,
+            source: spec.source
+        } : createObjectRecord({
             ...normalizedSpec,
             id,
-            handle: this.#claimHandle(spec.handle)
+            handle
         });
         this.#state.objects[id] = object;
         this.#handles?.add(object.handle);
@@ -211,14 +254,15 @@ export class KJTransaction {
             if (owner?.kind !== 'block-record') throw new KJValidationError('Entity owner must be a block record');
             this.#appendEntity(owner, id);
         }
-        this.#record('object.create', {
+        this.#operations.push({
+            type: 'object.create',
             id: object.id,
             handle: object.handle,
             kind: object.kind,
             objectType: object.type,
             ownerId: object.ownerId
         });
-        return clone(object);
+        return object;
     }
     createEntity(type, payload = {}, options = {}) {
         const ownerId = options.ownerId ?? this.#state.spaces.modelSpaceId;

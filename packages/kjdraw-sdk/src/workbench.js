@@ -1536,9 +1536,15 @@ export class KJDrawWorkbench {
                     options.onDxfPreview?.(segments);
                 }
             });
-            if (controller.signal.aborted) {
+            try {
+                if (format?.toUpperCase() === 'DXF') await this.renderer.prepareDocument(drawing, {
+                    spaceId: null,
+                    signal: controller.signal
+                });
+                controller.signal.throwIfAborted();
+            } catch (error) {
                 if (this.sdk.documents.get(drawing.id) !== drawing) drawing.unbindAuthority();
-                throw new DOMException('Open aborted', 'AbortError');
+                throw error;
             }
         } catch (error) {
             if (controller.signal.aborted) {

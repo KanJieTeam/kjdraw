@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0
+
+- Open large ASCII DXF files in a module Worker with a cancellable wireframe preview, paged import and a single fitted paint.
+- Read KJCore pages through checked byte ranges and validate incoming graphs in steps with compatible WASM builds.
+- Update the spatial index and submit object deltas for eligible edits, undo and redo. Preserve full validation for structural changes.
+- Add reproducible browser measurements for loading, long tasks and local editing. See the [release notes](docs/releases/1.1.0.md).
+
 ## 1.0.0-rc.2 — 2026-09-08
 
 - Added a public editor API and lifecycle-safe React/Vue components with real framework types.

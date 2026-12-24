@@ -2,20 +2,37 @@
 import { createDXFFileAdapter } from './dxf-adapter.js';
 const scope = globalThis;
 let pages;
+let pending;
+function preparePage() {
+    if (!pages) return;
+    try {
+        const page = pages.next();
+        if (page.done) {
+            pages = undefined;
+            pending = {
+                type: 'done'
+            };
+        } else {
+            pending = {
+                type: 'page',
+                json: typeof page.value === 'string' ? page.value : JSON.stringify(page.value)
+            };
+        }
+    } catch (error) {
+        pages = undefined;
+        pending = {
+            type: 'error',
+            message: error instanceof Error ? error.message : String(error)
+        };
+    }
+}
 scope.onmessage = async ({ data })=>{
     try {
         if (data === 'next') {
-            if (!pages) throw new Error('DXF Worker has no pending import');
-            const page = pages.next();
-            if (page.done) {
-                pages = undefined;
-                scope.postMessage({
-                    type: 'done'
-                });
-            } else scope.postMessage({
-                type: 'page',
-                json: page.value
-            });
+            if (!pending) throw new Error('DXF Worker has no pending import');
+            scope.postMessage(pending);
+            pending = undefined;
+            preparePage();
             return;
         }
         const document = await createDXFFileAdapter().read(data.source, {
@@ -35,14 +52,13 @@ scope.onmessage = async ({ data })=>{
             } : {}
         });
         const { metadata, objectCount, batches } = document.objectBatches(512, true);
-        pages = function*() {
-            for (const batch of batches)yield typeof batch === 'string' ? batch : JSON.stringify(batch);
-        }();
+        pages = batches[Symbol.iterator]();
         scope.postMessage({
             type: 'metadata',
             json: JSON.stringify(metadata),
             count: objectCount
         });
+        preparePage();
     } catch (error) {
         scope.postMessage({
             type: 'error',

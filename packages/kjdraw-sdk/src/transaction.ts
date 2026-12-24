@@ -206,6 +206,26 @@ export class KJTransaction {
   }
 
   createObject(spec: KJObjectSpec = {}): KJObjectRecord {
+    return clone(this.#insertObject(spec))
+  }
+
+  /** Internal import receipt. The adapter never receives a live draft record. */
+  _createImportedEntity(type: string, payload: KJObjectPayload, options: {
+    ownerId?: string
+    handle?: string
+    source: { format: 'DXF'; scope: string; entityIndex: number; originalHandle: string | null }
+  }): Pick<KJObjectRecord, 'id' | 'handle' | 'type'> {
+    const { source } = options
+    const record = this.#insertObject({
+      kind: 'entity', type, payload, ownerId: options.ownerId ?? this.#state.spaces.modelSpaceId,
+      ...(options.handle == null ? {} : { handle: options.handle }),
+      source: { format: 'DXF', scope: String(source.scope), entityIndex: Number(source.entityIndex),
+        originalHandle: source.originalHandle == null ? null : String(source.originalHandle) },
+    }, true)
+    return { id: record.id, handle: record.handle, type: record.type }
+  }
+
+  #insertObject(spec: KJObjectSpec, imported = false): KJObjectRecord {
     this.#assertOpen()
     const id = String(spec.id ?? createId(spec.kind === 'entity' ? 'entity' : 'obj'))
     if (this.#state.objects[id]) throw new KJValidationError(`Duplicate object id: ${id}`)
@@ -214,7 +234,15 @@ export class KJTransaction {
     const normalizedSpec: KJObjectSpec = spec.kind === 'entity' && isStandardEntityType(spec.type)
       ? { ...spec, payload: normalizeStandardEntityPayload(spec.type, { ...spec.payload, layerId: spec.payload?.layerId ?? this.#state.tables.layers.currentId }) }
       : spec
-    const object = createObjectRecord({ ...normalizedSpec, id, handle: this.#claimHandle(spec.handle) })
+    const handle = this.#claimHandle(spec.handle)
+    // LINE and CIRCLE normalization already deep-copies the input payload.
+    // Only this restricted DXF entry point constructs a fresh scalar source
+    // and cannot supply extension data, names, custom IDs or erased records.
+    const object: KJObjectRecord = imported && (spec.type === 'LINE' || spec.type === 'CIRCLE')
+      ? { id, handle, kind: 'entity', type: spec.type, ownerId: requestedOwnerId, name: null,
+          payload: normalizedSpec.payload!, extension: { xdata: {}, xrecordIds: [], reactorIds: [], hyperlinks: [] },
+          erased: false, source: spec.source }
+      : createObjectRecord({ ...normalizedSpec, id, handle })
     this.#state.objects[id] = object
     this.#handles?.add(object.handle)
     this.#ownedObjects.add(id)
@@ -223,8 +251,9 @@ export class KJTransaction {
       if (owner?.kind !== 'block-record') throw new KJValidationError('Entity owner must be a block record')
       this.#appendEntity(owner, id)
     }
-    this.#record('object.create', { id: object.id, handle: object.handle, kind: object.kind, objectType: object.type, ownerId: object.ownerId })
-    return clone(object)
+    // This operation contains only primitive values and owns no external data.
+    this.#operations.push({ type: 'object.create', id: object.id, handle: object.handle, kind: object.kind, objectType: object.type, ownerId: object.ownerId })
+    return object
   }
 
   createEntity(type: string, payload: KJObjectPayload = {}, options: KJObjectSpec = {}): KJObjectRecord {

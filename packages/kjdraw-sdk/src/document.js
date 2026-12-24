@@ -3,6 +3,7 @@ import { KJ_EVENT_NAMES } from './constants.js';
 import { KJEventBus } from './events.js';
 import { KJRevisionConflictError, KJTransactionError, KJValidationError } from './errors.js';
 import { createEmptyDocumentState, migrateDocumentState, validateDocumentState, validateDocumentStateAsync } from './schema.js';
+import { yieldImportTask } from './import-scheduler.js';
 import { KJTransaction } from './transaction.js';
 import { envelope, forkRegistry, lookupRecord, publishRegistry, registryKeys, replaceRecord, replacementIds } from './object-registry.js';
 import { normalizeStandardEntityPayload } from './standard-entities.js';
@@ -453,10 +454,12 @@ export class KJDocument {
         const keys = Object.keys(objects);
         function* batches() {
             for(let start = 0; start < keys.length; start += batchSize){
-                const page = Object.fromEntries(keys.slice(start, start + batchSize).map((id)=>[
-                        id,
-                        objects[id]
-                    ]));
+                const page = Object.create(null);
+                const end = Math.min(start + batchSize, keys.length);
+                for(let i = start; i < end; i++){
+                    const id = keys[i];
+                    page[id] = objects[id];
+                }
                 yield serialized ? JSON.stringify(page) : clone(page);
             }
         }
@@ -561,7 +564,7 @@ export class KJDocument {
         let deadline = performance.now() + 10;
         for (const _ of this.#buildEntityIndex(true)){
             if (performance.now() >= deadline) {
-                await new Promise((resolve)=>setTimeout(resolve, 0));
+                await yieldImportTask();
                 signal?.throwIfAborted();
                 deadline = performance.now() + 10;
             }

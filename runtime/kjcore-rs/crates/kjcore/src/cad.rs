@@ -1,4 +1,5 @@
 use crate::solid::{Point3, SolidMesh};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -213,6 +214,42 @@ pub struct CadObject {
     pub extra: BTreeMap<String, CadValue>,
 }
 
+// Collect the common fields without allocating a temporary string key or a
+// BTreeMap node for each. Unknown fields still use the canonical sorted map.
+#[derive(Default)]
+struct ObjectFields {
+    id: Option<CadValue>,
+    handle: Option<CadValue>,
+    kind: Option<CadValue>,
+    object_type: Option<CadValue>,
+    owner_id: Option<CadValue>,
+    name: Option<CadValue>,
+    payload: Option<CadValue>,
+    extension: Option<CadValue>,
+    erased: Option<CadValue>,
+    source: Option<CadValue>,
+    extra: BTreeMap<String, CadValue>,
+}
+
+impl ObjectFields {
+    fn insert(&mut self, key: Cow<'_, str>, value: CadValue) -> Option<CadValue> {
+        let slot = match key.as_ref() {
+            "id" => &mut self.id,
+            "handle" => &mut self.handle,
+            "kind" => &mut self.kind,
+            "type" => &mut self.object_type,
+            "ownerId" => &mut self.owner_id,
+            "name" => &mut self.name,
+            "payload" => &mut self.payload,
+            "extension" => &mut self.extension,
+            "erased" => &mut self.erased,
+            "source" => &mut self.source,
+            _ => return self.extra.insert(key.into_owned(), value),
+        };
+        slot.replace(value)
+    }
+}
+
 impl CadObject {
     pub fn new(
         id: impl Into<String>,
@@ -240,21 +277,30 @@ impl CadObject {
     }
 
     fn from_value(value: CadValue, path: &str) -> Result<Self, CadModelError> {
-        let mut object = expect_object(value, path)?;
-        let id = take_string(&mut object, "id", path)?;
-        let handle = take_string(&mut object, "handle", path)?.to_ascii_uppercase();
-        let kind = take_string(&mut object, "kind", path)?;
-        let object_type = take_string(&mut object, "type", path)?.to_ascii_uppercase();
-        let owner_id = take_optional_string(&mut object, "ownerId", path)?;
-        let name = take_optional_string(&mut object, "name", path)?;
-        let payload = object.remove("payload").unwrap_or_else(CadValue::object);
-        let extension = object.remove("extension").unwrap_or_else(CadValue::object);
-        let erased = match object.remove("erased") {
+        let mut fields = ObjectFields::default();
+        for (key, value) in expect_object(value, path)? {
+            fields.insert(Cow::Owned(key), value);
+        }
+        Self::from_fields(fields, path)
+    }
+
+    fn from_fields(fields: ObjectFields, path: &str) -> Result<Self, CadModelError> {
+        let id = required_string(fields.id, "id", path)?;
+        let mut handle = required_string(fields.handle, "handle", path)?;
+        handle.make_ascii_uppercase();
+        let kind = required_string(fields.kind, "kind", path)?;
+        let mut object_type = required_string(fields.object_type, "type", path)?;
+        object_type.make_ascii_uppercase();
+        let owner_id = optional_string(fields.owner_id, "ownerId", path)?;
+        let name = optional_string(fields.name, "name", path)?;
+        let payload = fields.payload.unwrap_or_else(CadValue::object);
+        let extension = fields.extension.unwrap_or_else(CadValue::object);
+        let erased = match fields.erased {
             Some(CadValue::Bool(value)) => value,
             Some(_) => return Err(json_shape(path, "erased must be a boolean")),
             None => false,
         };
-        let source = object.remove("source").unwrap_or(CadValue::Null);
+        let source = fields.source.unwrap_or(CadValue::Null);
         Ok(Self {
             id,
             handle,
@@ -266,7 +312,7 @@ impl CadObject {
             extension,
             erased,
             source,
-            extra: object,
+            extra: fields.extra,
         })
     }
 
@@ -631,6 +677,28 @@ impl CadDocument {
 
     pub fn validation_issues(&self) -> Vec<ValidationIssue> {
         let mut issues = Vec::new();
+        self.validate_header(&mut issues);
+        // A numeric value and width preserve leading zeros and ignore case.
+        let mut handles = BTreeMap::new();
+        let mut greatest_handle = 0u64;
+        self.validate_records(
+            self.objects.iter(),
+            |value, width, key| {
+                greatest_handle = greatest_handle.max(value);
+                handles.insert((value, width), key).cloned()
+            },
+            &mut issues,
+        );
+        self.validate_handseed(greatest_handle, &mut issues);
+        self.validate_cycles(self.objects.iter(), &mut issues);
+        self.validate_tables(&mut issues);
+        self.validate_compound_attributes(self.objects.values(), &mut issues);
+        self.validate_space_registry(&mut issues);
+        self.validate_space_records(self.objects.values(), &mut issues);
+        issues
+    }
+
+    fn validate_header(&self, issues: &mut Vec<ValidationIssue>) {
         if self.schema != KJD_SCHEMA {
             issues.push(ValidationIssue::new(
                 "schema",
@@ -658,64 +726,67 @@ impl CadDocument {
         if self.metadata.as_object().is_none() {
             issues.push(ValidationIssue::new("metadata", "object is required"));
         }
+    }
 
-        // Hexadecimal value plus text width is equivalent to the original
-        // case-insensitive spelling, including any significant leading zeros.
-        let mut handles = BTreeMap::new();
-        let mut greatest_handle = 0u64;
-        for (key, object) in &self.objects {
-            let path = format!("objects.{key}");
+    fn validate_records<'a>(
+        &self,
+        records: impl Iterator<Item = (&'a String, &'a CadObject)>,
+        mut check_handle: impl FnMut(u64, usize, &'a String) -> Option<String>,
+        issues: &mut Vec<ValidationIssue>,
+    ) {
+        for (key, object) in records {
             if object.id != *key {
                 issues.push(ValidationIssue::new(
-                    format!("{path}.id"),
+                    format!("objects.{key}.id"),
                     "object key and id must match",
                 ));
             }
             if !OBJECT_KINDS.contains(&object.kind.as_str()) {
                 issues.push(ValidationIssue::new(
-                    format!("{path}.kind"),
+                    format!("objects.{key}.kind"),
                     format!("unsupported object kind: {}", object.kind),
                 ));
             }
             if object.object_type.trim().is_empty() {
                 issues.push(ValidationIssue::new(
-                    format!("{path}.type"),
+                    format!("objects.{key}.type"),
                     "object type is required",
                 ));
             }
             match parse_handle(&object.handle) {
                 Ok(handle) => {
-                    greatest_handle = greatest_handle.max(handle);
-                    if let Some(other) = handles.insert((handle, object.handle.len()), key) {
+                    if let Some(other) = check_handle(handle, object.handle.len(), key) {
                         issues.push(ValidationIssue::new(
-                            format!("{path}.handle"),
+                            format!("objects.{key}.handle"),
                             format!("duplicate handle shared with {other}"),
                         ));
                     }
                 }
-                Err(message) => {
-                    issues.push(ValidationIssue::new(format!("{path}.handle"), message))
-                }
+                Err(message) => issues.push(ValidationIssue::new(
+                    format!("objects.{key}.handle"),
+                    message,
+                )),
             }
+            let owner = object.owner_id.as_ref().and_then(|id| self.objects.get(id));
             if let Some(owner_id) = &object.owner_id {
                 if owner_id == key {
                     issues.push(ValidationIssue::new(
-                        format!("{path}.ownerId"),
+                        format!("objects.{key}.ownerId"),
                         "object cannot own itself",
                     ));
                 }
-                if !self.objects.contains_key(owner_id) {
+                if owner.is_none() {
                     issues.push(ValidationIssue::new(
-                        format!("{path}.ownerId"),
+                        format!("objects.{key}.ownerId"),
                         format!("missing owner: {owner_id}"),
                     ));
                 }
             }
             if object.kind == "entity" {
-                match object.owner_id.as_ref().and_then(|id| self.objects.get(id)) {
+                match owner {
                     Some(owner) if owner.kind == "block-record" => {}
                     _ => issues.push(ValidationIssue::new(
-                        format!("{path}.ownerId"),
+                        format!("objects.{key}.ownerId"),
                         "entity owner must be a block record",
                     )),
                 }
@@ -727,19 +798,24 @@ impl CadDocument {
                         .unwrap_or(false)
                     {
                         issues.push(ValidationIssue::new(
-                            format!("{path}.payload.layerId"),
+                            format!("objects.{key}.payload.layerId"),
                             format!("entity layer is not registered: {layer_id}"),
                         ));
                     }
                 }
                 if object.object_type == "SOLID3D" {
                     if let Err(message) = validate_solid3d_payload(&object.payload) {
-                        issues.push(ValidationIssue::new(format!("{path}.payload"), message));
+                        issues.push(ValidationIssue::new(
+                            format!("objects.{key}.payload"),
+                            message,
+                        ));
                     }
                 }
             }
         }
+    }
 
+    fn validate_handseed(&self, greatest_handle: u64, issues: &mut Vec<ValidationIssue>) {
         match self
             .header
             .get("handseed")
@@ -757,8 +833,14 @@ impl CadDocument {
                 "hexadecimal HANDSEED is required",
             )),
         }
+    }
 
-        for (id, object) in &self.objects {
+    fn validate_cycles<'a>(
+        &self,
+        records: impl Iterator<Item = (&'a String, &'a CadObject)>,
+        issues: &mut Vec<ValidationIssue>,
+    ) {
+        for (id, object) in records {
             // A direct child of an unowned root cannot participate in a cycle.
             let mut owner_id = object.owner_id.as_deref();
             if owner_id
@@ -782,7 +864,9 @@ impl CadDocument {
                     .and_then(|object| object.owner_id.as_deref());
             }
         }
+    }
 
+    fn validate_tables(&self, issues: &mut Vec<ValidationIssue>) {
         for name in REQUIRED_TABLES {
             let Some(table) = self.tables.get(name) else {
                 issues.push(ValidationIssue::new(
@@ -825,16 +909,14 @@ impl CadDocument {
                 }
             }
         }
-
-        self.validate_compound_attributes(&mut issues);
-        self.validate_spaces(&mut issues);
-        issues
     }
 
-    /// Mirror KJD's explicit attached-attribute graph without changing native
-    /// containing-space ownership or treating SEQEND as drawable geometry.
-    fn validate_compound_attributes(&self, issues: &mut Vec<ValidationIssue>) {
-        for object in self.objects.values() {
+    fn validate_compound_attributes<'a>(
+        &self,
+        records: impl Iterator<Item = &'a CadObject>,
+        issues: &mut Vec<ValidationIssue>,
+    ) {
+        for object in records {
             if !matches!(object.object_type.as_str(), "INSERT" | "ATTRIB" | "SEQEND") {
                 continue;
             }
@@ -1009,7 +1091,7 @@ impl CadDocument {
         }
     }
 
-    fn validate_spaces(&self, issues: &mut Vec<ValidationIssue>) {
+    fn validate_space_registry(&self, issues: &mut Vec<ValidationIssue>) {
         for id in
             std::iter::once(&self.spaces.model_space_id).chain(self.spaces.paper_space_ids.iter())
         {
@@ -1049,8 +1131,38 @@ impl CadDocument {
                 "named objects dictionary is missing",
             ));
         }
+    }
 
-        for object in self.objects.values() {
+    fn validate_owned_entities(
+        &self,
+        object: &CadObject,
+        ids: &[CadValue],
+        issues: &mut Vec<ValidationIssue>,
+    ) {
+        for entity_id in ids.iter().filter_map(CadValue::as_str) {
+            let valid = self
+                .objects
+                .get(entity_id)
+                .map(|entity| {
+                    entity.kind == "entity"
+                        && entity.owner_id.as_deref() == Some(object.id.as_str())
+                })
+                .unwrap_or(false);
+            if !valid {
+                issues.push(ValidationIssue::new(
+                    format!("objects.{}.payload.entityIds", object.id),
+                    format!("invalid owned entity: {entity_id}"),
+                ));
+            }
+        }
+    }
+
+    fn validate_space_records<'a>(
+        &self,
+        records: impl Iterator<Item = &'a CadObject>,
+        issues: &mut Vec<ValidationIssue>,
+    ) {
+        for object in records {
             if !matches!(
                 object.kind.as_str(),
                 "block-record" | "layout" | "dictionary" | "group"
@@ -1059,22 +1171,12 @@ impl CadDocument {
             }
             let path = format!("objects.{}.payload", object.id);
             if object.kind == "block-record" {
-                for entity_id in value_string_array(object.payload.get("entityIds")) {
-                    let valid = self
-                        .objects
-                        .get(entity_id)
-                        .map(|entity| {
-                            entity.kind == "entity"
-                                && entity.owner_id.as_deref() == Some(object.id.as_str())
-                        })
-                        .unwrap_or(false);
-                    if !valid {
-                        issues.push(ValidationIssue::new(
-                            format!("{path}.entityIds"),
-                            format!("invalid owned entity: {entity_id}"),
-                        ));
-                    }
-                }
+                let ids = object
+                    .payload
+                    .get("entityIds")
+                    .and_then(CadValue::as_array)
+                    .unwrap_or_default();
+                self.validate_owned_entities(object, ids, issues);
             } else if object.kind == "layout" {
                 match object
                     .payload
@@ -1494,7 +1596,15 @@ fn take_string(
     key: &str,
     path: &str,
 ) -> Result<String, CadModelError> {
-    match object.remove(key) {
+    required_string(object.remove(key), key, path)
+}
+
+fn required_string(
+    value: Option<CadValue>,
+    key: &str,
+    path: &str,
+) -> Result<String, CadModelError> {
+    match value {
         Some(CadValue::String(value)) => Ok(value),
         _ => Err(json_shape(&format!("{path}.{key}"), "string is required")),
     }
@@ -1505,7 +1615,15 @@ fn take_optional_string(
     key: &str,
     path: &str,
 ) -> Result<Option<String>, CadModelError> {
-    match object.remove(key) {
+    optional_string(object.remove(key), key, path)
+}
+
+fn optional_string(
+    value: Option<CadValue>,
+    key: &str,
+    path: &str,
+) -> Result<Option<String>, CadModelError> {
+    match value {
         Some(CadValue::String(value)) => Ok(Some(value)),
         Some(CadValue::Null) | None => Ok(None),
         _ => Err(json_shape(
@@ -1640,11 +1758,16 @@ impl<'a> JsonParser<'a> {
     fn parse(mut self) -> Result<CadValue, CadModelError> {
         self.whitespace();
         let value = self.value()?;
+        self.finish()?;
+        Ok(value)
+    }
+
+    fn finish(&mut self) -> Result<(), CadModelError> {
         self.whitespace();
         if self.offset != self.bytes.len() {
             return self.error("trailing content");
         }
-        Ok(value)
+        Ok(())
     }
 
     fn value(&mut self) -> Result<CadValue, CadModelError> {
@@ -1661,7 +1784,7 @@ impl<'a> JsonParser<'a> {
                 self.literal(b"false")?;
                 Ok(CadValue::Bool(false))
             }
-            Some(b'"') => self.string().map(CadValue::String),
+            Some(b'"') => self.string().map(|s| CadValue::String(s.into_owned())),
             Some(b'[') => self.array(),
             Some(b'{') => self.object(),
             Some(b'-' | b'0'..=b'9') => self.number(),
@@ -1700,11 +1823,28 @@ impl<'a> JsonParser<'a> {
     }
 
     fn object(&mut self) -> Result<CadValue, CadModelError> {
-        self.offset += 1;
-        self.whitespace();
         let mut values = BTreeMap::new();
+        self.object_entries(|parser, key| {
+            if values.insert(key.into_owned(), parser.value()?).is_some() {
+                return parser.error("duplicate object key");
+            }
+            Ok(())
+        })?;
+        Ok(CadValue::Object(values))
+    }
+
+    // Unescaped field names can be matched directly against the input bytes.
+    // Each visitor is responsible for duplicate keys, including escaped aliases.
+    fn object_entries(
+        &mut self,
+        mut visit: impl FnMut(&mut Self, Cow<'a, str>) -> Result<(), CadModelError>,
+    ) -> Result<(), CadModelError> {
+        if !self.consume(b'{') {
+            return self.error("expected a JSON object");
+        }
+        self.whitespace();
         if self.consume(b'}') {
-            return Ok(CadValue::Object(values));
+            return Ok(());
         }
         loop {
             self.whitespace();
@@ -1717,10 +1857,7 @@ impl<'a> JsonParser<'a> {
                 return self.error("expected ':' after object key");
             }
             self.whitespace();
-            let value = self.value()?;
-            if values.insert(key, value).is_some() {
-                return self.error("duplicate object key");
-            }
+            visit(self, key)?;
             self.whitespace();
             if self.consume(b'}') {
                 break;
@@ -1729,10 +1866,10 @@ impl<'a> JsonParser<'a> {
                 return self.error("expected ',' or '}' in object");
             }
         }
-        Ok(CadValue::Object(values))
+        Ok(())
     }
 
-    fn string(&mut self) -> Result<String, CadModelError> {
+    fn string(&mut self) -> Result<Cow<'a, str>, CadModelError> {
         let start = self.offset;
         self.offset += 1;
         let mut output = String::new();
@@ -1743,9 +1880,13 @@ impl<'a> JsonParser<'a> {
             };
             match byte {
                 b'"' => {
-                    output.push_str(&self.source[chunk_start..self.offset]);
+                    let tail = &self.source[chunk_start..self.offset];
                     self.offset += 1;
-                    return Ok(output);
+                    if chunk_start == start + 1 {
+                        return Ok(Cow::Borrowed(tail));
+                    }
+                    output.push_str(tail);
+                    return Ok(Cow::Owned(output));
                 }
                 b'\\' => {
                     output.push_str(&self.source[chunk_start..self.offset]);
@@ -2206,6 +2347,147 @@ mod tests {
             .commit_object_delta(doc.revision, &change)
             .is_err());
         assert_eq!(untrusted.revision, doc.revision);
+    }
+
+    #[test]
+    fn object_batch_parser_preserves_escaped_names_defaults_unknowns_and_unique_keys() {
+        let doc = line_document();
+        let data = CadValue::Object(doc.envelope()).to_json().unwrap();
+        let mut values = expect_object(doc.to_value(), "document").unwrap();
+        let objects = values.remove("objects").unwrap().to_json().unwrap();
+        let escaped = objects
+            .replace("\"id\":", "\"\\u0069d\":")
+            .replace(
+                "\"edge\":{",
+                "\"ed\\u0067e\":{\"opaque\":\"中文\\uD83E\\uDDED\",",
+            )
+            .replace("\"type\":\"LINE\"", "\"type\":\"line\"");
+        let mut stage = CadDocumentImport::begin(&data, doc.objects.len()).unwrap();
+        stage.append(&escaped).unwrap();
+        let staged = stage.finish().unwrap();
+        assert_eq!(
+            staged.objects["edge"].extra["opaque"],
+            CadValue::from("中文🧭")
+        );
+        assert_eq!(staged.objects["edge"].object_type, "LINE");
+        for input in [
+            r#"{"a":{"id":"a","\u0069d":"a","type":"LINE","handle":"A","kind":"entity"}}"#,
+            r#"{"a":{"id":"a","type":"LINE","handle":"A","kind":"entity","extra":null,"extra":1}}"#,
+            r#"{"a":{"id":"a","type":"LINE","handle":"A","kind":"entity","payload":{"k":1,"k":2}}}"#,
+            r#"{"a":{"id":"a","type":"LINE","handle":"A","kind":"entity"},"\u0061":{}}"#,
+            r#"{"a":{"id":"a","type":"LINE","handle":"A","kind":"entity"}} junk"#,
+            r#"{"a":{"id":"a","type":"LINE","handle":"A","kind":"entity","erased":0}}"#,
+        ] {
+            let mut stage = CadDocumentImport::begin(&data, 2).unwrap();
+            assert!(
+                matches!(stage.append(input), Err(CadModelError::Json { .. })),
+                "{input}"
+            );
+            assert!(stage.finish().is_err());
+        }
+    }
+
+    fn staged(doc: &CadDocument) -> CadDocumentImport {
+        let mut stage = CadDocumentImport::begin(
+            &CadValue::Object(doc.envelope()).to_json().unwrap(),
+            doc.objects.len(),
+        )
+        .unwrap();
+        for (key, value) in doc.objects.iter().rev() {
+            let row = CadValue::Object(BTreeMap::from([(key.clone(), value.to_value())]));
+            stage.append(&row.to_json().unwrap()).unwrap();
+        }
+        stage
+    }
+
+    #[test]
+    fn validation_slices_seal_import_resume_within_block_and_support_sync_completion() {
+        let mut doc = line_document();
+        attribute_field(
+            &mut doc,
+            "block:model",
+            "entityIds",
+            CadValue::Array(vec!["edge".into(); 2050]),
+        );
+        doc.validate().unwrap();
+        for budget in [1, 11, 512, 2048] {
+            let mut stage = staged(&doc);
+            let mut calls = 1;
+            while !stage.validate_step(budget).unwrap() {
+                calls += 1;
+                assert!(calls <= 2050 + doc.objects.len());
+            }
+            assert_eq!(calls, (2050 + doc.objects.len()).div_ceil(budget));
+            assert!(stage.validate_step(budget).unwrap());
+            assert_eq!(stage.finish().unwrap(), doc);
+        }
+        let mut partial = staged(&doc);
+        assert!(!partial.validate_step(2).unwrap());
+        assert_eq!(partial.finish().unwrap(), doc);
+        let mut sealed = staged(&doc);
+        assert!(!sealed.validate_step(2).unwrap());
+        assert!(sealed.append("{}").is_err());
+        assert!(sealed.finish().is_err());
+        let mut failed = staged(&doc);
+        assert!(failed.validate_step(0).is_err());
+        assert!(failed.finish().is_err());
+    }
+
+    #[test]
+    fn partial_validation_never_publishes_bad_cross_page_references_or_handles() {
+        let mut invalid = Vec::new();
+        let mut edge = line_document();
+        let mut ids = vec![CadValue::from("edge"); 2050];
+        ids.push("missing".into());
+        attribute_field(&mut edge, "block:model", "entityIds", CadValue::Array(ids));
+        invalid.push(edge);
+        let mut attached = attached_fixture("insert", true);
+        attribute_field(
+            &mut attached,
+            "attribute-b",
+            "parentInsertId",
+            "missing".into(),
+        );
+        invalid.push(attached);
+        let mut layout = line_document();
+        attribute_field(
+            &mut layout,
+            "layout:model",
+            "blockRecordId",
+            "missing".into(),
+        );
+        invalid.push(layout);
+        let mut handles = line_document();
+        handles
+            .objects
+            .get_mut("linetype:continuous")
+            .unwrap()
+            .handle = "1".into();
+        invalid.push(handles);
+        let mut cycle = line_document();
+        cycle.objects.get_mut("block:model").unwrap().owner_id = Some("edge".into());
+        invalid.push(cycle);
+        let mut seed = line_document();
+        seed.header
+            .as_object_mut()
+            .unwrap()
+            .insert("handseed".into(), "1".into());
+        invalid.push(seed);
+        for doc in invalid {
+            assert!(doc.validate().is_err());
+            for budget in [1, 37, 2048] {
+                let mut stage = staged(&doc);
+                let mut result = stage.validate_step(budget);
+                while result == Ok(false) {
+                    result = stage.validate_step(budget);
+                }
+                assert!(matches!(result, Err(CadModelError::InvalidDocument(_))));
+                assert!(stage.finish().is_err());
+            }
+            let mut partial = staged(&doc);
+            let _ = partial.validate_step(1);
+            assert!(partial.finish().is_err());
+        }
     }
 
     #[test]

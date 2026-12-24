@@ -1,4 +1,5 @@
 // Generated from canvas-renderer.ts by scripts/build-typescript.mjs. Do not edit directly.
+import { yieldImportTask } from './import-scheduler.js';
 import { multiply3, rotation3, scale3, transformEntityPayload, translation3 } from './geometry/index.js';
 import { nearestPointOnEntity2 } from './snapping.js';
 import { normalizeSplineDefinition, splinePoint2 } from './geometry/curves.js';
@@ -476,6 +477,7 @@ export class KJCanvasRenderer {
     #plotMode;
     #sceneProvider;
     #spatialScene = null;
+    #prepared = new WeakMap();
     #boundsCache = new WeakMap();
     #width = 1;
     #height = 1;
@@ -549,12 +551,36 @@ export class KJCanvasRenderer {
     get report() {
         return this.#report;
     }
+    async prepareDocument(document, options = {}) {
+        const { signal } = options;
+        signal?.throwIfAborted();
+        if (this.#sceneProvider) return;
+        const revision = document.revision;
+        const spaceId = (options.spaceId === undefined ? this.#spaceId : options.spaceId) ?? document.spaces.modelSpaceId;
+        const steps = this.#buildScene(document, spaceId, new WeakMap());
+        let deadline = performance.now() + 9;
+        for(;;){
+            signal?.throwIfAborted();
+            if (document.revision !== revision) return;
+            const result = steps.next();
+            if (result.done) {
+                this.#prepared.set(document, result.value);
+                return;
+            }
+            if (performance.now() >= deadline) {
+                await yieldImportTask();
+                deadline = performance.now() + 9;
+            }
+        }
+    }
     setDocument(document, options = {}) {
         this.#disposeDocument?.();
         this.#disposeDocument = null;
         this.#document = document;
         if (options.spaceId !== undefined) this.#spaceId = options.spaceId;
-        this.#spatialScene = null;
+        const prepared = document && this.#prepared.get(document);
+        if (document) this.#prepared.delete(document);
+        this.#spatialScene = prepared && !this.#sceneProvider && prepared.revision === document?.revision && prepared.spaceId === this.#activeSpaceId() ? prepared : null;
         this.#boundsCache = new WeakMap();
         this.#hatchRasterCache = [];
         if (document) this.#disposeDocument = document.on('document:change', (event)=>{
@@ -1309,8 +1335,8 @@ export class KJCanvasRenderer {
             pixels: occupied.size
         };
     }
-    #bounds(document, entity) {
-        const cached = this.#boundsCache.get(entity);
+    #bounds(document, entity, cache = this.#boundsCache) {
+        const cached = cache.get(entity);
         if (cached !== undefined) return cached;
         const payload = entity.payload;
         let box;
@@ -1331,8 +1357,8 @@ export class KJCanvasRenderer {
                 center[1] + r
             ];
         }
-        if (!box) return displayedEntityBounds(document, entity, this.#boundsCache);
-        this.#boundsCache.set(entity, box);
+        if (!box) return displayedEntityBounds(document, entity, cache);
+        cache.set(entity, box);
         return box;
     }
     #updateScene(document, ids) {
@@ -1355,16 +1381,25 @@ export class KJCanvasRenderer {
         if (!document) throw new Error('A document is required for the default canvas scene');
         const spaceId = this.#activeSpaceId();
         if (this.#spatialScene?.document === document && this.#spatialScene.revision === document.revision && this.#spatialScene.spaceId === spaceId) return this.#spatialScene;
+        const steps = this.#buildScene(document, spaceId, this.#boundsCache);
+        let result = steps.next();
+        while(!result.done)result = steps.next();
+        this.#spatialScene = result.value;
+        return result.value;
+    }
+    *#buildScene(document, spaceId, cache) {
         const entities = [], bounds = [];
         const positions = new Map();
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        let work = 0;
         for (const entity of document.listEntities({
             ownerId: spaceId
         })){
+            if (++work % 1024 === 0) yield;
             if (isAttachedAttribute(entity)) continue;
             positions.set(entity.id, entities.length);
             entities.push(entity);
-            const value = this.#bounds(document, entity);
+            const value = this.#bounds(document, entity, cache);
             bounds.push(value);
             if (value) {
                 minX = Math.min(minX, value[0]);
@@ -1395,8 +1430,10 @@ export class KJCanvasRenderer {
             ],
             outside: 0
         };
-        for(let index = 0; index < entities.length; index++)indexBounds(scene, index, true);
-        this.#spatialScene = scene;
+        for(let index = 0; index < entities.length; index++){
+            if (++work % 1024 === 0) yield;
+            indexBounds(scene, index, true);
+        }
         return scene;
     }
     #entities(bounds) {

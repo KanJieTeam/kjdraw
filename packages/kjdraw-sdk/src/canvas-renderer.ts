@@ -1,3 +1,4 @@
+import { yieldImportTask } from './import-scheduler.js'
 import {
   multiply3,
   rotation3,
@@ -402,6 +403,7 @@ export class KJCanvasRenderer {
   #plotMode: boolean
   #sceneProvider: KJCanvasSceneProvider | null
   #spatialScene: KJCanvasSpatialScene | null = null
+  #prepared = new WeakMap<KJDocument, KJCanvasSpatialScene>()
   #boundsCache = new WeakMap<object, Bounds2 | null>()
   #width = 1
   #height = 1
@@ -449,13 +451,41 @@ export class KJCanvasRenderer {
   get selection(): readonly string[] { return Object.freeze([...this.#selection]) }
   get report(): Readonly<KJCanvasRenderReport> { return this.#report }
 
+  /** Prepare the default spatial index without changing the displayed drawing.
+   * Attach with setDocument when ready. A changed revision or space invalidates it. */
+  async prepareDocument(document: KJDocument, options: { spaceId?: string | null; signal?: AbortSignal } = {}): Promise<void> {
+    const { signal } = options
+    signal?.throwIfAborted()
+    if (this.#sceneProvider) return
+    const revision = document.revision
+    const spaceId = (options.spaceId === undefined ? this.#spaceId : options.spaceId) ?? document.spaces.modelSpaceId
+    const steps = this.#buildScene(document, spaceId, new WeakMap())
+    let deadline = performance.now() + 9
+    for (;;) {
+      signal?.throwIfAborted()
+      if (document.revision !== revision) return
+      const result = steps.next()
+      if (result.done) {
+        this.#prepared.set(document, result.value)
+        return
+      }
+      if (performance.now() >= deadline) {
+        await yieldImportTask()
+        deadline = performance.now() + 9
+      }
+    }
+  }
+
   /** Optionally fit the incoming drawing before painting the first frame. */
   setDocument(document: KJDocument | null, options: { fit?: boolean; spaceId?: string | null } = {}): this {
     this.#disposeDocument?.()
     this.#disposeDocument = null
     this.#document = document
     if (options.spaceId !== undefined) this.#spaceId = options.spaceId
-    this.#spatialScene = null
+    const prepared = document && this.#prepared.get(document)
+    if (document) this.#prepared.delete(document)
+    this.#spatialScene = prepared && !this.#sceneProvider && prepared.revision === document?.revision &&
+      prepared.spaceId === this.#activeSpaceId() ? prepared : null
     this.#boundsCache = new WeakMap()
     this.#hatchRasterCache = []
     if (document) this.#disposeDocument = document.on('document:change', event => {
@@ -977,8 +1007,8 @@ export class KJCanvasRenderer {
     return { entities: visible, pixels: occupied.size }
   }
 
-  #bounds(document: KJDocument, entity: KJReadonlyObjectRecord): Bounds2 | null {
-    const cached = this.#boundsCache.get(entity)
+  #bounds(document: KJDocument, entity: KJReadonlyObjectRecord, cache = this.#boundsCache): Bounds2 | null {
+    const cached = cache.get(entity)
     if (cached !== undefined) return cached
     // The axis extrema of these common model-space primitives are exact.
     const payload = entity.payload
@@ -990,8 +1020,8 @@ export class KJCanvasRenderer {
       const center = point2(payload.center), r = finite(payload.radius)
       if (center && r > 0) box = [center[0] - r, center[1] - r, center[0] + r, center[1] + r]
     }
-    if (!box) return displayedEntityBounds(document, entity, this.#boundsCache)
-    this.#boundsCache.set(entity, box)
+    if (!box) return displayedEntityBounds(document, entity, cache)
+    cache.set(entity, box)
     return box
   }
 
@@ -1019,14 +1049,24 @@ export class KJCanvasRenderer {
     const spaceId = this.#activeSpaceId()
     if (this.#spatialScene?.document === document && this.#spatialScene.revision === document.revision && this.#spatialScene.spaceId === spaceId) return this.#spatialScene
 
+    const steps = this.#buildScene(document, spaceId, this.#boundsCache)
+    let result = steps.next()
+    while (!result.done) result = steps.next()
+    this.#spatialScene = result.value
+    return result.value
+  }
+
+  *#buildScene(document: KJDocument, spaceId: string, cache: WeakMap<object, Bounds2 | null>): Generator<void, KJCanvasSpatialScene> {
     const entities: KJReadonlyObjectRecord[] = [], bounds: (Bounds2 | null)[] = []
     const positions = new Map<string, number>()
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+    let work = 0
     for (const entity of document.listEntities({ ownerId: spaceId })) {
+      if (++work % 1024 === 0) yield
       if (isAttachedAttribute(entity)) continue
       positions.set(entity.id, entities.length)
       entities.push(entity)
-      const value = this.#bounds(document, entity)
+      const value = this.#bounds(document, entity, cache)
       bounds.push(value)
       if (value) {
         minX = Math.min(minX, value[0]); minY = Math.min(minY, value[1])
@@ -1041,8 +1081,10 @@ export class KJCanvasRenderer {
       document, revision: document.revision, spaceId, entities, positions, bounds,
       globals: [], buckets: [], divisions, extent: [minX, minY, maxX, maxY], outside: 0,
     }
-    for (let index = 0; index < entities.length; index++) indexBounds(scene, index, true)
-    this.#spatialScene = scene
+    for (let index = 0; index < entities.length; index++) {
+      if (++work % 1024 === 0) yield
+      indexBounds(scene, index, true)
+    }
     return scene
   }
 

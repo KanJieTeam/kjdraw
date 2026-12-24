@@ -1,8 +1,8 @@
 {
   "schema": "com.kanjie.kjdraw.api-search-index@1",
   "package": "@kanjieteam/kjdraw",
-  "version": "1.0.0",
-  "sourceDigest": "sha256:1760eaef051a78f1e42509bc8b9226c4c1454d89478ad9ed680d09a5486488e0",
+  "version": "1.1.0",
+  "sourceDigest": "sha256:822bc60febed80e613161f7acd5f43a626f0f7768dbfc857871e1f786165aab9",
   "entries": [
     {
       "name": "KJPlanarBoundary",
@@ -3874,7 +3874,7 @@
       "module": "@kanjieteam/kjdraw/core",
       "href": "./api/reference/#core-const-kjdraw-version",
       "anchor": "core-const-kjdraw-version",
-      "summary": "export declare const KJDRAW_VERSION: '1.0.0';"
+      "summary": "export declare const KJDRAW_VERSION: '1.1.0';"
     },
     {
       "name": "KJDrawError",
@@ -6051,6 +6051,14 @@
       "href": "./api/reference/#core-function-validatedocumentstateasync",
       "anchor": "core-function-validatedocumentstateasync",
       "summary": "export declare function validateDocumentStateAsync(input: unknown, signal?: AbortSignal): Promise<KJValidationResult>;"
+    },
+    {
+      "name": "validateImportedPayload",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/core",
+      "href": "./api/reference/#core-function-validateimportedpayload",
+      "anchor": "core-function-validateimportedpayload",
+      "summary": "export declare function validateImportedPayload(type: string, payload: EntityPayloadShape): void;"
     },
     {
       "name": "validatePluginManifest",
@@ -10962,7 +10970,7 @@
       "module": "@kanjieteam/kjdraw",
       "href": "./api/reference/#root-const-kjdraw-version",
       "anchor": "root-const-kjdraw-version",
-      "summary": "export declare const KJDRAW_VERSION: '1.0.0';"
+      "summary": "export declare const KJDRAW_VERSION: '1.1.0';"
     },
     {
       "name": "KJDrawBuiltinCapabilityDescriptor",
@@ -14923,6 +14931,14 @@
       "href": "./api/reference/#root-function-validatedrawinggeometrytransaction",
       "anchor": "root-function-validatedrawinggeometrytransaction",
       "summary": "export declare function validateDrawingGeometryTransaction(document: KJDocument, tx: KJTransaction, input: KJDrawingValidationInput): KJDrawingValidationResult;"
+    },
+    {
+      "name": "validateImportedPayload",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-validateimportedpayload",
+      "anchor": "root-function-validateimportedpayload",
+      "summary": "export declare function validateImportedPayload(type: string, payload: EntityPayloadShape): void;"
     },
     {
       "name": "validateKJModificationSelection",

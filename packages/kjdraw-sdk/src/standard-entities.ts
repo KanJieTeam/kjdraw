@@ -320,20 +320,38 @@ function normalizeHatch(payload: EntityPayloadShape): KJObjectPayload {
 
 export function isStandardEntityType(type: unknown): type is KJNormalizedEntityType { return STANDARD.has(normalizeName(type) as KJNormalizedEntityType) }
 
+function lineGeometry(payload: EntityPayloadShape) {
+  const start = point3(payload.start, 'start'), end = point3(payload.end, 'end')
+  const degenerate = length2([end[0] - start[0], end[1] - start[1]]) <= 1e-15 && Math.abs(end[2] - start[2]) <= 1e-15
+  return { start, end, degenerate }
+}
+
+function circleGeometry(payload: EntityPayloadShape) {
+  return { center: point3(payload.center, 'center'), radius: positive(payload.radius, 'radius'), normal: vector3(payload.normal ?? [0, 0, 1], 'normal') }
+}
+
+// JSON pages already own their serializable payloads. Run exactly the geometry
+// and common field checks without cloning records just to discard the copy.
+export function validateImportedPayload(type: string, payload: EntityPayloadShape): void {
+  if (type !== 'LINE' && type !== 'CIRCLE') {
+    normalizeStandardEntityPayload(type, payload)
+    return
+  }
+  if (payload.linetypeScale != null) positive(payload.linetypeScale, 'linetypeScale')
+  if (type === 'LINE') lineGeometry(payload)
+  else circleGeometry(payload)
+}
+
 export function normalizeStandardEntityPayload(type: unknown, input: Record<string, unknown> = {}): KJObjectPayload {
   const normalizedType = normalizeName(type)
   const payload = input as EntityPayloadShape
   if (!STANDARD.has(normalizedType as KJNormalizedEntityType)) return clone(payload) as unknown as KJObjectPayload
   switch (normalizedType) {
-    case 'LINE': {
-      const value = { ...base(payload), start: point3(payload.start, 'start'), end: point3(payload.end, 'end') }
-      const degenerate = length2([value.end[0] - value.start[0], value.end[1] - value.start[1]]) <= 1e-15 && Math.abs(value.end[2] - value.start[2]) <= 1e-15
-      return { ...value, degenerate }
-    }
+    case 'LINE': return { ...base(payload), ...lineGeometry(payload) }
     case 'RAY':
     case 'XLINE': return { ...base(payload), origin: point3(payload.origin, 'origin'), direction: vector3(payload.direction, 'direction') }
     case 'POINT': return { ...base(payload), position: point3(payload.position, 'position') }
-    case 'CIRCLE': return { ...base(payload), center: point3(payload.center, 'center'), radius: positive(payload.radius, 'radius'), normal: vector3(payload.normal ?? [0, 0, 1], 'normal') }
+    case 'CIRCLE': return { ...base(payload), ...circleGeometry(payload) }
     case 'ARC': return { ...base(payload), center: point3(payload.center, 'center'), radius: positive(payload.radius, 'radius'), startAngle: finite(payload.startAngle, 'startAngle'), endAngle: finite(payload.endAngle, 'endAngle'), clockwise: Boolean(payload.clockwise), normal: vector3(payload.normal ?? [0, 0, 1], 'normal') }
     case 'LWPOLYLINE':
     case 'POLYLINE': return normalizePolyline(payload)

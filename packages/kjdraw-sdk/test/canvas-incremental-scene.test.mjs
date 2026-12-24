@@ -104,3 +104,29 @@ test('local changes update buckets, global candidates and ordering without enume
   assert.equal(enumerations, 2)
   renderer.dispose()
 })
+
+test('preparing a scene leaves the live drawing alone, reuses one index and rejects stale revisions', async () => {
+  const { renderer, ctx } = surface()
+  const first = KJDocument.create(), second = KJDocument.create()
+  await second.transact('line', tx => tx.createEntity('LINE', { start: [0, 0], end: [10, 10] }))
+  renderer.setDocument(first)
+  const frames = ctx.frames
+  const list = second.listEntities.bind(second)
+  let calls = 0
+  second.listEntities = options => { calls++; return list(options) }
+  await assert.rejects(renderer.prepareDocument(second, { signal: AbortSignal.abort() }), /abort/i)
+  await renderer.prepareDocument(second)
+  assert.equal(renderer.document, first)
+  assert.equal(ctx.frames, frames)
+  assert.equal(calls, 1)
+  renderer.setDocument(second, { fit: true })
+  assert.equal(ctx.frames, frames + 1)
+  assert.equal(calls, 1)
+  assert.equal(renderer.report.rendered, 1)
+  renderer.setDocument(first)
+  await renderer.prepareDocument(second)
+  await second.transact('add', tx => tx.createEntity('CIRCLE', { center: [12, 5], radius: 2 }))
+  renderer.setDocument(second, { fit: true })
+  assert.equal(renderer.report.rendered, 2)
+  renderer.dispose()
+})

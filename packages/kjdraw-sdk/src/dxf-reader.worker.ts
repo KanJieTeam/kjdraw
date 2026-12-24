@@ -7,14 +7,34 @@ const scope = globalThis as unknown as {
   onmessage: (event: MessageEvent<DxfWorkerRequest | 'next'>) => void
 }
 
-let pages: Iterator<string> | undefined
+let pages: Iterator<string | Record<string, unknown>> | undefined
+let pending: DxfWorkerMessage | undefined
+
+// Keep exactly one serialized page ahead of the consumer. Serialization can
+// overlap native ingestion without posting any unsolicited pages or errors.
+function preparePage(): void {
+  if (!pages) return
+  try {
+    const page = pages.next()
+    if (page.done) {
+      pages = undefined
+      pending = { type: 'done' }
+    } else {
+      pending = { type: 'page', json: typeof page.value === 'string' ? page.value : JSON.stringify(page.value) }
+    }
+  } catch (error) {
+    pages = undefined
+    pending = { type: 'error', message: error instanceof Error ? error.message : String(error) }
+  }
+}
+
 scope.onmessage = async ({ data }) => {
   try {
     if (data === 'next') {
-      if (!pages) throw new Error('DXF Worker has no pending import')
-      const page = pages.next()
-      if (page.done) { pages = undefined; scope.postMessage({ type: 'done' }) }
-      else scope.postMessage({ type: 'page', json: page.value })
+      if (!pending) throw new Error('DXF Worker has no pending import')
+      scope.postMessage(pending)
+      pending = undefined
+      preparePage()
       return
     }
     const document = await createDXFFileAdapter().read!(data.source, {
@@ -24,10 +44,9 @@ scope.onmessage = async ({ data }) => {
       ...(data.preview ? { onDxfPreview: (segments: Float64Array) => scope.postMessage({ type: 'preview', segments }, [segments.buffer]) } : {}),
     })
     const { metadata, objectCount, batches } = document.objectBatches(512, true)
-    pages = (function* () {
-      for (const batch of batches) yield typeof batch === 'string' ? batch : JSON.stringify(batch)
-    })()
+    pages = batches[Symbol.iterator]()
     scope.postMessage({ type: 'metadata', json: JSON.stringify(metadata), count: objectCount })
+    preparePage()
   } catch (error) {
     scope.postMessage({ type: 'error', message: error instanceof Error ? error.message : String(error) })
   }

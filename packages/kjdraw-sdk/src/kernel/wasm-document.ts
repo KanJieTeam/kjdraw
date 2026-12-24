@@ -1,3 +1,4 @@
+import { yieldImportTask } from '../import-scheduler.js'
 import { KJValidationError } from '../errors.js'
 import type { KJDocumentState, KJObjectRecord } from '../schema.js'
 
@@ -28,11 +29,13 @@ export interface KJCoreDocumentExports {
   kjcore_document_fingerprint: WasmNumberFunction
   kjcore_document_commit_kjd: WasmNumberFunction
   kjcore_byte_result_len: WasmNumberFunction
+  kjcore_byte_result_ptr?: WasmNumberFunction
   kjcore_byte_result_value: WasmNumberFunction
   kjcore_last_error?: WasmNumberFunction
   kjcore_document_export_page?: WasmNumberFunction
   kjcore_document_import_begin?: WasmNumberFunction
   kjcore_document_import_append?: WasmNumberFunction
+  kjcore_document_import_validate_step?: WasmNumberFunction
   kjcore_document_import_finish?: WasmNumberFunction
   kjcore_document_import_abort?: WasmNumberFunction
   kjcore_document_object_delta_version?: WasmNumberFunction
@@ -94,6 +97,17 @@ function readByteResult(exports: KJCoreDocumentExports, operation: string, resul
   if (!Number.isInteger(result) || result < 0) throw failure(exports, operation, result)
   const length = Number(exports.kjcore_byte_result_len())
   if (length !== result) throw new KJValidationError(`KJCore ${operation} 返回了不兼容的字节长度`)
+  // Decode synchronously. No view escapes this call or survives memory.grow().
+  if (typeof exports.kjcore_byte_result_ptr === 'function') {
+    const raw = Number(exports.kjcore_byte_result_ptr())
+    const pointer = raw >>> 0
+    const memory = exports.memory.buffer
+    if (!Number.isInteger(raw) || raw < -0x80000000 || raw > 0xffffffff ||
+        (length && !pointer) || pointer + length > memory.byteLength) {
+      throw new KJValidationError(`KJCore ${operation} returned an invalid byte range`)
+    }
+    return new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(memory, pointer, length))
+  }
   const bytes = new Uint8Array(length)
   for (let index = 0; index < length; index += 1) {
     const value = Number(exports.kjcore_byte_result_value(index))
@@ -150,7 +164,7 @@ export class KJCoreDocumentSession {
       const result = pages.next()
       if (result.done) return result.value
       if (performance.now() >= deadline) {
-        await new Promise(resolve => setTimeout(resolve, 0))
+        await yieldImportTask()
         deadline = performance.now() + 12
       }
     }
@@ -294,6 +308,21 @@ function beginImport(module: unknown, { metadata, objectCount, signal }: KJCoreD
       const result = withUtf8(wasm, batch, (p, n) => Number(wasm.kjcore_document_import_append!(handle, p, n)))
       if (result !== 1) throw failure(wasm, 'document_import_append', result)
     },
+    async validateAsync() {
+      const step = wasm.kjcore_document_import_validate_step
+      if (typeof step !== 'function') return
+      let deadline = performance.now() + 9
+      while (true) {
+        signal?.throwIfAborted()
+        const result = Number(step(handle, 2048))
+        if (result === 1) return
+        if (result !== 0) throw failure(wasm, 'document_import_validate_step', result)
+        if (performance.now() >= deadline) {
+          await yieldImportTask()
+          deadline = performance.now() + 9
+        }
+      }
+    },
     finish() {
       signal?.throwIfAborted()
       const id = Number(wasm.kjcore_document_import_finish!(handle))
@@ -329,6 +358,7 @@ export async function openKJCoreDocumentBatchStream(module: unknown, input: KJCo
       const item = signal ? await nextBatch(iterator, signal) : await iterator.next()
       if (item.done) {
         finished = true
+        await stage.validateAsync()
         return stage.finish()
       }
       stage.append(item.value)

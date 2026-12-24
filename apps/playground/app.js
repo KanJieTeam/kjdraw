@@ -1067,7 +1067,10 @@ async function readPlaygroundDxf(next,file){
         message(`${label} · ${amount} · ${zh?'Esc 取消':'Esc cancels'}`)
       },
     })
-    if(controller.signal.aborted){next.closeDocument(drawing.id);return null}
+    try{
+      await canvasRenderer.prepareDocument(drawing,{spaceId:null,signal:controller.signal})
+      controller.signal.throwIfAborted()
+    }catch(error){next.closeDocument(drawing.id);throw error}
     return drawing
   }catch(error){
     if(!controller.signal.aborted)throw error

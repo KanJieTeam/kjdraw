@@ -330,3 +330,45 @@ test('a corrupted receipt detaches the uncertain session without replay, changes
   assert.equal(counters.full, 0)
   assert.equal(counters.patches.length, 1)
 })
+
+test('bulk byte reads match the indexed ABI after memory growth and reject invalid ranges', async () => {
+  const { api, instance } = await kernel()
+  const doc = await fixture(32)
+  const session = openKJCoreDocumentSession(api, doc.serialize())
+  const pointer = api.kjcore_byte_result_ptr
+  assert.equal(typeof pointer, 'function')
+  delete api.kjcore_byte_result_ptr
+  const indexed = session.serialize(), expected = session.readState()
+  api.kjcore_byte_result_value = () => { throw Error('unexpected indexed read') }
+  api.kjcore_byte_result_ptr = () => {
+    const p = pointer()
+    instance.exports.memory.grow(1)
+    return p
+  }
+  assert.equal(session.serialize(), indexed)
+  assert.deepEqual(await session.readStateAsync(), expected)
+  for (const bad of [0, -1, 1.5, NaN, 2 ** 32 + 64, api.memory.buffer.byteLength - 1]) {
+    api.kjcore_byte_result_ptr = () => bad
+    assert.throws(() => session.serialize(), /invalid byte range/)
+  }
+  session.close()
+})
+
+test('async staged validation is cancellable and older kernels still finish atomically', async () => {
+  const { api, counters } = await kernel()
+  const doc = await fixture()
+  const controller = new AbortController()
+  api.kjcore_document_import_validate_step = () => { controller.abort(); return 0 }
+  await assert.rejects(openKJCoreDocumentBatchStream(api, { ...doc.objectBatches(), signal: controller.signal }), /abort/i)
+  assert.equal(counters.finish, 0)
+  assert.equal(counters.abort, 1)
+  api.kjcore_document_import_validate_step = () => -102
+  await assert.rejects(openKJCoreDocumentBatchStream(api, doc.objectBatches()), error => error.details.code === 102)
+  assert.equal(counters.finish, 0)
+  assert.equal(counters.abort, 2)
+  delete api.kjcore_document_import_validate_step
+  const session = await openKJCoreDocumentBatchStream(api, doc.objectBatches())
+  assert.equal(session.validate(), true)
+  assert.equal(counters.finish, 1)
+  session.close()
+})

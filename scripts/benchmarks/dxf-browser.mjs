@@ -69,7 +69,7 @@ async function run({ count, worker, wasm, fitOnOpen }) {
   const preview = (await import('/packages/kjdraw-sdk/src/dxf-preview.js')).createDxfPreview(canvas)
   const native = wasm ? (await WebAssembly.instantiateStreaming(fetch('/web/public/kjcore/kjcore.wasm'))).instance.exports : null
   // Count calls at the real WASM boundary. Use the native implementations throughout.
-  const nativeCalls = {}, nativeTimes = {}
+  const nativeCalls = {}, nativeTimes = {}, nativeBounds = {}, nativeMax = {}
   const now = () => performance.now()
   const round = n => Math.round(n * 10) / 10
   let renders = 0, renderMs = 0, fits = 0, fitMs = 0
@@ -88,10 +88,12 @@ async function run({ count, worker, wasm, fitOnOpen }) {
     finally { fitMs += now() - started }
   }
   const api = { ...native }
-  if (native) for (const op of ['import_begin', 'import_append', 'import_finish', 'export_page', 'commit_object_delta']) {
+  if (native) for (const op of ['import_begin', 'import_append', 'import_validate_step', 'import_finish', 'export_page', 'commit_object_delta']) {
     const name = 'kjcore_document_' + op
+    if (typeof native[name] !== 'function') continue
     nativeCalls[op] = 0
     nativeTimes[op] = 0
+    nativeMax[op] = 0
     api[name] = (...args) => {
       nativeCalls[op]++
       const started = now()
@@ -100,7 +102,11 @@ async function run({ count, worker, wasm, fitOnOpen }) {
       finally {
         const ended = now()
         if (op === 'commit_object_delta') deltaEnd = ended
+        nativeBounds[op] ??= { start: started }
+        nativeBounds[op].end = ended
+        nativeBounds[op].lastMs = ended - started
         nativeTimes[op] += ended - started
+        nativeMax[op] = Math.max(nativeMax[op], ended - started)
       }
     }
   }
@@ -127,8 +133,18 @@ async function run({ count, worker, wasm, fitOnOpen }) {
   await frame()
   result.beforeBytes = heap()
   await window.benchmarkHeap('start')
+  // Chromium reports long tasks on the window thread. Observe passively, leave
+  // the loading schedule intact and defer aggregation until after presentation.
+  const entries = []
+  const observer = new PerformanceObserver(list => entries.push(...list.getEntries()))
+  check(PerformanceObserver.supportedEntryTypes.includes('longtask'), 'Long Tasks API required')
+  observer.observe({ type: 'longtask' })
+  await frame()
   const start = now(), elapsed = () => round(now() - start)
-  const ticks = [0]
+  // A ready timer can be starved by a train of short prioritized tasks while
+  // RAF callbacks still run. Measure both queues over the same interval.
+  const ticks = [0], timerTicks = [0]
+  const timer = setInterval(() => timerTicks.push(elapsed()), 20)
   let displayed = 0
   result.previewFrames = 0
   function beat() {
@@ -164,15 +180,20 @@ async function run({ count, worker, wasm, fitOnOpen }) {
   result.readHeapBytes = performance.memory.usedJSHeapSize
   await frame()
   renders = renderMs = fits = fitMs = 0
+  const canvasStart = now()
+  const prepare = fitOnOpen && typeof renderer.prepareDocument === 'function'
+  if (prepare) await renderer.prepareDocument(doc, {})
   const setStart = now()
   if (fitOnOpen) renderer.setDocument(doc, { fit: true })
   else renderer.setDocument(doc)
   const setEnd = now(), nestedFitMs = fitMs
   if (!fitOnOpen) renderer.fit()
+  const canvasEnd = now()
   result.initialCanvas = {
+    prepared: prepare, prepareMs: prepare ? round(setStart - canvasStart) : 0,
     setDocumentMs: round(setEnd - setStart - nestedFitMs), setDocumentInclusiveMs: round(setEnd - setStart),
     fitMs: round(fitMs),
-    totalMs: round(now() - setStart), renders, renderMs: round(renderMs),
+    totalMs: round(canvasEnd - canvasStart), renders, renderMs: round(renderMs),
   }
   if (fitOnOpen) check(renders === 1 && fits === 1, 'Expected one initial fitted render')
   preview.dispose()
@@ -181,17 +202,68 @@ async function run({ count, worker, wasm, fitOnOpen }) {
   await frame()
   result.editableFrameMs = elapsed()
   cancelAnimationFrame(request)
+  clearInterval(timer)
   result.editableBytes = performance.memory.usedJSHeapSize
+  entries.push(...observer.takeRecords())
+  observer.disconnect()
   await window.benchmarkHeap('editable')
+  const boundaries = [
+    ['sourceAndParse', result.progress.import.firstMs],
+    ['entityImport', result.progress.import.lastMs],
+    ...(native ? [
+      ['beforeNative', nativeBounds.import_begin.start - start],
+      ['nativeImport', (nativeBounds.import_validate_step ?? nativeBounds.import_finish).start - start],
+      ...(nativeBounds.import_validate_step ? [['nativeValidate', nativeBounds.import_finish.start - start]] : []),
+      ['nativeFinish', nativeBounds.import_finish.end - start],
+      ['nativeReadback', nativeBounds.export_page.end - start],
+    ] : []),
+    ['documentReady', result.readMs],
+    ['beforeFit', canvasStart - start],
+    ...(prepare ? [['prepareScene', setStart - start]] : []),
+    ['initialCanvas', result.fitMs],
+    ['present', result.editableFrameMs],
+  ]
+  let lower = 0
+  const phases = boundaries.map(([phase, end]) => {
+    const fromMs = lower, toMs = Math.max(fromMs, round(end))
+    lower = toMs
+    return { phase, fromMs, toMs, elapsedMs: round(toMs - fromMs) }
+  })
+  // A task can span several synchronous phases. Attribute only its actual
+  // overlap to each phase, and count it just once for the load total.
+  const overlap = (a, b, from, to) => Math.max(0, Math.min(b, to) - Math.max(a, from))
+  const tasks = entries.map(e => ({ startMs: round(e.startTime - start), durationMs: e.duration }))
+    .filter(t => t.startMs >= 0 && t.startMs < result.editableFrameMs)
+  result.longTasks = {
+    count: tasks.length, longestMs: Math.max(0, ...tasks.map(t => t.durationMs)),
+    totalMs: tasks.reduce((sum, t) => sum + t.durationMs, 0),
+    overBudgetMs: tasks.reduce((sum, t) => sum + Math.max(0, t.durationMs - 50), 0), tasks,
+  }
+  const maxGap = (samples, fromMs, toMs) => {
+    let gap = 0
+    for (let i = 0; i < samples.length; i++) {
+      gap = Math.max(gap, overlap(samples[i], samples[i + 1] ?? result.editableFrameMs, fromMs, toMs))
+    }
+    return round(gap)
+  }
+  result.loadPhases = Object.fromEntries(phases.map(({ phase, fromMs, toMs, elapsedMs }) => {
+    let longTaskMs = 0
+    for (const t of tasks) longTaskMs += overlap(t.startMs, t.startMs + t.durationMs, fromMs, toMs)
+    return [phase, { fromMs, toMs, elapsedMs, longTaskMs: round(longTaskMs),
+      maxFrameGapMs: maxGap(ticks, fromMs, toMs), maxTimerGapMs: maxGap(timerTicks, fromMs, toMs) }]
+  }))
   // Each interval starts at t=0 or the last RAF. Clip to the phase boundary
   // so a blocking final commit or fit is visible even with no RAF in that phase.
-  const summarize = end => {
+  const summarize = (samples, end) => {
     if (!end) return { intervals: 0, maxMs: 0, p95Ms: 0, over50Ms: 0 }
-    const times = ticks.filter(t => t < end)
+    const times = samples.filter(t => t < end)
     const gaps = times.map((t, i) => (times[i + 1] ?? end) - t).sort((a, b) => a - b)
     return { intervals: gaps.length, maxMs: round(gaps.at(-1)), p95Ms: round(gaps[Math.floor(gaps.length * 0.95)]), over50Ms: gaps.filter(ms => ms > 50).length }
   }
-  result.frameGaps = { duringImport: summarize(result.progress.import.lastMs), duringRead: summarize(result.readMs), throughFit: summarize(result.editableFrameMs) }
+  const gaps = samples => ({ duringImport: summarize(samples, result.progress.import.lastMs),
+    duringRead: summarize(samples, result.readMs), throughFit: summarize(samples, result.editableFrameMs) })
+  result.frameGaps = gaps(ticks)
+  result.timerGaps = gaps(timerTicks)
   result.editableGcBytes = heap()
   result.wasmLinearBytes = native?.memory.buffer.byteLength ?? null
   const { total, rendered, unsupported, overviewEntities } = renderer.report
@@ -264,6 +336,8 @@ async function run({ count, worker, wasm, fitOnOpen }) {
     verify(operation === 'undo' ? 0 : -100)
   }
   result.nativeTimesMs = Object.fromEntries(Object.entries(nativeTimes).map(([op, ms]) => [op, round(ms)]))
+  result.nativeMaxCallMs = Object.fromEntries(Object.entries(nativeMax).map(([op, ms]) => [op, round(ms)]))
+  result.nativeLastCallMs = Object.fromEntries(Object.entries(nativeBounds).map(([op, timing]) => [op, round(timing.lastMs)]))
   if (native) {
     check(nativeCalls.import_append > 0 && nativeCalls.export_page > 0, 'Expected native paged document binding')
     check(nativeCalls.commit_object_delta === 3, 'Expected native object delta for edit, undo and redo')
@@ -283,7 +357,8 @@ try {
     browser: browser.version(), node: process.version, platform: platform(), arch: arch(), cpu: cpus()[0].model,
     viewport, worker, wasm: values.wasm, fitOnOpen: values['fit-on-open'], runs: [],
     scope: 'Synthetic DXF File with loaded SDK. Timings include worker bootstrap. Preview means an animation frame with partial geometry. Editable means two animation frames after canvas fit. Frame gaps start at read invocation. Heap peaks are independent 50 ms CDP samples, excluding GPU and WASM linear memory.',
-    canvasScope: 'setDocumentMs excludes nested fit. renderMs overlaps these phases. Clipped redraw, hit and box timings average 50 calls. Edit moves one line out of view. Remainder excludes render and native delta time but includes SDK validation, bridge overhead and GC.',
+    canvasScope: 'initialCanvas.totalMs includes async scene preparation when available. setDocumentMs excludes nested fit. renderMs overlaps these phases. Clipped redraw, hit and box timings average 50 calls. Edit moves one line out of view. Remainder excludes render and native delta time but includes SDK validation, bridge overhead and GC.',
+    latencyScope: 'Main-thread long tasks through editable frame. overBudgetMs sums the portion of each task over 50 ms. Timer gaps measure a 20 ms interval. Phase durations include waits. Phase gaps and long task durations are clipped to phase boundaries. documentReady includes page transfer for JS, validation, index preparation and attachment. Native phases use first and last ABI call boundaries.',
   }
   for (let i = 0; i < repeats; i++) {
     const page = await browser.newPage({ viewport, deviceScaleFactor: 1 })

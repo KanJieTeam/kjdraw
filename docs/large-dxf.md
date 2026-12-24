@@ -40,7 +40,7 @@ The reader decodes 256 KiB slices. The first pass indexes definitions, ownership
 
 The wireframe samples model-space LINE, CIRCLE, ARC and LWPOLYLINE geometry. Circular geometry uses chord approximations. Layer styling, block expansion, text, paper layouts and exact visibility are resolved in the final drawing. Preview batches contain up to 4,096 segments, with a maximum of 524,288 segments across a file. The built-in overlay keeps a 32,768-segment sample (1 MiB of coordinates) and coalesces paints on animation frames. It has no editable entities or undo history.
 
-The worker transfers one JSON object map at a time, up to 512 objects per page. With a compatible KJCore WASM authority, each page enters native staging directly. The host reads the accepted state back in pages. Both paths validate a complete object graph before exposing a document. Cancellation releases the worker and any pending native import. Final validation yields between groups of objects. Native finalization, complex individual objects and fitting the full scene can still produce long frames.
+The worker transfers one JSON object map at a time, up to 512 objects per page. It can serialize one page ahead while waiting for the host to request it. With a compatible KJCore WASM authority, each page enters native staging directly. Recent kernels validate the staged graph in bounded steps and expose a byte range for synchronous UTF-8 decoding of each page. The host checks that range again on every read, including after memory growth. Earlier kernels still support indexed reads and synchronous final validation. Both paths validate a complete object graph before exposing a document. Cancellation releases the worker and any pending native import. Final validation yields between groups of objects. Native finalization, complex individual objects and fitting the full scene can still produce long frames.
 
 The default read limits remain 64 MiB, 4,000,000 tags and 250,000 entities. Playground retains its 20 MiB file limit. Resident drawing objects, non-entity sections, large compound records and optional WASM memory still scale with content. The existing ASCII DXF compatibility scope applies.
 
@@ -49,8 +49,11 @@ The default read limits remain 64 MiB, 4,000,000 tags and 250,000 entities. Play
 The workbench and Playground fit a newly opened document before its first full paint. Direct canvas integrations can use the same path.
 
 ```js
+await renderer.prepareDocument(drawing, { spaceId: null, signal })
 renderer.setDocument(drawing, { fit: true, spaceId: null })
 ```
+
+The optional preparation step leaves the current canvas intact. It yields while indexing the new space and honors an AbortSignal. A change to the revision or target space causes the renderer to rebuild the index when attached. Custom scene providers retain control of their own indexes.
 
 Large model spaces prepare immutable records and entity order in short batches before the read resolves. The reader can still be cancelled at this stage. The renderer uses spatial buckets for small viewports and ordered scans for wide ones. Objects that cross the original drawing extent remain candidates outside the old bounds. The renderer preserves draw order, independent strokes, layer visibility and selection styling. See [incremental editing](incremental-kernel.md) for the edit and history paths.
 
@@ -67,6 +70,6 @@ node scripts/benchmarks/dxf-browser.mjs --entities=120000 --worker=auto --fit-on
 
 The fixture contains four lines for every circle. The script checks geometry, handles, rendered count, a local edit, undo, redo, unchanged geometry and worker cleanup. It measures the first partial canvas frame, completed SDK read, fitted drawing, frame gaps and edit latency. The SDK and optional WASM module load before the timer starts. The inline command measures the current cooperative implementation. For version comparisons use the same fixture hash, browser, viewport and machine.
 
-Omit `--fit-on-open` to measure separate attach and fit calls. The initial canvas timer starts after reading, which includes preparatory indexing. Compare `editableFrameMs` for end-to-end timing. In the 100,000-entity fixture, the close-up shows 24 objects. The script checks the visible count, point picking and box selection before and after moving a line out of view. Edit time includes the synchronous redraw of that viewport. A fit showing the entire drawing, full application refresh or edits with dependencies can cost more.
+Omit `--fit-on-open` to measure separate attach and fit calls. The initial canvas timer starts after reading and includes spatial index preparation when enabled. With Long Tasks API support, the report also shows the count, maximum duration and time above the 50 ms threshold for main-thread tasks. Load phases include waiting time. Compare `editableFrameMs` for end-to-end timing. In the 100,000-entity fixture, the close-up shows 24 objects. The script checks the visible count, point picking and box selection before and after moving a line out of view. Edit time includes the synchronous redraw of that viewport. A fit showing the entire drawing, full application refresh or edits with dependencies can cost more.
 
 V8 heap peaks are sampled separately in the page and worker. They can occur at different times and exclude graphics allocations and WASM linear memory. Forced-GC readings describe retained JavaScript memory at the stated checkpoints. These measurements do not represent total browser memory or performance on every drawing.
