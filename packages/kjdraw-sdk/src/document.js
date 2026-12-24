@@ -2,7 +2,7 @@
 import { KJ_EVENT_NAMES } from './constants.js';
 import { KJEventBus } from './events.js';
 import { KJRevisionConflictError, KJTransactionError, KJValidationError } from './errors.js';
-import { createEmptyDocumentState, migrateDocumentState, validateDocumentState } from './schema.js';
+import { createEmptyDocumentState, migrateDocumentState, validateDocumentState, validateDocumentStateAsync } from './schema.js';
 import { KJTransaction } from './transaction.js';
 import { KJCoreDocumentSession } from './kernel/wasm-document.js';
 import { createId } from './ids.js';
@@ -140,6 +140,7 @@ export class KJDocument {
     #queue = Promise.resolve();
     #authority = null;
     #snapshotCache = null;
+    #headerCache = null;
     #fingerprintCache = null;
     #objectCache = new Map();
     #queryCache = new Map();
@@ -158,6 +159,49 @@ export class KJDocument {
     }
     static open(input, options = {}) {
         return new KJDocument(typeof input === 'string' ? JSON.parse(input) : input, options);
+    }
+    static async openObjectPages(metadata, objectCount, pages, signal) {
+        if (!Number.isSafeInteger(objectCount) || objectCount < 0) throw new KJValidationError('Invalid object count');
+        const state = JSON.parse(metadata);
+        if (!state || typeof state !== 'object' || Array.isArray(state) || Object.hasOwn(state, 'objects')) throw new KJValidationError('Invalid object page metadata');
+        state.objects = Object.create(null);
+        let loaded = 0;
+        signal?.throwIfAborted();
+        for await (const page of pages){
+            signal?.throwIfAborted();
+            const records = JSON.parse(page);
+            if (!records || typeof records !== 'object' || Array.isArray(records)) throw new KJValidationError('Invalid object page');
+            const keys = Object.keys(records);
+            if (!keys.length || (loaded += keys.length) > objectCount) throw new KJValidationError('Invalid object page length');
+            for (const id of keys){
+                const record = records[id];
+                if (!record || record.id !== id || Object.hasOwn(state.objects, id)) throw new KJValidationError('Invalid or duplicate object page ID');
+                state.objects[id] = record;
+            }
+        }
+        if (loaded !== objectCount) throw new KJValidationError('Incomplete object pages');
+        await validateDocumentStateAsync(state, signal);
+        const document = KJDocument.create();
+        document.#adoptState(state);
+        document.#historyBaselineRevision = state.revision;
+        return document;
+    }
+    static async fromCoreSession(session, metadata, signal) {
+        try {
+            const expected = JSON.parse(metadata);
+            const state = await session.readStateAsync(signal);
+            if (state.documentId !== expected.documentId || state.revision !== expected.revision) throw new KJValidationError('Imported document identity changed');
+            await validateDocumentStateAsync(state, signal);
+            signal?.throwIfAborted();
+            const document = KJDocument.create();
+            document.#adoptState(state);
+            document.#historyBaselineRevision = state.revision;
+            document.#authority = session;
+            return document;
+        } catch (error) {
+            session.close();
+            throw error;
+        }
     }
     fork() {
         const branch = KJDocument.create({
@@ -347,6 +391,9 @@ export class KJDocument {
         this.#snapshotCache ??= deepFreeze(clone(this.#state));
         return this.#snapshotCache;
     }
+    get header() {
+        return this.#headerCache ??= deepFreeze(clone(this.#state.header));
+    }
     get metadata() {
         return deepFreeze(clone(this.#state.metadata));
     }
@@ -372,16 +419,17 @@ export class KJDocument {
             throwOnError: false
         });
     }
-    objectBatches(batchSize = 512) {
+    objectBatches(batchSize = 512, serialized = false) {
         if (!Number.isSafeInteger(batchSize) || batchSize < 1) throw new KJValidationError('Invalid object batch size');
         const { objects, ...metadata } = this.#state;
         const keys = Object.keys(objects);
         function* batches() {
             for(let start = 0; start < keys.length; start += batchSize){
-                yield Object.fromEntries(keys.slice(start, start + batchSize).map((id)=>[
+                const page = Object.fromEntries(keys.slice(start, start + batchSize).map((id)=>[
                         id,
-                        clone(objects[id])
+                        objects[id]
                     ]));
+                yield serialized ? JSON.stringify(page) : clone(page);
             }
         }
         return {
@@ -402,7 +450,7 @@ export class KJDocument {
                 throw new KJValidationError('Document authority does not match the current document identity and revision');
             }
             this.unbindAuthority();
-            this.#adoptState(clone(accepted));
+            this.#adoptState(typeof source === 'string' || session instanceof KJCoreDocumentSession ? accepted : clone(accepted));
             this.#authority = session;
             return this;
         } catch (error) {
@@ -465,6 +513,7 @@ export class KJDocument {
     #adoptState(state, fingerprint = null) {
         this.#state = state;
         this.#snapshotCache = null;
+        this.#headerCache = null;
         this.#fingerprintCache = fingerprint;
         this.#objectCache.clear();
         this.#queryCache.clear();

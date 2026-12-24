@@ -104,6 +104,25 @@ export class KJCoreDocumentSession {
         return readByteResult(this.#exports, 'document_serialize_kjd', Number(this.#exports.kjcore_document_serialize_kjd(this.#handle)));
     }
     readState() {
+        const pages = this.#readPages();
+        let result = pages.next();
+        while(!result.done)result = pages.next();
+        return result.value;
+    }
+    async readStateAsync(signal) {
+        const pages = this.#readPages();
+        let deadline = performance.now() + 12;
+        while(true){
+            signal?.throwIfAborted();
+            const result = pages.next();
+            if (result.done) return result.value;
+            if (performance.now() >= deadline) {
+                await new Promise((resolve)=>setTimeout(resolve, 0));
+                deadline = performance.now() + 12;
+            }
+        }
+    }
+    *#readPages() {
         this.#assertOpen();
         const read = this.#exports.kjcore_document_export_page;
         if (typeof read !== 'function') return JSON.parse(this.serialize());
@@ -135,6 +154,10 @@ export class KJCoreDocumentSession {
                 objects[record.id] = record;
                 cursor = record.id;
                 loaded++;
+            }
+            if (loaded < count) {
+                yield;
+                this.#assertOpen();
             }
         }while (loaded < count)
         if (this.revision !== revision) throw new KJValidationError('Document changed during paged read');
@@ -284,7 +307,8 @@ export function createKJCoreDocumentAuthority(wasmModuleOrInstance) {
     const wasm = assertDocumentAbi(wasmModuleOrInstance);
     return Object.freeze({
         ...supportsBatches(wasm) ? {
-            openBatches: (source)=>openKJCoreDocumentBatches(wasm, source)
+            openBatches: (source)=>openKJCoreDocumentBatches(wasm, source),
+            openBatchStream: (source)=>openKJCoreDocumentBatchStream(wasm, source)
         } : {},
         id: 'kanjie.kjcore.document-wasm',
         authoritative: true,

@@ -29,6 +29,10 @@ export interface KJFileAdapterOptions extends Record<string, unknown> {
   format?: string
   version?: string | number | null
   adapterId?: string | null
+  /** Auto uses a module Worker for browser DXF Blobs of at least 1 MiB. */
+  dxfWorker?: 'auto' | boolean
+  /** Transient model-space segments in groups of x1, y1, x2, y2. */
+  onDxfPreview?: (segments: Float64Array) => void
   /** Cancels cooperative file readers before they commit a document. */
   signal?: AbortSignal
   /** Bounded host progress without exposing file contents. */

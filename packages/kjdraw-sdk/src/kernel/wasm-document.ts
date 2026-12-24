@@ -135,6 +135,28 @@ export class KJCoreDocumentSession {
 
   /** Read a consistent snapshot without a document-sized UTF-8 or JSON buffer. */
   readState(): KJDocumentState {
+    const pages = this.#readPages()
+    let result = pages.next()
+    while (!result.done) result = pages.next()
+    return result.value
+  }
+
+  /** Allow input, cancellation and painting between native export pages. */
+  async readStateAsync(signal?: AbortSignal): Promise<KJDocumentState> {
+    const pages = this.#readPages()
+    let deadline = performance.now() + 12
+    while (true) {
+      signal?.throwIfAborted()
+      const result = pages.next()
+      if (result.done) return result.value
+      if (performance.now() >= deadline) {
+        await new Promise(resolve => setTimeout(resolve, 0))
+        deadline = performance.now() + 12
+      }
+    }
+  }
+
+  *#readPages(): Generator<void, KJDocumentState> {
     this.#assertOpen()
     const read = this.#exports.kjcore_document_export_page
     if (typeof read !== 'function') return JSON.parse(this.serialize()) as KJDocumentState
@@ -166,6 +188,10 @@ export class KJCoreDocumentSession {
         objects[record.id] = record
         cursor = record.id
         loaded++
+      }
+      if (loaded < count) {
+        yield
+        this.#assertOpen()
       }
     } while (loaded < count)
     if (this.revision !== revision) throw new KJValidationError('Document changed during paged read')
@@ -331,12 +357,16 @@ export interface KJCoreDocumentAuthority {
   readonly modelVersion: number
   open(source: KJCoreDocumentInput): KJCoreDocumentSession
   openBatches?(source: KJCoreDocumentBatches): KJCoreDocumentSession
+  openBatchStream?(source: KJCoreDocumentBatchStream): Promise<KJCoreDocumentSession>
 }
 
 export function createKJCoreDocumentAuthority(wasmModuleOrInstance: KJCoreDocumentModule | unknown): Readonly<KJCoreDocumentAuthority> {
   const wasm = assertDocumentAbi(wasmModuleOrInstance)
   return Object.freeze({
-    ...(supportsBatches(wasm) ? { openBatches: (source: KJCoreDocumentBatches) => openKJCoreDocumentBatches(wasm, source) } : {}),
+    ...(supportsBatches(wasm) ? {
+      openBatches: (source: KJCoreDocumentBatches) => openKJCoreDocumentBatches(wasm, source),
+      openBatchStream: (source: KJCoreDocumentBatchStream) => openKJCoreDocumentBatchStream(wasm, source),
+    } : {}),
     id: 'kanjie.kjcore.document-wasm',
     authoritative: true,
     modelVersion: EXPECTED_MODEL_VERSION,

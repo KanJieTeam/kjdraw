@@ -6,6 +6,7 @@ import {
   createEmptyDocumentState,
   migrateDocumentState,
   validateDocumentState,
+  validateDocumentStateAsync,
 } from './schema.js'
 import { KJTransaction } from './transaction.js'
 import { KJCoreDocumentSession, type KJCoreDocumentBatches } from './kernel/wasm-document.js'
@@ -279,6 +280,7 @@ export class KJDocument {
   #queue: Promise<unknown> = Promise.resolve()
   #authority: KJDocumentAuthority | null = null
   #snapshotCache: ReadonlyDeep<KJDocumentState> | null = null
+  #headerCache: ReadonlyDeep<KJDocumentState['header']> | null = null
   #fingerprintCache: string | null = null
   #objectCache = new Map<string, KJReadonlyObjectRecord | null>()
   #queryCache = new Map<string, ReadonlyArray<KJReadonlyObjectRecord>>()
@@ -298,6 +300,54 @@ export class KJDocument {
 
   static create(options: KJDocumentOptions & KJDocumentConstructorOptions = {}): KJDocument { return new KJDocument(options, options) }
   static open(input: string | KJDocumentState | KJLegacyScene | Record<string, unknown>, options: KJDocumentConstructorOptions = {}): KJDocument { return new KJDocument(typeof input === 'string' ? JSON.parse(input) as KJDocumentState : input, options) }
+
+  /** Assemble detached, current-schema JSON pages. Nothing is published until
+   * the complete graph, including cross-page references, passes validation. */
+  static async openObjectPages(metadata: string, objectCount: number, pages: AsyncIterable<string>, signal?: AbortSignal): Promise<KJDocument> {
+    if (!Number.isSafeInteger(objectCount) || objectCount < 0) throw new KJValidationError('Invalid object count')
+    const state = JSON.parse(metadata) as KJDocumentState
+    if (!state || typeof state !== 'object' || Array.isArray(state) || Object.hasOwn(state, 'objects')) throw new KJValidationError('Invalid object page metadata')
+    state.objects = Object.create(null)
+    let loaded = 0
+    signal?.throwIfAborted()
+    for await (const page of pages) {
+      signal?.throwIfAborted()
+      const records = JSON.parse(page) as KJDocumentState['objects']
+      if (!records || typeof records !== 'object' || Array.isArray(records)) throw new KJValidationError('Invalid object page')
+      const keys = Object.keys(records)
+      if (!keys.length || (loaded += keys.length) > objectCount) throw new KJValidationError('Invalid object page length')
+      for (const id of keys) {
+        const record = records[id]
+        if (!record || record.id !== id || Object.hasOwn(state.objects, id)) throw new KJValidationError('Invalid or duplicate object page ID')
+        state.objects[id] = record
+      }
+    }
+    if (loaded !== objectCount) throw new KJValidationError('Incomplete object pages')
+    await validateDocumentStateAsync(state, signal)
+    const document = KJDocument.create()
+    document.#adoptState(state)
+    document.#historyBaselineRevision = state.revision
+    return document
+  }
+
+  /** Take ownership of a new native session and read its validated graph once. */
+  static async fromCoreSession(session: KJCoreDocumentSession, metadata: string, signal?: AbortSignal): Promise<KJDocument> {
+    try {
+      const expected = JSON.parse(metadata) as KJDocumentState
+      const state = await session.readStateAsync(signal)
+      if (state.documentId !== expected.documentId || state.revision !== expected.revision) throw new KJValidationError('Imported document identity changed')
+      await validateDocumentStateAsync(state, signal)
+      signal?.throwIfAborted()
+      const document = KJDocument.create()
+      document.#adoptState(state)
+      document.#historyBaselineRevision = state.revision
+      document.#authority = session
+      return document
+    } catch (error) {
+      session.close()
+      throw error
+    }
+  }
 
   /** Detached copy-on-write branch at the current revision. Shares unchanged
    * internal records, never authority, listeners, queued work or undo history.
@@ -448,6 +498,8 @@ export class KJDocument {
     this.#snapshotCache ??= deepFreeze(clone(this.#state))
     return this.#snapshotCache
   }
+  /** Cached per revision so rendering can resolve system variables without a full snapshot. */
+  get header(): ReadonlyDeep<KJDocumentState['header']> { return this.#headerCache ??= deepFreeze(clone(this.#state.header)) }
   /** Lightweight immutable document metadata without cloning the object graph. */
   get metadata(): ReadonlyDeep<KJDocumentMetadata> { return deepFreeze(clone(this.#state.metadata)) }
   /** Lightweight immutable layout/space registry without cloning the object graph. */
@@ -465,13 +517,14 @@ export class KJDocument {
   validate(): KJValidationResult { return validateDocumentState(this.#state, { throwOnError: false }) }
 
   /** Capture one revision. Each yielded map is detached from the live document. */
-  objectBatches(batchSize = 512): KJCoreDocumentBatches {
+  objectBatches(batchSize = 512, serialized = false): KJCoreDocumentBatches {
     if (!Number.isSafeInteger(batchSize) || batchSize < 1) throw new KJValidationError('Invalid object batch size')
     const { objects, ...metadata } = this.#state
     const keys = Object.keys(objects)
     function* batches() {
       for (let start = 0; start < keys.length; start += batchSize) {
-        yield Object.fromEntries(keys.slice(start, start + batchSize).map(id => [id, clone(objects[id]!)]))
+        const page = Object.fromEntries(keys.slice(start, start + batchSize).map(id => [id, objects[id]!]))
+        yield serialized ? JSON.stringify(page) : clone(page)
       }
     }
     return { metadata: clone(metadata), objectCount: keys.length, batches: batches() }
@@ -489,7 +542,8 @@ export class KJDocument {
         throw new KJValidationError('Document authority does not match the current document identity and revision')
       }
       this.unbindAuthority()
-      this.#adoptState(clone(accepted))
+      // JSON.parse and native readState both return detached, newly allocated records.
+      this.#adoptState(typeof source === 'string' || session instanceof KJCoreDocumentSession ? accepted : clone(accepted))
       this.#authority = session
       return this
     } catch (error) {
@@ -548,6 +602,7 @@ export class KJDocument {
   #adoptState(state: KJDocumentState, fingerprint: string | null = null): void {
     this.#state = state
     this.#snapshotCache = null
+    this.#headerCache = null
     this.#fingerprintCache = fingerprint
     this.#objectCache.clear()
     this.#queryCache.clear()

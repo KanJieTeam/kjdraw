@@ -35,8 +35,14 @@ export function canonicalStringify(value, space = 0) {
     return JSON.stringify(canonicalize(value), null, space);
 }
 export function fnv1a64(text) {
+    return hashChunks([
+        String(text)
+    ]);
+}
+function hashChunks(chunks) {
     let high = 0xcbf29ce4, low = 0x84222325;
-    for (const byte of new TextEncoder().encode(String(text))){
+    const encoder = new TextEncoder();
+    for (const chunk of chunks)for (const byte of encoder.encode(chunk)){
         low = (low ^ byte) >>> 0;
         const carry = Math.floor(low * 435 / 0x100000000);
         high = Math.imul(high, 435) + (low << 8) + carry >>> 0;
@@ -44,7 +50,16 @@ export function fnv1a64(text) {
     }
     return high.toString(16).padStart(8, '0') + low.toString(16).padStart(8, '0');
 }
+function* canonicalArrayChunks(values) {
+    yield '[';
+    for(let start = 0; start < values.length; start += 512){
+        if (start) yield ',';
+        yield canonicalStringify(values.slice(start, start + 512)).slice(1, -1);
+    }
+    yield ']';
+}
 export function stableHash(value) {
+    if (Array.isArray(value) && value.length > 1024) return hashChunks(canonicalArrayChunks(value));
     return fnv1a64(canonicalStringify(value));
 }
 export function toHexHandle(value) {

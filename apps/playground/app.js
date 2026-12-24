@@ -1,6 +1,7 @@
 import { captureDrawingView } from '../../packages/kjdraw-sdk/src/drawing-image.js'
 import { BrowserKjpFileBinding, createKJDrawSDK, getDocumentSnapSettings, getDwgConversionProvenance, KJProjectSession, instantiateKJCoreWasm, createWasmGeometryBackend, registerGeometryBackend, createKJCoreDocumentAuthority, createKJCoreSolidBackend } from '../../packages/kjdraw-sdk/src/index.js'
 import { KJCanvasRenderer, aciColor } from '../../packages/kjdraw-sdk/src/canvas-renderer.js'
+import { createDxfPreview } from '../../packages/kjdraw-sdk/src/dxf-preview.js'
 import { kjdrawIcon } from '../../packages/kjdraw-sdk/src/theme.js'
 import { KJDRAW_LAYOUTS, normalizeWorkbenchLayout } from '../../packages/kjdraw-sdk/src/layout.js'
 import { constrainOrthogonalDraftPoint, constrainPolarDraftPoint, createDraftingSession, isDraftPointInput, parseDraftCoordinate } from '../../packages/kjdraw-sdk/src/drafting.js'
@@ -66,11 +67,11 @@ let outputControls = null
 let projectFileBinding = null
 const doc = () => sdk.activeDocument
 const documentTitle = drawing => {
-  const metadata = drawing?.snapshot().metadata
+  const metadata = drawing?.metadata
   if (i18n.locale === 'zh') return metadata?.custom?.titleZh ?? (drawing?.id === SHOWCASE_DOCUMENT_ID ? '韧性能源园区 / 总协调图' : metadata?.title || drawing?.id || '')
   return metadata?.title || drawing?.id || ''
 }
-const documentDiscipline = drawing => drawing?.snapshot().metadata?.custom?.discipline ?? (drawing?.id === SHOWCASE_DOCUMENT_ID ? 'ENERGY · STRESS' : 'DRAWING')
+const documentDiscipline = drawing => drawing?.metadata?.custom?.discipline ?? (drawing?.id === SHOWCASE_DOCUMENT_ID ? 'ENERGY · STRESS' : 'DRAWING')
 const selectedIds = () => [...selection].filter(id => isEditable(doc()?.getObject(id)))
 const primarySelection = () => selectedIds().at(-1) ?? null
 function replaceSelection(ids = []) { selection = new Set(ids.filter(id => doc()?.getObject(id))) }
@@ -78,7 +79,7 @@ const message = text => { $('status').textContent = text }
 const point = p => canvasRenderer.worldToScreen(p)
 const world = p => canvasRenderer.screenToWorld(p)
 function activeSpaceId() {
-  const spaces = doc().snapshot().spaces
+  const spaces = doc().spaces
   return REQUESTED_SPACE === 'paper' ? spaces.paperSpaceIds[0] ?? spaces.modelSpaceId : spaces.modelSpaceId
 }
 const visibleEntities = () => doc().listEntities({ ownerId: activeSpaceId() })
@@ -123,7 +124,7 @@ function cancelInteraction(){
   pan=null;dragMove=null;translation=null;start=null;draft=[];cursor=null;drafting?.session.cancel();drafting=null;modification=null;snapHit=null;delete workbench.dataset.snapMode
   for(const pointerId of pointerIds)if(canvas.hasPointerCapture(pointerId))canvas.releasePointerCapture(pointerId)
 }
-function setTool(value) {
+function setTool(value, { paint = true } = {}) {
   let nextDraft=null
   if(isDraftTool(value)&&sdk?.activeDocument){
     try{const options=drawingOptions(value);nextDraft={session:createDraftingSession(value,options),options,documentId:doc().id,revision:doc().revision}}
@@ -148,7 +149,7 @@ function setTool(value) {
   }
   if(nextDraft){drafting=nextDraft;updateDraftHint()}
   updateDraftControls()
-  if(sdk?.activeDocument)render()
+  if(paint&&sdk?.activeDocument)render()
 }
 function isDraftTool(value){return ['line','polyline','circle','arc','ellipse','rectangle','polygon','point','ray','xline','spline','hatch','dimension','leader'].includes(value)}
 function drawingOptions(value){
@@ -265,13 +266,16 @@ function modificationPreviewObjects(task){
   for(const id of task.ids){const entity=doc().getObject(id);if(!entity)continue;objects.push(entity);const layer=doc().getObject(entity.payload?.layerId);if(layer)objects.push(layer)}
   return objects
 }
-function render() {
+function render({ scenePainted = false } = {}) {
   if(viewportRenderFrame){cancelAnimationFrame(viewportRenderFrame);viewportRenderFrame=0}
   if(!sdk?.activeDocument)return
   if(boundaryEdit&&boundaryEdit.session.state.phase!=='applying'&&!boundaryEdit.session.isCurrent())cancelBoundaryEdit({announce:true})
-  let rendered=false
+  let rendered=scenePainted
   if(canvasRenderer.document!==doc()){
-    disposeInteractionDocument?.();cancelSelectionGestures();canvasRenderer.setDocument(doc());canvasRenderer.setSpace(activeSpaceId()===doc().snapshot().spaces.modelSpaceId?null:activeSpaceId());rendererSelectionKey='';rendered=true
+    disposeInteractionDocument?.();cancelSelectionGestures();canvasRenderer.setDocument(doc())
+    const space=activeSpaceId()===doc().spaces.modelSpaceId?null:activeSpaceId()
+    if(canvasRenderer.spaceId!==space)canvasRenderer.setSpace(space)
+    rendererSelectionKey='';rendered=true
     const drawing=doc();disposeInteractionDocument=drawing.on('document:change',()=>{
       if(doc()!==drawing)return
       if(boundaryEdit&&boundaryEdit.session.state.phase!=='applying'&&!boundaryEdit.session.isCurrent())cancelBoundaryEdit({announce:true})
@@ -345,11 +349,13 @@ function scheduleViewportRender(){if(!viewportRenderFrame)viewportRenderFrame=re
 function resize() {
   const rect = canvas.getBoundingClientRect();width=rect.width;height=rect.height
   if([selectionBox,gripDrag,dragMove,fence].some(binding=>binding&&!pointerBindingValid(binding)))cancelSelectionGestures()
-  canvasRenderer.resize(width,height);render()
+  canvasRenderer.resize(width,height);render({scenePainted:true})
 }
-function fit(){cancelSelectionGestures();canvasRenderer.fit();render()}
+function fit(){cancelSelectionGestures();canvasRenderer.fit();render({scenePainted:true})}
 function previewAgentDrawing(view){
   const reviewing=Boolean(agentChat?.preview)
+  // Context changes also send an empty preview when there was no proposal.
+  if(!reviewing&&!document.body.classList.contains('proposal-review'))return
   document.body.classList.toggle('proposal-review',reviewing)
   canvasRenderer.setBackground(reviewing?'#111a22':null)
   canvasRenderer.setGrid(reviewing?true:gridEnabled)
@@ -513,12 +519,12 @@ function refresh() {
   syncBlockInsertControl()
   syncDimensionStyleControl()
   syncTextStyleControls()
-  const snapshot=doc().snapshot(),variables=snapshot.header.systemVariables
+  const spaces=doc().spaces,variables=doc().header.systemVariables
   const spaceLabel=document.querySelector('.stage-label [data-i18n="modelSpace"]')
-  if(spaceLabel)spaceLabel.textContent=activeSpaceId()===snapshot.spaces.modelSpaceId?t('modelSpace'):(i18n.locale==='zh'?'图纸空间':'PAPER SPACE')
+  if(spaceLabel)spaceLabel.textContent=activeSpaceId()===spaces.modelSpaceId?t('modelSpace'):(i18n.locale==='zh'?'图纸空间':'PAPER SPACE')
   orthoEnabled=Number(variables.ORTHOMODE??0)!==0;polarEnabled=Number(variables.POLARMODE??0)!==0
   const configuredAngle=Number(variables.POLARANG??45);polarAngle=configuredAngle>0&&configuredAngle<=180&&Number.isFinite(configuredAngle)?configuredAngle:45;syncTrackingButtons()
-  const allEntities=doc().listEntities(),modelSpaceId=snapshot.spaces.modelSpaceId,currentModel=allEntities.filter(entity=>entity.ownerId===modelSpaceId),layerEntityCounts=new Map()
+  const allEntities=doc().listEntities(),modelSpaceId=spaces.modelSpaceId,currentModel=allEntities.filter(entity=>entity.ownerId===modelSpaceId),layerEntityCounts=new Map()
   for(const entity of allEntities)layerEntityCounts.set(entity.payload?.layerId,(layerEntityCounts.get(entity.payload?.layerId)??0)+1)
   const tabs=$('document-tabs');for(const old of tabs.querySelectorAll('[data-document]'))old.remove()
   for(const drawing of session?.documents?.values()??[]){const button=document.createElement('button');button.dataset.document=drawing.id;button.textContent=documentTitle(drawing);button.title=documentTitle(drawing);button.classList.toggle('active',drawing.id===session.activeDocumentId);button.onclick=()=>activateDrawing(drawing.id);tabs.insertBefore(button,$('new-drawing'))}
@@ -649,7 +655,7 @@ function refresh() {
     if(selectedHatches.length===1){const hatch=selectedHatches[0],sources=selectedEntities.filter(item=>item.id!==hatch.id).map(item=>item.id),editHatch=document.createElement('button');editHatch.dataset.action='edit-hatch';editHatch.textContent=t('hatchEdit');editHatch.onclick=()=>run(()=>editSelectedHatch(hatch,sources));$('inspector').append(editHatch)}
     const erase=document.createElement('button');erase.textContent=t('deleteSelected');erase.onclick=()=>run(()=>execute('ERASE',{ids:selectedIds()}));$('inspector').append(erase)
   }
-  else {field($('inspector'),t('revision'),doc().revision);field($('inspector'),t('modelEntities'),currentModel.length);field($('inspector'),t('kernel'),authority?'Rust / WASM':t('jsReference'));field($('inspector'),t('units'),doc().snapshot().header.units??'unspecified');const editor=document.createElement('div');editor.className='property-editor';const label=document.createElement('label');label.textContent=t('globalLinetypeScale');const input=document.createElement('input');input.type='number';input.min='0.000001';input.step='0.1';input.value=String(doc().snapshot().header.systemVariables.LTSCALE??1);input.dataset.property='global-linetype-scale';label.append(input);const apply=document.createElement('button');apply.textContent=t('applyProperties');apply.onclick=()=>run(()=>execute('SETVAR',{name:'LTSCALE',value:Number(input.value)}));editor.append(label,apply);$('inspector').append(editor);const help=document.createElement('div');help.className='inspector-empty';help.innerHTML=kjdrawIcon('select');help.append(document.createTextNode(t('inspectHint')));$('inspector').append(help)}
+  else {field($('inspector'),t('revision'),doc().revision);field($('inspector'),t('modelEntities'),currentModel.length);field($('inspector'),t('kernel'),authority?'Rust / WASM':t('jsReference'));field($('inspector'),t('units'),doc().header.units??'unspecified');const editor=document.createElement('div');editor.className='property-editor';const label=document.createElement('label');label.textContent=t('globalLinetypeScale');const input=document.createElement('input');input.type='number';input.min='0.000001';input.step='0.1';input.value=String(doc().header.systemVariables.LTSCALE??1);input.dataset.property='global-linetype-scale';label.append(input);const apply=document.createElement('button');apply.textContent=t('applyProperties');apply.onclick=()=>run(()=>execute('SETVAR',{name:'LTSCALE',value:Number(input.value)}));editor.append(label,apply);$('inspector').append(editor);const help=document.createElement('div');help.className='inspector-empty';help.innerHTML=kjdrawIcon('select');help.append(document.createTextNode(t('inspectHint')));$('inspector').append(help)}
   if(measurement)renderMeasurement($('inspector'),measurement)
   syncAgentAvailability()
   render()
@@ -669,7 +675,7 @@ async function query(command,args={}) {
   return result
 }
 function presentMeasurement(command,result) {
-  const value=Array.isArray(result)?result[0]??{}:result??{},units=String(doc().snapshot().header.units??''),rows=[]
+  const value=Array.isArray(result)?result[0]??{}:result??{},units=String(doc().header.units??''),rows=[]
   const number=(input,digits=3)=>Number(input).toLocaleString(i18n.locale==='zh'?'zh-CN':'en-US',{maximumFractionDigits:digits})
   if(Number.isFinite(value.distance))rows.push({label:i18n.locale==='zh'?'距离':'Distance',value:`${number(value.distance)} ${units}`})
   const length=Number.isFinite(value.length)?value.length:command==='LENGTH'&&Number.isFinite(value.value)?value.value:null
@@ -811,7 +817,7 @@ async function openComponentLibrary(){
   if(position.length!==2||position.some(value=>!Number.isFinite(value)))throw new Error(t('componentPosition'))
   const parameters=Object.fromEntries(component.parameters.map(parameter=>[parameter.name,Number(values[`parameter_${parameter.name}`])]))
   if(doc()!==drawing)throw new Error(t('drawingChanged'))
-  const receipt=await execute('COMPONENTINSERT',{componentId:component.id,version:component.version,units:drawing.snapshot().header.units,parameters,position,scale:Number(values.scale),rotation:Number(values.rotation)*Math.PI/180},{expectedRevision:revision})
+  const receipt=await execute('COMPONENTINSERT',{componentId:component.id,version:component.version,units:drawing.header.units,parameters,position,scale:Number(values.scale),rotation:Number(values.rotation)*Math.PI/180},{expectedRevision:revision})
   replaceSelection([receipt.result.insert.id]);setTool('select');refresh();fit()
 }
 function requestLocalCommand({title,description='',submitLabel,fields=[],validate}) {
@@ -1029,7 +1035,7 @@ function applyOpenedProject(project,next,fileName,{converted=false}={}){
   const previous={sdk,session,projectFileBinding,selection:selectedIds(),measurement,fileState:$('file-state').textContent,demoState:workbench.dataset.demoState,topFileName:$('top-file-name').textContent,drawingTitle:$('drawing-title').textContent}
   sdk=next;session=project;projectFileBinding=null
   try{
-    replaceSelection();measurement=null;setCanonicalIntent();setTool('select');$('file-state').textContent=converted?(i18n.locale==='zh'?'已由服务转换':'Converted by provider'):(i18n.locale==='zh'?'已在本地打开':'Opened locally');populateSampleSelector();refresh();fit();$('top-file-name').textContent=fileName;$('drawing-title').textContent=converted?fileName:documentTitle(project.activeDocument);workbench.dataset.demoState='ready';invalidatePlan()
+    replaceSelection();measurement=null;setCanonicalIntent();setTool('select',{paint:false});$('file-state').textContent=converted?(i18n.locale==='zh'?'已由服务转换':'Converted by provider'):(i18n.locale==='zh'?'已在本地打开':'Opened locally');populateSampleSelector();refresh();fit();$('top-file-name').textContent=fileName;$('drawing-title').textContent=converted?fileName:documentTitle(project.activeDocument);workbench.dataset.demoState='ready';invalidatePlan()
   }catch(error){
     sdk=previous.sdk;session=previous.session;projectFileBinding=previous.projectFileBinding;measurement=previous.measurement;$('file-state').textContent=previous.fileState;workbench.dataset.demoState=previous.demoState;$('top-file-name').textContent=previous.topFileName;$('drawing-title').textContent=previous.drawingTitle
     try{replaceSelection(previous.selection);populateSampleSelector();refresh();fit()}catch{}
@@ -1038,13 +1044,47 @@ function applyOpenedProject(project,next,fileName,{converted=false}={}){
   }
   try{previous.session?.destroy()}catch{}
 }
+let dxfRead=null
+async function readPlaygroundDxf(next,file){
+  dxfRead?.abort()
+  const controller=new AbortController(),preview=createDxfPreview(canvas,canvasRenderer.theme)
+  dxfRead=controller
+  const cancel=()=>controller.abort()
+  window.addEventListener('pagehide',cancel,{once:true})
+  try{
+    const drawing=await next.readDocument(file,{
+      format:'DXF',signal:controller.signal,onDxfPreview:preview.push,
+      onProgress({phase,completed,total}){
+        if(controller.signal.aborted)return
+        const zh=i18n.locale==='zh'
+        const label=phase==='source'?(zh?'正在读取 DXF':'Reading DXF'):phase==='parse'?(zh?'正在解析 DXF':'Parsing DXF'):(zh?'正在构建图纸':'Building drawing')
+        const amount=total?Math.floor(completed/total*100)+'%':completed.toLocaleString()
+        message(`${label} · ${amount} · ${zh?'Esc 取消':'Esc cancels'}`)
+      },
+    })
+    if(controller.signal.aborted){next.closeDocument(drawing.id);return null}
+    return drawing
+  }catch(error){
+    if(!controller.signal.aborted)throw error
+    if(dxfRead===controller)message(i18n.locale==='zh'?'已取消打开':'Open cancelled')
+    return null
+  }finally{
+    if(dxfRead===controller)dxfRead=null
+    window.removeEventListener('pagehide',cancel)
+    preview.dispose()
+  }
+}
 async function openFile(file){
   if(!file)return
   setTool('select')
   if(file.size>20*1024*1024)throw new Error('Playground file limit: 20 MiB. Use the SDK directly for larger files.')
   rejectPendingPlan();const next=createKJDrawSDK({documentAuthority:authority,solidAuthority});registerShowcaseCommand(next);let project
   if(file.name.toLowerCase().endsWith('.kjp'))project=await KJProjectSession.open(new Uint8Array(await file.arrayBuffer()),{sdk:next})
-  else {const format=file.name.toLowerCase().endsWith('.dxf')?'DXF':'KJD';const drawing=await next.readDocument(format==='DXF'?new Uint8Array(await file.arrayBuffer()):await file.text(),{format});project=KJProjectSession.create({sdk:next,title:file.name,documents:[drawing]})}
+  else {
+    const drawing=file.name.toLowerCase().endsWith('.dxf')?await readPlaygroundDxf(next,file):await next.readDocument(await file.text(),{format:'KJD'})
+    if(!drawing)return
+    project=KJProjectSession.create({sdk:next,title:file.name,documents:[drawing]})
+  }
   applyOpenedProject(project,next,file.name);message(i18n.locale==='zh'?'文件已在当前工作区打开':'File opened in the current workspace')
 }
 async function openDwgFile(file){
@@ -1221,7 +1261,7 @@ function invokeConfiguredCommand(command){$('command-input').value=command;submi
 $('run-command').onclick=submitTypedCommand
 $('command-input').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();submitTypedCommand()}}
 $('new-layer').onclick=()=>run(async()=>{const linetypes=doc().getTable('linetypes').records,values=await requestLocalCommand({title:t('newLayer'),fields:[{name:'name',label:t('layerName'),value:'Design'},{name:'color',label:t('layerColor'),type:'number',value:3,min:1,max:255,step:1},{name:'linetypeId',label:t('layerLinetype'),value:doc().getTable('linetypes').currentId,options:linetypes.map(item=>[item.id,item.name])},{name:'lineweight',label:t('layerLineweight'),value:'-1',options:LAYER_LINEWEIGHTS.map(value=>[String(value),value===-1?t('byLayer'):value===0?'0.00 mm':`${(value/100).toFixed(2)} mm`])},{name:'visible',label:t('visibleLayer'),type:'checkbox',value:true,required:false},{name:'locked',label:t('lockedLayer'),type:'checkbox',value:false,required:false},{name:'frozen',label:t('freezeLayer'),type:'checkbox',value:false,required:false},{name:'current',label:t('setCurrentLayer'),type:'checkbox',value:true,required:false}]});if(!values?.name.trim())return;await execute('LAYERNEW',{name:values.name.trim(),color:Number(values.color),linetypeId:values.linetypeId,lineweight:Number(values.lineweight),visible:values.visible,locked:values.locked,frozen:values.frozen,current:values.current})})
-$('new-drawing').onclick=()=>run(async()=>{const values=await requestLocalCommand({title:i18n.locale==='zh'?'新建图纸':'Create drawing',fields:[{name:'name',label:i18n.locale==='zh'?'图纸名称':'Drawing name',value:`Drawing ${session.documents.size+1}`},{name:'units',label:i18n.locale==='zh'?'绘图单位':'Drawing units',value:doc().snapshot().header.units??'millimeter',options:[['millimeter','mm'],['centimeter','cm'],['meter','m'],['inch','in'],['foot','ft'],['unitless',i18n.locale==='zh'?'无单位':'Unitless']]}]});if(!values?.name.trim())return;const name=values.name.trim(),id=`drawing-${Date.now().toString(36)}`,drawing=sdk.createDocument({documentId:id,title:name,units:values.units});session.attachDocument(drawing);activateDrawing(id,{announce:false,allowBusy:true});$('file-state').textContent=i18n.locale==='zh'?'内存中已修改':'Modified in memory';message(i18n.locale==='zh'?`图纸已创建 · ${name}`:`Drawing created · ${name}`)})
+$('new-drawing').onclick=()=>run(async()=>{const values=await requestLocalCommand({title:i18n.locale==='zh'?'新建图纸':'Create drawing',fields:[{name:'name',label:i18n.locale==='zh'?'图纸名称':'Drawing name',value:`Drawing ${session.documents.size+1}`},{name:'units',label:i18n.locale==='zh'?'绘图单位':'Drawing units',value:doc().header.units??'millimeter',options:[['millimeter','mm'],['centimeter','cm'],['meter','m'],['inch','in'],['foot','ft'],['unitless',i18n.locale==='zh'?'无单位':'Unitless']]}]});if(!values?.name.trim())return;const name=values.name.trim(),id=`drawing-${Date.now().toString(36)}`,drawing=sdk.createDocument({documentId:id,title:name,units:values.units});session.attachDocument(drawing);activateDrawing(id,{announce:false,allowBusy:true});$('file-state').textContent=i18n.locale==='zh'?'内存中已修改':'Modified in memory';message(i18n.locale==='zh'?`图纸已创建 · ${name}`:`Drawing created · ${name}`)})
 $('reset').onclick=()=>run(async()=>{const accepted=await requestLocalCommand({title:i18n.locale==='zh'?'重新加载原创示例？':'Reload the original sample?',description:i18n.locale==='zh'?'当前内存中的修改将被替换。需要保留时，请先保存 KJP。':'In-memory edits will be replaced. Save a KJP first if you need to keep them.',submitLabel:i18n.locale==='zh'?'重新加载':'Reload'});if(accepted)await freshSample()})
 $('snap').onclick=()=>{snapEnabled=!snapEnabled;if(!snapEnabled){snapHit=null;delete workbench.dataset.snapMode}$('snap').textContent=t(snapEnabled?'snapOn':'snapOff');$('snap').setAttribute('aria-pressed',String(snapEnabled));render()}
 $('grid').onclick=()=>{gridEnabled=!gridEnabled;$('grid').textContent=t(gridEnabled?'gridOn':'gridOff');$('grid').setAttribute('aria-pressed',String(gridEnabled));render()}
@@ -1417,6 +1457,7 @@ canvas.addEventListener('wheel',e=>{
 window.addEventListener('keydown',e=>{
   if(e.target instanceof Element&&e.target.closest('.kjwb'))return
   if(document.querySelector('dialog[open]'))return
+  if(e.key==='Escape'&&dxfRead){e.preventDefault();dxfRead.abort();return}
   if(e.key==='Escape'){e.preventDefault();setTool('select');invalidatePlan();render();return}
   if(e.key==='F8'){e.preventDefault();$('ortho').click();return}
   if(e.key==='F10'){e.preventDefault();$('polar').click();return}

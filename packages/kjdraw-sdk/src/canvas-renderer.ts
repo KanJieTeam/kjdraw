@@ -1091,7 +1091,7 @@ export class KJCanvasRenderer {
     const linetype = this.#previewResources.get(linetypeId) ?? this.#document?.getObject(linetypeId)
     const pattern = Array.isArray(linetype?.payload.patternSegments) ? linetype.payload.patternSegments : Array.isArray(linetype?.payload.pattern) ? linetype.payload.pattern : []
     const sourcePayload = projection?.payload ?? payload
-    const nativeDashScale = effectiveLinetypeScale(this.#document?.snapshot().header.systemVariables ?? {}, sourcePayload)
+    const nativeDashScale = effectiveLinetypeScale(this.#document?.header.systemVariables ?? {}, sourcePayload)
     const transformScale = projection?.matrix ? uniformTransformScale(projection.matrix) : view?.scale ?? 1
     if (pattern.length && transformScale == null) { context.restore(); return false }
     const dash = pattern.map(value => Math.abs(finite(value)) * nativeDashScale * this.camera.scale * (transformScale ?? 1)).filter(value => value > 0)
@@ -1139,7 +1139,7 @@ export class KJCanvasRenderer {
       const value = point2(payload.position)
       if (!value) drawn = false
       else {
-        const variables = this.#document?.snapshot().header.systemVariables ?? {}
+        const variables = this.#document?.header.systemVariables ?? {}
         const rawMode = Number(variables.PDMODE ?? 0), rawSize = Number(variables.PDSIZE ?? 0)
         const mode = Number.isInteger(rawMode) && rawMode >= 0 && rawMode <= 100 && (rawMode & 31) <= 4 && [0, 32, 64, 96].includes(rawMode & ~31) ? rawMode : 0
         const size = Number.isFinite(rawSize) && rawSize >= -100 && rawSize <= 1_000_000 ? rawSize : 0

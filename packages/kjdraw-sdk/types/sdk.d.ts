@@ -4,7 +4,7 @@ import { buildSDKCapabilityManifest } from './capabilities.js';
 import { KJCommandRegistry } from './commands.js';
 import type { KJCommandArguments, KJCommandDefinition, KJRegisteredCommand } from './commands.js';
 import { KJDocument } from './document.js';
-import type { KJCoreDocumentBatches } from './kernel/wasm-document.js';
+import type { KJCoreDocumentAuthority, KJCoreDocumentBatches } from './kernel/wasm-document.js';
 import type { KJDocumentAuthority, KJDocumentConstructorOptions } from './document.js';
 import type { KJDwgConversionProvider } from './dwg-conversion.js';
 import { KJEventBus } from './events.js';
@@ -26,6 +26,7 @@ export interface KJDocumentAuthorityProvider {
     readonly authoritative: true;
     open(source: string): KJDocumentAuthority;
     openBatches?(source: KJCoreDocumentBatches): KJDocumentAuthority;
+    openBatchStream?: KJCoreDocumentAuthority['openBatchStream'];
 }
 export interface KJDrawSDKOptions {
     version?: string;
@@ -166,6 +167,8 @@ export declare class KJDrawSDK {
     createCommandEnvelope<TArguments extends Record<string, unknown> = KJCommandArguments>(command: string, args?: TArguments, options?: KJCreateSDKCommandEnvelopeOptions): Readonly<KJCommandEnvelope<TArguments>>;
     executeCommandEnvelope<TResult = unknown>(input: unknown, options?: KJExecuteCommandEnvelopeOptions): Promise<KJSDKCommandEnvelopeReceipt<TResult>>;
     snap(cursor: KJSnapPointInput, options?: KJSnapSDKOptions): readonly Readonly<KJSnapCandidate>[];
+    /** Read without registering a drawing. Attach the result or release its native session with unbindAuthority(). */
+    readDetachedDocument(source: unknown, options?: KJFileAdapterOptions): Promise<KJDocument>;
     readDocument(source: unknown, options?: KJFileAdapterOptions): Promise<KJDocument>;
     writeDocument<TResult = unknown>(document?: KJDocument | null, options?: KJFileAdapterOptions): Promise<TResult>;
     capabilities(): ReturnType<typeof buildSDKCapabilityManifest>;

@@ -950,7 +950,10 @@ export async function createAgentTask(document, tx, input) {
 export function readAgentTasks(document, ids) {
     const queryIds = ids == null ? null : array(ids, 'task query IDs', 0, 256);
     if (queryIds && (queryIds.some((id)=>typeof id !== 'string') || new Set(queryIds).size !== queryIds.length)) fail('task query IDs are invalid');
-    const selected = queryIds == null ? Object.values(document.snapshot().objects).filter((record)=>!record.erased && record.kind === 'custom' && record.type === KJ_AGENT_TASK_TYPE).map((record)=>record.id) : [
+    const selected = queryIds == null ? document.listObjects({
+        kind: 'custom',
+        type: KJ_AGENT_TASK_TYPE
+    }).map((record)=>record.id) : [
         ...queryIds
     ];
     return selected.map((id)=>{

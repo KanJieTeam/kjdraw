@@ -348,7 +348,7 @@ export function createAgentChat(container, options) {
     } else if (!applying && pending.some(item=>item.proposal.expectedRevision!==next.document.revision)) {
       cancelProposals('chat-stale'); append('assistant',L('stale'))
     }
-    context.textContent=`${L('context')} · ${next.document.snapshot().header.units} · REV ${next.document.revision}`
+    context.textContent=`${L('context')} · ${next.document.header.units} · REV ${next.document.revision}`
     syncTasks()
   }
   function setConnection(next, text='') {

@@ -97,6 +97,12 @@ export function createKJDFileAdapter(options: KJDAdapterOptions = {}): Readonly<
     preservation: { handles: 'exact', ownership: 'exact', objectIds: 'exact', opaqueObjects: 'exact', resources: 'exact' },
     sniff: async source => {
       try {
+        // KJD has higher sniff priority than DXF. Reject a non-JSON prefix
+        // without materializing a large drawing on the browser thread.
+        if (typeof Blob !== 'undefined' && source instanceof Blob && source.size >= 1024 ** 2) {
+          const start = (await source.slice(0, 4096).text()).trimStart()
+          if (start && !start.startsWith('{')) return false
+        }
         const state = await parseSource(source, options) as Record<string, unknown>
         return state?.schema === KJD_SCHEMA && Number(state?.schemaVersion) === KJD_SCHEMA_VERSION
       } catch { return false }

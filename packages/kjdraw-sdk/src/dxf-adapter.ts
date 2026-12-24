@@ -1,4 +1,5 @@
 import { KJDocument } from './document.js'
+import { readDxfInWorker } from './dxf-worker-client.js'
 import { KJValidationError } from './errors.js'
 import { defineFileAdapter } from './file-adapters.js'
 import type { KJFileAdapter, KJFileAdapterContext, KJFileAdapterOptions } from './file-adapters.js'
@@ -395,18 +396,22 @@ function assertSourceSize(size: number | undefined, limits: DxfReadLimits): void
   if (size !== undefined && Number.isFinite(size) && size > limits.maxBytes) throw new KJValidationError(`DXF source exceeds the ${limits.maxBytes} byte read limit`)
 }
 
-function decodeBytes(bytes: Uint8Array): string {
+function dxfDecoder(bytes: Uint8Array): TextDecoder {
   const probe = new TextDecoder('windows-1252').decode(bytes.subarray(0, Math.min(bytes.length, 65536)))
   const version = probe.match(/\$ACADVER\s*\r?\n\s*1\s*\r?\n\s*AC(\d+)/i)
   // R2007+ byte streams are UTF-8 even when DWGCODEPAGE still names a legacy codepage.
   if (version && Number(version[1]) >= 1021) {
-    try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes) }
-    catch { throw new KJValidationError('Modern DXF requires valid UTF-8 bytes; decode a nonstandard source explicitly before importing') }
+    return new TextDecoder('utf-8', { fatal: true })
   }
   const match = probe.match(/\$DWGCODEPAGE\s*\r?\n\s*3\s*\r?\n\s*([^\r\n]+)/i)
   const codePage = normalizeName(match?.[1] ?? 'UTF-8')
   const label = CODE_PAGE_LABELS[codePage] ?? 'utf-8'
-  try { return new TextDecoder(label).decode(bytes) } catch { return new TextDecoder().decode(bytes) }
+  try { return new TextDecoder(label) } catch { return new TextDecoder() }
+}
+
+function decodeBytes(bytes: Uint8Array, decoder = dxfDecoder(bytes), stream = false): string {
+  try { return decoder.decode(bytes, { stream }) }
+  catch { throw new KJValidationError('Modern DXF requires valid UTF-8 bytes; decode a nonstandard source explicitly before importing') }
 }
 
 async function sourceText(source: unknown, options: DxfReadOptions | Partial<DxfReadLimits> = {}): Promise<string> {
@@ -611,7 +616,144 @@ function collapseInsertAttributes(source: readonly DxfRecord[]): DxfRecord[] {
   return output
 }
 
-function entityRecords(tags: readonly DxfTag[]): DxfRecord[] { return collapseInsertAttributes(collapseLegacyPolylines(records(tags))) }
+interface DxfIndex { tags: DxfTag[]; highestHandle: bigint; bytesRead: number }
+
+function indexHandle(index: DxfIndex, tag: DxfTag): void {
+  if ((tag.code !== 5 && tag.code !== 105) || !/^[0-9a-f]+$/i.test(tag.value)) return
+  const value = BigInt('0x' + tag.value)
+  if (value > index.highestHandle) index.highestHandle = value
+}
+
+// The first pass keeps resources and ownership hints, including OBJECTS after
+// ENTITIES. Replay the immutable Blob to import only after resolving those
+// dependencies. Neither pass holds a whole-file byte, text or entity tag array.
+async function* blobEntityBatches(source: Blob, options: DxfReadOptions, index?: DxfIndex): AsyncGenerator<DxfRecord[]> {
+  const limits = readLimits(options), chunkSize = 256 * 1024
+  assertSourceSize(source.size, limits)
+  let decoder: TextDecoder | undefined, partial = '', codeLine: string | undefined
+  let tagCount = 0, sectionStart = false, inEntities = false, doneEntities = false
+  const pending: DxfRecord[] = []
+  let current: DxfRecord | null = null, ready = 0
+  function finishRecord(nextType: string): void {
+    if (!current) return
+    pending.push(current)
+    current = null
+    // An INSERT / POLYLINE and its children must reach the normal sequence
+    // validators together even if a chunk ends between two records.
+    if (nextType !== 'VERTEX' && nextType !== 'ATTRIB' && nextType !== 'SEQEND') ready = pending.length
+  }
+  function acceptLine(line: string): void {
+    if (line.endsWith('\r')) line = line.slice(0, -1)
+    if (codeLine === undefined) { codeLine = line; return }
+    const code = Number(codeLine.trim())
+    codeLine = undefined
+    if (!Number.isInteger(code)) throw new KJValidationError('Invalid DXF group code at line ' + (tagCount * 2 + 1))
+    if (tagCount >= limits.maxTags) throw new KJValidationError('DXF tag count exceeds the ' + limits.maxTags + ' read limit')
+    tagCount++
+    const tag = { code, value: code === 1 || code === 3 ? line : line.trimEnd() }
+    if (index) indexHandle(index, tag)
+    if (inEntities) {
+      if (code !== 0) { current?.tags.push(tag); return }
+      const type = normalizeName(tag.value)
+      finishRecord(type)
+      if (type !== 'ENDSEC') { current = { type, tags: [] }; return }
+      inEntities = false
+      doneEntities = true
+    }
+    index?.tags.push(tag)
+    if (!doneEntities && sectionStart && code === 2 && normalizeName(tag.value) === 'ENTITIES') inEntities = true
+    sectionStart = code === 0 && normalizeName(tag.value) === 'SECTION'
+  }
+  for (let start = 0; start < source.size; start += chunkSize) {
+    abortDXF(options)
+    const end = Math.min(source.size, start + chunkSize), final = end === source.size
+    const bytes = new Uint8Array(await source.slice(start, end).arrayBuffer())
+    abortDXF(options)
+    if (index) {
+      index.bytesRead = end
+      reportDXF(options, 'source', end, 'bytes', source.size)
+    }
+    decoder ??= dxfDecoder(bytes)
+    const text = decodeBytes(bytes, decoder, !final)
+    let cursor = 0
+    for (let lineEnd = text.indexOf('\n'); lineEnd >= 0; lineEnd = text.indexOf('\n', cursor)) {
+      acceptLine(partial + text.slice(cursor, lineEnd))
+      partial = ''
+      cursor = lineEnd + 1
+    }
+    partial += text.slice(cursor)
+    if (final) {
+      if (partial) acceptLine(partial)
+      finishRecord('')
+    }
+    if (index) reportDXF(options, 'parse', tagCount, 'tags', final ? tagCount : undefined)
+    if (ready) {
+      yield collapseInsertAttributes(collapseLegacyPolylines(pending.splice(0, ready)))
+      ready = 0
+    }
+    if (!index && doneEntities) break
+  }
+  if (index && source.size === 0) {
+    reportDXF(options, 'source', 0, 'bytes', 0)
+    reportDXF(options, 'parse', 0, 'tags', 0)
+  }
+}
+
+// The wireframe is deliberately independent of the authoritative records.
+// Ignore non-finite coordinates and explicit invisibility / paper-space flags.
+function dxfPreview(options: DxfReadOptions) {
+  const emit = options.onDxfPreview
+  if (!emit) return
+  const buffer = new Float64Array(4096 * 4)
+  let length = 0, sent = 0, ceiling = 0
+  const flush = (): void => {
+    if (!length) return
+    emit(buffer.slice(0, length))
+    length = 0
+    abortDXF(options)
+  }
+  const segment = (x: number, y: number, u: number, v: number): void => {
+    if (sent >= ceiling || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(u) || !Number.isFinite(v)) return
+    buffer[length++] = x; buffer[length++] = y; buffer[length++] = u; buffer[length++] = v
+    sent++
+    if (length === buffer.length) flush()
+  }
+  return (batch: DxfRecord[], fraction: number): void => {
+    // Reserve part of the transfer budget for later chunks of dense drawings.
+    ceiling = Math.floor(512 * 1024 * fraction)
+    for (const record of batch) {
+      if (sent >= ceiling) break
+      if (Number(first(record, 67, 0)) || normalizeName(first(record, 410, 'MODEL')) !== 'MODEL' || Number(first(record, 60, 0))) continue
+      const x = Number(first(record, 10, 0)), y = Number(first(record, 20, 0))
+      if (record.type === 'LINE') segment(x, y, Number(first(record, 11, 0)), Number(first(record, 21, 0)))
+      else if (record.type === 'CIRCLE' || record.type === 'ARC') {
+        const radius = Number(first(record, 40, 0))
+        if (!(radius > 0)) continue
+        const start = record.type === 'CIRCLE' ? 0 : Number(first(record, 50, 0))
+        const end = record.type === 'CIRCLE' ? 360 : Number(first(record, 51, 0))
+        const sweep = end < start ? end + 360 - start : end - start
+        let px = x + radius * Math.cos(start * Math.PI / 180), py = y + radius * Math.sin(start * Math.PI / 180)
+        for (let step = 1; step <= 12; step++) {
+          const angle = (start + sweep * step / 12) * Math.PI / 180
+          const u = x + radius * Math.cos(angle), v = y + radius * Math.sin(angle)
+          segment(px, py, u, v)
+          px = u; py = v
+        }
+      } else if (record.type === 'LWPOLYLINE') {
+        let px = NaN, py = NaN, u = NaN
+        for (const tag of record.tags) {
+          if (tag.code === 10) u = Number(tag.value)
+          if (tag.code !== 20) continue
+          const v = Number(tag.value)
+          segment(px, py, u, v)
+          px = u; py = v
+        }
+        if (Number(first(record, 70, 0)) & 1) segment(px, py, x, y)
+      }
+    }
+    flush()
+  }
+}
 
 function blockDefinitions(tags: readonly DxfTag[]): DxfBlockDefinition[] {
   const source = records(tags)
@@ -631,7 +773,10 @@ function blockDefinitions(tags: readonly DxfTag[]): DxfBlockDefinition[] {
 function values(record: DxfRecord, code: number): string[] { return record.tags.filter(tag => tag.code === code).map(tag => tag.value) }
 function first(record: DxfRecord, code: number): string | null
 function first<Fallback>(record: DxfRecord, code: number, fallback: Fallback): string | Fallback
-function first<Fallback>(record: DxfRecord, code: number, fallback: Fallback | null = null): string | Fallback | null { return values(record, code)[0] ?? fallback }
+function first<Fallback>(record: DxfRecord, code: number, fallback: Fallback | null = null): string | Fallback | null {
+  for (const tag of record.tags) if (tag.code === code) return tag.value
+  return fallback
+}
 function number(record: DxfRecord, code: number, fallback = 0): number {
   const value = Number(first(record, code, fallback))
   if (!Number.isFinite(value)) throw new KJValidationError(`Invalid DXF numeric group ${code} in ${record.type}`)
@@ -1057,20 +1202,53 @@ function importResourceTables(transaction: KJTransaction, tableRecords: readonly
 async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<KJDocument> {
   const limits = readLimits(options)
   abortDXF(options)
-  const tags = await tagsFromText(await sourceText(source, options), options)
-  if (!section(tags, 'ENTITIES').length && !tags.some(tag => tag.code === 0 && normalizeName(tag.value) === 'SECTION')) throw new KJValidationError('DXF has no valid SECTION structure')
+  const blob = typeof Blob !== 'undefined' && source instanceof Blob && (source.size >= 1024 ** 2 || options.onDxfPreview) ? source : null
+  const index: DxfIndex = { tags: [], highestHandle: 0n, bytesRead: 0 }
+  const buffered: DxfRecord[][] = []
+  if (!blob) {
+    index.tags = await tagsFromText(await sourceText(source, options), options)
+    for (const tag of index.tags) indexHandle(index, tag)
+    buffered.push(collapseInsertAttributes(collapseLegacyPolylines(records(section(index.tags, 'ENTITIES')))))
+  }
+  const preview = dxfPreview(options)
+  const insertNames = new Set<string>(), layoutHints = new Map<string, string>()
+  const paperHints: { owner: string; layout: string }[] = []
+  const handles = new Set<string>(), repeatedHandles = new Set<string>()
+  let entityCount = 0, sourceCount = 0
+  const countRecord = (record: DxfRecord): void => {
+    entityCount += 1 + (record.attributes?.length ?? 0) + Number(Boolean(record.attributes && record.sequenceEnd))
+    if (entityCount > limits.maxEntities) throw new KJValidationError('DXF entity count exceeds the ' + limits.maxEntities + ' read limit')
+    const handle = String(first(record, 5, '')).toUpperCase()
+    if (handle) {
+      if (handles.has(handle)) repeatedHandles.add(handle)
+      else handles.add(handle)
+    }
+    if (record.type === 'INSERT') {
+      const name = normalizeName(first(record, 2))
+      if (name) insertNames.add(name)
+    }
+  }
+  for await (const batch of blob ? blobEntityBatches(blob, options, index) : buffered) {
+    sourceCount += batch.length
+    for (const record of batch) {
+      countRecord(record)
+      const layout = first(record, 410)
+      if (!layout) continue
+      const owner = recordOwner(record)
+      if (!layoutHints.has(owner)) layoutHints.set(owner, layout)
+      if (normalizeName(layout) !== 'MODEL') paperHints.push({ owner, layout })
+    }
+    preview?.(batch, blob?.size ? index.bytesRead / blob.size : 1)
+  }
+  const tags = index.tags
+  if (!tags.some(tag => tag.code === 0 && normalizeName(tag.value) === 'SECTION')) throw new KJValidationError('DXF has no valid SECTION structure')
   const version = dxfVersion(tags)
   const currentTextStyleName = dxfHeaderText(tags, '$TEXTSTYLE')
   const initial = createEmptyDocumentState({ sourceFormat: 'DXF', sourceVersion: version, codePage: dxfCodePage(tags), ...dxfDrawingUnits(tags), systemVariables: { LTSCALE: dxfHeaderNumber(tags, '$LTSCALE', 1), PDMODE: dxfHeaderInteger(tags, '$PDMODE') ?? 0, PDSIZE: dxfHeaderReal(tags, '$PDSIZE', 0) }, title: 'Imported DXF' })
   // Runtime resource handles are not source identities. Allocate them above all
   // source handles before importing tables, so adding a layer cannot displace a
   // low-numbered entity handle on the next DXF open.
-  let highestSourceHandle = 0n
-  for (const tag of tags) if ((tag.code === 5 || tag.code === 105) && /^[0-9a-f]+$/i.test(tag.value)) {
-    const value = BigInt(`0x${tag.value}`)
-    if (value > highestSourceHandle) highestSourceHandle = value
-  }
-  let resourceHandle = highestSourceHandle + 1n
+  let resourceHandle = index.highestHandle + 1n
   for (const object of Object.values(initial.objects)) object.handle = (resourceHandle++).toString(16).toUpperCase()
   initial.header.handseed = resourceHandle.toString(16).toUpperCase()
   const document = new KJDocument(initial)
@@ -1096,24 +1274,24 @@ async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<K
       if (sourceHandle) layerHandleIds.set(sourceHandle, layer.id)
     }
     const definitions = blockDefinitions(section(tags, 'BLOCKS'))
-    const sourceEntityRecords = entityRecords(section(tags, 'ENTITIES'))
-    const allSourceRecords = [...sourceEntityRecords, ...definitions.flatMap(definition => definition.records)].flatMap(record => [record, ...(record.attributes ?? []), ...(record.attributes && record.sequenceEnd ? [record.sequenceEnd] : [])])
-    if (allSourceRecords.length > limits.maxEntities) throw new KJValidationError(`DXF entity count exceeds the ${limits.maxEntities} read limit`)
+    for (const definition of definitions) for (const record of definition.records) countRecord(record)
+    handles.clear()
     abortDXF(options)
-    const importTotal = sourceEntityRecords.length + definitions.reduce((total, definition) => total + definition.records.length, 0)
+    const importTotal = sourceCount + definitions.reduce((total, definition) => total + definition.records.length, 0)
+    const inWorker = typeof globalThis.document === 'undefined' && typeof globalThis.postMessage === 'function'
     let importCompleted = 0
     const importCheckpoint = async (): Promise<void> => {
       importCompleted += 1
       if (importCompleted % 512 === 0) {
         reportDXF(options, 'import', importCompleted, 'entities', importTotal)
-        await yieldDXF()
+        if (!inWorker) await yieldDXF()
         abortDXF(options)
       }
     }
     reportDXF(options, 'import', 0, 'entities', importTotal)
     const blockNames = new Set([
       ...definitions.map(definition => normalizeName(definition.name)),
-      ...allSourceRecords.filter(record => record.type === 'INSERT').map(record => normalizeName(first(record, 2))).filter(Boolean),
+      ...insertNames,
     ])
     const blockIds = new Map<string, string>()
     for (const block of documentTableRecords(document, 'blockRecords')) blockIds.set(normalizeName(block.name), block.id)
@@ -1164,8 +1342,8 @@ async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<K
     for (const record of tableRecords.filter(record => record.type === 'BLOCK_RECORD')) {
       const name = normalizeName(first(record, 2)), handle = String(first(record, 5) ?? '').toUpperCase()
       const layoutName = sourceLayoutByBlock.get(handle) ?? sourceLayoutByHandle.get(String(first(record, 340) ?? '').toUpperCase())
-      const hint = sourceEntityRecords.find(entity => recordOwner(entity) === handle && first(entity, 410))
-      const ownerId = isSpaceBlock(name) && name.includes('MODEL_SPACE') ? modelSpaceId : layoutName ? ensurePaperSpace(layoutName) : isSpaceBlock(name) ? ensurePaperSpace(String(hint ? first(hint, 410) : name.replace(/^[*$]PAPER_SPACE/, 'Layout') || 'Layout1').replace(/^Layout$/, 'Layout1')) : blockIds.get(name)
+      const hint = layoutHints.get(handle)
+      const ownerId = isSpaceBlock(name) && name.includes('MODEL_SPACE') ? modelSpaceId : layoutName ? ensurePaperSpace(layoutName) : isSpaceBlock(name) ? ensurePaperSpace((hint || name.replace(/^[*$]PAPER_SPACE/, 'Layout') || 'Layout1').replace(/^Layout$/, 'Layout1')) : blockIds.get(name)
       if (ownerId) { blockIds.set(name, ownerId); ownerSpaces.set(handle, ownerId) }
     }
     for (const definition of definitions) if (isSpaceBlock(definition.name)) {
@@ -1174,7 +1352,7 @@ async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<K
       blockIds.set(name, ownerId)
       if (handle) ownerSpaces.set(handle, ownerId)
     }
-    for (const record of sourceEntityRecords) if (first(record, 410) && normalizeName(first(record, 410)) !== 'MODEL' && !ownerSpaces.has(recordOwner(record))) ensurePaperSpace(String(first(record, 410)))
+    for (const { owner, layout } of paperHints) if (!ownerSpaces.has(owner)) ensurePaperSpace(layout)
 
     // Persistent reactors may target native OBJECTS/table records, not merely
     // same-space entities. Resolve source aliases to the records we actually
@@ -1250,16 +1428,16 @@ async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<K
       }
       return created
     }
-    const importedSpaceHandles = new Map<string, { ownerId: string; record: string; scope: string }>()
+    const importedSpaceHandles = new Map<string, { ownerId: string; record: DxfRecord; scope: string }>()
     const importSpaceRecord = (record: DxfRecord, index: number, ownerId: string, scope: string): void => {
       const handle = String(first(record, 5) ?? '').toUpperCase()
-      if (handle) {
-        const previous = importedSpaceHandles.get(handle), serialized = JSON.stringify(record)
+      if (repeatedHandles.has(handle)) {
+        const previous = importedSpaceHandles.get(handle)
         if (previous && previous.scope !== scope) {
-          if (previous.ownerId === ownerId && previous.record === serialized) return
+          if (previous.ownerId === ownerId && JSON.stringify(previous.record) === JSON.stringify(record)) return
           throw new KJValidationError('DXF contains conflicting duplicate space entity handles')
         }
-        importedSpaceHandles.set(handle, { ownerId, record: serialized, scope })
+        importedSpaceHandles.set(handle, { ownerId, record, scope })
       }
       importRecord(record, index, ownerId, scope)
     }
@@ -1272,17 +1450,18 @@ async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<K
         await importCheckpoint()
       }
     }
-    for (let index = 0; index < sourceEntityRecords.length; index += 1) {
-      const record = sourceEntityRecords[index]!
+    let entityIndex = 0
+    for await (const batch of blob ? blobEntityBatches(blob, options) : buffered) for (const record of batch) {
       const layoutName = String(first(record, 410, 'Layout1')).trim() || 'Layout1'
       const paperSpace = number(record, 67, 0) === 1 || (first(record, 410) && normalizeName(first(record, 410)) !== 'MODEL')
       const fallbackPaperSpaceId = typeof defaultPaperLayout?.payload.blockRecordId === 'string' ? defaultPaperLayout.payload.blockRecordId : modelSpaceId
       const sourceOwner = recordOwner(record)
       if (sourceOwner && !ownerSpaces.has(sourceOwner) && !first(record, 410) && !values(record, 67).length) throw new KJValidationError('DXF entity references an unknown owner without a space hint')
       const ownerId = ownerSpaces.get(sourceOwner) ?? (paperSpace ? (paperSpaceIds.get(normalizeName(layoutName)) ?? fallbackPaperSpaceId) : modelSpaceId)
-      importSpaceRecord(record, index, ownerId, paperSpace ? `paper-space:${layoutName}` : 'model-space')
+      importSpaceRecord(record, entityIndex++, ownerId, paperSpace ? `paper-space:${layoutName}` : 'model-space')
       await importCheckpoint()
     }
+    if (entityIndex !== sourceCount) throw new KJValidationError('DXF source changed during import')
     for (const id of hatchReferences) {
       const hatch = transaction.getObject(id)!, unresolved: string[] = []
       const boundaryLoops = (hatch.payload.boundaryLoops as unknown as DxfHatchLoop[]).map(loop => {
@@ -2745,8 +2924,31 @@ export function createDXFFileAdapter(options: DxfAdapterOptions = {}): Readonly<
     formats: { DXF: { read: PRODUCT_VERSIONS, write: PRODUCT_VERSIONS, notes: ['ASCII DXF core subset with public corpus and bidirectional ezdxf 1.4.4 interoperability evidence', 'R12 is accepted only through the explicit legacy adapter path and is not in the KJDraw 1.0 support matrix'] } },
     capabilities: { certification: 'cross-implementation-subset', encoding: 'ascii', legacyMigrationVersions: ['R12'], entityRead: READ_TYPES, entityWrite: [...WRITE_TYPES], unknownEntities: 'proxy-raw-tags', blocks: 'definitions-and-nested-inserts', spaces: 'model-and-paper-ownership', tables: ['LAYER', 'LTYPE', 'STYLE', 'DIMSTYLE', 'UCS', 'VIEW'], limitations: ['binary DXF', 'layout object metadata', 'not Autodesk certified'] },
     preservation: { handles: 'best-effort', ownership: 'model-and-paper-space', opaqueObjects: 'raw-entity-tags', resources: 'standard-table-records' },
-    sniff: async (source, readOptions = {}) => { try { const text = await sourceText(source, readOptions as DxfReadOptions); return /\bSECTION\b/.test(text.slice(0, 4096)) && /\bHEADER\b|\bENTITIES\b/.test(text.slice(0, 16384)) } catch { return false } },
-    read: (source, readOptions = {}) => readDXF(source, readOptions as DxfReadOptions),
+    sniff: async (source, readOptions = {}) => {
+      try {
+        // A byte prefix may end halfway through a UTF-8 character. These
+        // signatures are ASCII, so defer strict decoding to the actual reader.
+        const text = typeof Blob !== 'undefined' && source instanceof Blob
+          ? new TextDecoder().decode(await source.slice(0, 16384).arrayBuffer())
+          : await sourceText(source, readOptions as DxfReadOptions)
+        return /\bSECTION\b/.test(text.slice(0, 4096)) && /\bHEADER\b|\bENTITIES\b/.test(text.slice(0, 16384))
+      } catch { return false }
+    },
+    read: async (source, readOptions = {}) => {
+      const settings = readOptions as DxfReadOptions
+      abortDXF(settings)
+      const forced = settings.dxfWorker === true
+      const blob = typeof Blob !== 'undefined' && source instanceof Blob
+      if (forced || (blob && source.size >= 1024 ** 2 && settings.dxfWorker !== false && typeof Worker !== 'undefined')) {
+        const limits = readLimits(settings)
+        if (!blob && typeof source !== 'string' && !(source instanceof Uint8Array) && !(source instanceof ArrayBuffer)) throw new KJValidationError('DXF Worker requires a Blob, text or bytes')
+        const file = blob ? source : new Blob([source instanceof Uint8Array ? source.slice().buffer : source])
+        assertSourceSize(file.size, limits)
+        const document = await readDxfInWorker(file, limits, settings)
+        if (document) return document
+      }
+      return readDXF(source, settings)
+    },
     write: writeDXF,
   })
 }

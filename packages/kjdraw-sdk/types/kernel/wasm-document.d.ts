@@ -37,6 +37,8 @@ export declare class KJCoreDocumentSession {
     serialize(): string;
     /** Read a consistent snapshot without a document-sized UTF-8 or JSON buffer. */
     readState(): KJDocumentState;
+    /** Allow input, cancellation and painting between native export pages. */
+    readStateAsync(signal?: AbortSignal): Promise<KJDocumentState>;
     fingerprint(): string;
     commit(source: KJCoreDocumentInput, expectedRevision?: number): string;
     get supportsObjectDelta(): boolean;
@@ -64,6 +66,7 @@ export interface KJCoreDocumentAuthority {
     readonly modelVersion: number;
     open(source: KJCoreDocumentInput): KJCoreDocumentSession;
     openBatches?(source: KJCoreDocumentBatches): KJCoreDocumentSession;
+    openBatchStream?(source: KJCoreDocumentBatchStream): Promise<KJCoreDocumentSession>;
 }
 export declare function createKJCoreDocumentAuthority(wasmModuleOrInstance: KJCoreDocumentModule | unknown): Readonly<KJCoreDocumentAuthority>;
 export declare const KJCORE_DOCUMENT_MODEL_VERSION = 1;

@@ -18,12 +18,12 @@ const finite = (value, name) => { if (typeof value !== 'number' || !Number.isFin
  * plot. Camera bounds are intentionally excluded: zooming and panning are view
  * operations and must not move a first-time SVG, PNG or print output. */
 export function resolveOutputModelBounds(drawing, layoutId) {
-  const source = drawing.snapshot(), layout = drawing.getObject(layoutId)
-  if (!layout || !source.spaces.layoutIds.includes(layoutId) || layout.payload.blockRecordId !== source.spaces.modelSpaceId) throw Error('Output bounds require a model layout')
+  const spaces = drawing.spaces, layout = drawing.getObject(layoutId)
+  if (!layout || !spaces.layoutIds.includes(layoutId) || layout.payload.blockRecordId !== spaces.modelSpaceId) throw Error('Output bounds require a model layout')
   const layers = new Map(drawing.getTable('layers')?.records.map(layer => [layer.id, layer.payload]) ?? [])
   const cache = new WeakMap()
   let minimumX = Infinity, minimumY = Infinity, maximumX = -Infinity, maximumY = -Infinity
-  for (const entity of drawing.listEntities({ ownerId: source.spaces.modelSpaceId })) {
+  for (const entity of drawing.listEntities({ ownerId: spaces.modelSpaceId })) {
     const layer = layers.get(String(entity.payload.layerId ?? ''))
     if (entity.payload.visible === false || layer?.visible === false || layer?.frozen === true || layer?.plottable === false) continue
     const bounds = displayedEntityBounds(drawing, entity, cache)
@@ -66,14 +66,14 @@ function outputPageSettingsError(error, chinese) {
 }
 
 export function buildOutputPageSettings(drawing, layoutId, values) {
-  const layout = drawing.getObject(layoutId), source = drawing.snapshot()
-  if (!layout || !source.spaces.layoutIds.includes(layoutId)) throw Error('Output layout is no longer available')
-  const model = layout.payload.blockRecordId === source.spaces.modelSpaceId
+  const layout = drawing.getObject(layoutId), spaces = drawing.spaces
+  if (!layout || !spaces.layoutIds.includes(layoutId)) throw Error('Output layout is no longer available')
+  const model = layout.payload.blockRecordId === spaces.modelSpaceId
   const width = positive(values.width, 'Paper width'), height = positive(values.height, 'Paper height'), margin = finite(values.margin, 'Margin')
   if (width > 10000 || height > 10000 || margin < 0 || 2 * margin >= Math.min(width, height)) throw Error('Paper dimensions and margins leave no printable area')
   const settings = { paperWidth: width, paperHeight: height, paperUnits: 1, rotation: 0, flags: 0, plotType: model ? 4 : 5, scaleNumerator: 1, scaleDenominator: 1, marginLeft: margin, marginRight: margin, marginTop: margin, marginBottom: margin, originX: 0, originY: 0, printerName: '', styleSheet: '', shadeMode: 0 }
   if (model) {
-    const unit = MILLIMETERS[source.header.units]
+    const unit = MILLIMETERS[drawing.header.units]
     if (!unit) throw Error('Set a supported drawing unit (mm, cm, m, in or ft) before configuring a physical model scale')
     settings.windowMinX = finite(values.x0, 'Window minimum X'); settings.windowMinY = finite(values.y0, 'Window minimum Y')
     settings.windowMaxX = finite(values.x1, 'Window maximum X'); settings.windowMaxY = finite(values.y1, 'Window maximum Y')
@@ -97,25 +97,25 @@ export function createOutputControls({ getContext, locale, select, request, run,
   const zh = () => locale() === 'zh'
   const selected = () => {
     const context = getContext(), layoutId = select.value
-    if (!context.document?.snapshot().spaces.layoutIds.includes(layoutId)) throw Error(zh() ? '请先选择出图布局' : 'Select an output layout first')
+    if (!context.document?.spaces.layoutIds.includes(layoutId)) throw Error(zh() ? '请先选择出图布局' : 'Select an output layout first')
     return { ...context, layoutId }
   }
   const sync = () => {
     const drawing = getContext().document
     if (!drawing) return
-    const source = drawing.snapshot(), previous = lastDocument === drawing ? select.value : source.spaces.activeLayoutId
+    const spaces = drawing.spaces, previous = lastDocument === drawing ? select.value : spaces.activeLayoutId
     select.replaceChildren()
-    for (const id of source.spaces.layoutIds) {
+    for (const id of spaces.layoutIds) {
       const layout = drawing.getObject(id), option = document.createElement('option')
-      option.value = id; option.textContent = layout.payload.blockRecordId === source.spaces.modelSpaceId ? (zh() ? '模型' : 'Model') : layout.name
+      option.value = id; option.textContent = layout.payload.blockRecordId === spaces.modelSpaceId ? (zh() ? '模型' : 'Model') : layout.name
       select.append(option)
     }
-    select.value = source.spaces.layoutIds.includes(previous) ? previous : source.spaces.layoutIds[0]
+    select.value = spaces.layoutIds.includes(previous) ? previous : spaces.layoutIds[0]
     select.setAttribute('aria-label', zh() ? '出图布局' : 'Output layout'); lastDocument = drawing
   }
   const configure = async (context, nextAction = null) => {
     const drawing = context.document, revision = drawing.revision, layout = drawing.getObject(context.layoutId)
-    const model = layout.payload.blockRecordId === drawing.snapshot().spaces.modelSpaceId, settings = layout.payload.dxfPlotSettings ?? {}
+    const model = layout.payload.blockRecordId === drawing.spaces.modelSpaceId, settings = layout.payload.dxfPlotSettings ?? {}
     const bounds = model ? (() => { try { return resolveOutputModelBounds(drawing, context.layoutId) } catch { return currentBounds() } })() : currentBounds()
     const f = (name, label, value, extra = {}) => ({ name, label, value, type: 'number', step: 'any', ...extra })
     const initialWidth = settings.paperWidth ?? 420, initialHeight = settings.paperHeight ?? 297
@@ -141,7 +141,7 @@ export function createOutputControls({ getContext, locale, select, request, run,
       f('margin', zh() ? '四边页边距（mm）' : 'Margin on every side (mm)', settings.marginLeft ?? 10, { min: 0 }),
     ]
     if (model) {
-      const unit = MILLIMETERS[drawing.snapshot().header.units]
+      const unit = MILLIMETERS[drawing.header.units]
       if (!unit) throw Error(zh() ? '请先使用 mm、cm、m、in 或 ft 单位的图纸。' : 'Use a drawing with mm, cm, m, in or ft units first.')
       const currentScale = settings.scaleNumerator && settings.scaleDenominator ? settings.scaleNumerator / settings.scaleDenominator * (settings.paperUnits === 0 ? 25.4 : 1) : null
       let initialScaleMode = (settings.flags & 16) !== 0 && settings.standardScaleType === 0 ? 'fit' : settings.flags === undefined ? 'fit' : 'custom'
@@ -157,7 +157,7 @@ export function createOutputControls({ getContext, locale, select, request, run,
       }
       fields.push({ name: 'scaleMode', label: zh() ? '缩放方式' : 'Scale mode', value: initialScaleMode, options: [['fit', zh() ? '适合纸张并居中（推荐）' : 'Fit to paper and center (recommended)'], ['custom', zh() ? '固定比例 1 : N' : 'Fixed scale 1 : N']], onChange: ({ get, setDisabled }) => setDisabled('denominator', get('scaleMode') === 'fit') })
       fields.push(f('denominator', zh() ? '固定比例分母 N' : 'Fixed-scale denominator N', currentScale ? unit / currentScale : 100, { min: 0.000001, disabled: initialScaleMode === 'fit' }))
-      for (const [name, key, label, fallback] of [['x0', 'windowMinX', 'X min', bounds[0]], ['y0', 'windowMinY', 'Y min', bounds[1]], ['x1', 'windowMaxX', 'X max', bounds[2]], ['y1', 'windowMaxY', 'Y max', bounds[3]]]) fields.push(f(name, `${label} (${drawing.snapshot().header.units})`, settings[key] ?? Number(fallback.toPrecision(8))))
+      for (const [name, key, label, fallback] of [['x0', 'windowMinX', 'X min', bounds[0]], ['y0', 'windowMinY', 'Y min', bounds[1]], ['x1', 'windowMaxX', 'X max', bounds[2]], ['y1', 'windowMaxY', 'Y max', bounds[3]]]) fields.push(f(name, `${label} (${drawing.header.units})`, settings[key] ?? Number(fallback.toPrecision(8))))
     }
     const values = await request({ title: zh() ? '页面设置' : 'Page setup', description: model ? (zh() ? '默认适合纸张并居中，可直接出图。只有必须按工程比例出图时才选择固定比例。' : 'Fit to paper and center is the default. Choose a fixed engineering scale only when the deliverable requires it.') : (zh() ? '纸空间按 1:1 输出；模型比例由各视口决定。原有打印机、旋转和外部打印样式设置将替换。' : 'Paper space prints at 1:1; each viewport sets its model scale. Existing printer, rotation and external plot-style settings are replaced.'), fields, validate: candidate => { try { buildOutputPageSettings(drawing, context.layoutId, candidate); return '' } catch (error) { return outputPageSettingsError(error, zh()) } } })
     if (!values) return
@@ -172,7 +172,7 @@ export function createOutputControls({ getContext, locale, select, request, run,
   const setup = () => run(() => configure(selected()))
   const ready = async context => {
     if (context.document.getObject(context.layoutId)?.payload.dxfPlotSettings) return true
-    const layout = context.document.getObject(context.layoutId), model = layout?.payload.blockRecordId === context.document.snapshot().spaces.modelSpaceId
+    const layout = context.document.getObject(context.layoutId), model = layout?.payload.blockRecordId === context.document.spaces.modelSpaceId
     const bounds = model ? (() => { try { return resolveOutputModelBounds(context.document, context.layoutId) } catch { return currentBounds() } })() : currentBounds()
     const paper = { width: 420, height: 297, margin: 10 }
     await execute('PAGESETUP', { layoutId: context.layoutId, dxf: buildOutputPageSettings(context.document, context.layoutId, { ...paper, scaleMode: 'fit', denominator: 100, x0: bounds[0], y0: bounds[1], x1: bounds[2], y1: bounds[3] }) })

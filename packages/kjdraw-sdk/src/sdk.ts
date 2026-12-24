@@ -4,7 +4,8 @@ import { buildSDKCapabilityManifest } from './capabilities.js'
 import { KJCommandRegistry, registerCoreCommands } from './commands.js'
 import type { KJCommandArguments, KJCommandDefinition, KJCommandInputContext, KJRegisteredCommand } from './commands.js'
 import { KJDocument } from './document.js'
-import type { KJCoreDocumentBatches } from './kernel/wasm-document.js'
+import type { KJCoreDocumentAuthority, KJCoreDocumentBatches } from './kernel/wasm-document.js'
+import { dxfBatchReader } from './dxf-worker-client.js'
 import type { KJDocumentAuthority, KJDocumentConstructorOptions } from './document.js'
 import { createDXFFileAdapter } from './dxf-adapter.js'
 import { createDwgConversionFileAdapter } from './dwg-conversion.js'
@@ -54,6 +55,7 @@ export interface KJDocumentAuthorityProvider {
   readonly authoritative: true
   open(source: string): KJDocumentAuthority
   openBatches?(source: KJCoreDocumentBatches): KJDocumentAuthority
+  openBatchStream?: KJCoreDocumentAuthority['openBatchStream']
 }
 
 export interface KJDrawSDKOptions {
@@ -546,11 +548,26 @@ export class KJDrawSDK {
     return findSnapCandidates(document, cursor, snapOptions)
   }
 
-  async readDocument(source: unknown, options: KJFileAdapterOptions = {}): Promise<KJDocument> {
-    const result = await this.fileAdapters.read(source, options)
-    if (result instanceof KJDocument) return this.attachDocument(result)
+  /** Read without registering a drawing. Attach the result or release its native session with unbindAuthority(). */
+  async readDetachedDocument(source: unknown, options: KJFileAdapterOptions = {}): Promise<KJDocument> {
+    const authority = this.documentAuthority
+    const settings = authority?.openBatchStream
+      ? { ...options, [dxfBatchReader]: authority.openBatchStream.bind(authority) }
+      : options
+    const result = await this.fileAdapters.read(source, settings)
+    if (result instanceof KJDocument) {
+      if (authority?.openBatchStream && result.hasAuthoritativeBackend && (authority !== this.documentAuthority || options.signal?.aborted)) {
+        result.unbindAuthority()
+        throw new KJValidationError('Import cancelled or document authority changed')
+      }
+      return result
+    }
     if (!isOpenDocumentInput(result)) throw new KJValidationError('File adapter did not return a KJDocument-compatible value')
-    return this.attachDocument(KJDocument.open(result, options as KJDocumentConstructorOptions))
+    return KJDocument.open(result, options as KJDocumentConstructorOptions)
+  }
+
+  async readDocument(source: unknown, options: KJFileAdapterOptions = {}): Promise<KJDocument> {
+    return this.attachDocument(await this.readDetachedDocument(source, options))
   }
 
   writeDocument<TResult = unknown>(

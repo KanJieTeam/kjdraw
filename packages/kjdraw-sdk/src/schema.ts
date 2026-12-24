@@ -322,10 +322,13 @@ export function createEmptyDocumentState(options: KJDocumentOptions = {}): KJDoc
   }
 }
 
-function validateObjectGraph(state: KJDocumentState, issues: KJValidationIssue[], previousState?: KJDocumentState): void {
+function* validateObjectGraph(state: KJDocumentState, keys: string[], issues: KJValidationIssue[], previousState?: KJDocumentState): Generator<void> {
   const handles = new Map<string, string>()
   let greatestHandle = 0n
-  for (const [id, object] of Object.entries(state.objects)) {
+  let work = 0
+  for (const id of keys) {
+    if (++work % 1024 === 0) yield
+    const object = state.objects[id]!
     if (!object || object.id !== id) issues.push({ path: `objects.${id}.id`, message: 'Object key and id must match' })
     if (!(KJ_OBJECT_KINDS as readonly string[]).includes(object?.kind)) issues.push({ path: `objects.${id}.kind`, message: `Unsupported object kind: ${object?.kind}` })
     if (!object?.type) issues.push({ path: `objects.${id}.type`, message: 'Object type is required' })
@@ -374,7 +377,9 @@ function validateObjectGraph(state: KJDocumentState, issues: KJValidationIssue[]
   // Compound links must be checked even when either endpoint is unchanged in
   // the structural-sharing snapshot. Native ATTRIB ownership is represented
   // explicitly; its KJD space owner remains a block record.
-  for (const object of Object.values(state.objects)) {
+  for (const key of keys) {
+    if (++work % 1024 === 0) yield
+    const object = state.objects[key]!
     const path = `objects.${object.id}.payload`
     if (object.kind === 'entity' && object.type === 'INSERT') {
       const ids = object.payload.attributeIds ?? []
@@ -405,7 +410,8 @@ function validateObjectGraph(state: KJDocumentState, issues: KJValidationIssue[]
     }
   }
 
-  for (const id of Object.keys(state.objects)) {
+  for (const id of keys) {
+    if (++work % 1024 === 0) yield
     if (previousState?.objects[id] === state.objects[id]) continue
     const visited = new Set([id])
     let ownerId = state.objects[id]?.ownerId
@@ -446,17 +452,21 @@ function validateTables(state: KJDocumentState, issues: KJValidationIssue[]): vo
   }
 }
 
-function validateSpaces(state: KJDocumentState, issues: KJValidationIssue[], previousState?: KJDocumentState): void {
+function* validateSpaces(state: KJDocumentState, keys: string[], issues: KJValidationIssue[], previousState?: KJDocumentState): Generator<void> {
   const blockIds = [state.spaces.modelSpaceId, ...(state.spaces.paperSpaceIds ?? [])]
   for (const id of blockIds) if (state.objects[id]?.kind !== 'block-record') issues.push({ path: 'spaces', message: `Space does not reference a block record: ${id}` })
   for (const id of state.spaces.layoutIds ?? []) if (state.objects[id]?.kind !== 'layout') issues.push({ path: 'spaces.layoutIds', message: `Layout is missing: ${id}` })
   if (!(state.spaces.layoutIds ?? []).includes(state.spaces.activeLayoutId)) issues.push({ path: 'spaces.activeLayoutId', message: 'Active layout is not registered' })
   if (state.objects[state.namedObjectsDictionaryId]?.kind !== 'dictionary') issues.push({ path: 'namedObjectsDictionaryId', message: 'Named objects dictionary is missing' })
 
-  for (const object of Object.values(state.objects)) {
+  let work = 0
+  for (const key of keys) {
+    if (++work % 1024 === 0) yield
+    const object = state.objects[key]!
     if (previousState?.objects[object.id] === object) continue
     if (object.kind === 'block-record') {
       for (const entityId of object.payload?.entityIds ?? []) {
+        if (++work % 1024 === 0) yield
         const entity = state.objects[entityId]
         if (entity?.kind !== 'entity' || entity.ownerId !== object.id) issues.push({ path: `objects.${object.id}.payload.entityIds`, message: `Invalid owned entity: ${entityId}` })
       }
@@ -481,6 +491,29 @@ export function validateDocumentState(
   input: unknown,
   { throwOnError = true, previousState }: { throwOnError?: boolean; previousState?: KJDocumentState } = {},
 ): KJValidationResult {
+  const steps = validationSteps(input, throwOnError, previousState)
+  let result = steps.next()
+  while (!result.done) result = steps.next()
+  return result.value
+}
+
+/** Validate a detached import. Callers must keep the input immutable until completion. */
+export async function validateDocumentStateAsync(input: unknown, signal?: AbortSignal): Promise<KJValidationResult> {
+  const steps = validationSteps(input, true)
+  let deadline = performance.now() + 10
+  while (true) {
+    signal?.throwIfAborted()
+    const result = steps.next()
+    if (result.done) return result.value
+    if (performance.now() >= deadline) {
+      await new Promise(resolve => setTimeout(resolve, 0))
+      deadline = performance.now() + 10
+    }
+  }
+}
+
+// Synchronous transactions and cooperative imports run the same graph checks.
+function* validationSteps(input: unknown, throwOnError: boolean, previousState?: KJDocumentState): Generator<void, KJValidationResult> {
   const state = assertPlainObject(input, 'KJDocument') as unknown as KJDocumentState
   const issues: KJValidationIssue[] = []
   if (state.schema !== KJD_SCHEMA) issues.push({ path: 'schema', message: `Expected ${KJD_SCHEMA}` })
@@ -491,9 +524,10 @@ export function validateDocumentState(
     if (!state[path] || typeof state[path] !== 'object' || Array.isArray(state[path])) issues.push({ path, message: 'Object is required' })
   }
   if (!issues.length) {
-    validateObjectGraph(state, issues, previousState)
+    const keys = Object.keys(state.objects)
+    yield* validateObjectGraph(state, keys, issues, previousState)
     validateTables(state, issues)
-    validateSpaces(state, issues, previousState)
+    yield* validateSpaces(state, keys, issues, previousState)
   }
   if (issues.length && throwOnError) throw new KJValidationError(`KJDocument has ${issues.length} validation issue(s)`, issues)
   return { valid: !issues.length, issues }

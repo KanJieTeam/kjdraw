@@ -27,7 +27,7 @@ export const KJ_DEFAULT_SNAP_MODES = Object.freeze([
 export const KJ_DEFAULT_SNAP_APERTURE = 10;
 export function getDocumentSnapSettings(document) {
     if (!document?.snapshot) throw new KJValidationError('Snap settings require a KJDocument');
-    const variables = document.snapshot().header.systemVariables;
+    const variables = document.header.systemVariables;
     const configuredModes = variables.OSMODE;
     if (configuredModes !== undefined && !Array.isArray(configuredModes)) throw new KJValidationError('OSMODE must be an array of snap modes');
     const rawModes = configuredModes === undefined ? KJ_DEFAULT_SNAP_MODES : configuredModes;
@@ -1892,7 +1892,7 @@ export function findSnapCandidates(document, cursorInput, options = {}) {
     const modes = new Set((options.modes ?? KJ_SNAP_MODES).map((value)=>String(value).toLowerCase()));
     for (const mode of modes)if (!KJ_SNAP_MODES.includes(mode)) throw new KJValidationError(`Unsupported snap mode: ${mode}`);
     const reference = options.referencePoint === undefined ? null : vec2(options.referencePoint, 'referencePoint');
-    const state = document.snapshot(), spaceId = options.spaceId === undefined ? state.spaces.modelSpaceId : String(options.spaceId);
+    const spaceId = options.spaceId === undefined ? document.spaces.modelSpaceId : String(options.spaceId);
     if (!spaceId) throw new KJValidationError('Snap spaceId must be a non-empty string');
     const allowed = options.entityIds ? new Set(options.entityIds.map(String)) : null;
     const layers = new Map(document.getTable('layers')?.records.map((layer)=>[

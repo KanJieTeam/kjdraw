@@ -46,11 +46,14 @@ export function canonicalStringify(value: unknown, space: number | string = 0): 
   return JSON.stringify(canonicalize(value), null, space)
 }
 
-export function fnv1a64(text: unknown): string {
+export function fnv1a64(text: unknown): string { return hashChunks([String(text)]) }
+
+function hashChunks(chunks: Iterable<string>): string {
   // FNV's 64-bit prime is 2^40 + 435. Two unsigned words preserve exactly the
   // existing modulo-2^64 result without allocating BigInts for every UTF-8 byte.
   let high = 0xcbf29ce4, low = 0x84222325
-  for (const byte of new TextEncoder().encode(String(text))) {
+  const encoder = new TextEncoder()
+  for (const chunk of chunks) for (const byte of encoder.encode(chunk)) {
     low = (low ^ byte) >>> 0
     const carry = Math.floor(low * 435 / 0x100000000)
     high = (Math.imul(high, 435) + (low << 8) + carry) >>> 0
@@ -59,7 +62,19 @@ export function fnv1a64(text: unknown): string {
   return high.toString(16).padStart(8, '0') + low.toString(16).padStart(8, '0')
 }
 
+// Large import logs can otherwise retain a second graph, its JSON and the
+// complete UTF-8 buffer simultaneously. Split only between array elements.
+function* canonicalArrayChunks(values: unknown[]): Generator<string> {
+  yield '['
+  for (let start = 0; start < values.length; start += 512) {
+    if (start) yield ','
+    yield canonicalStringify(values.slice(start, start + 512))!.slice(1, -1)
+  }
+  yield ']'
+}
+
 export function stableHash(value: unknown): string {
+  if (Array.isArray(value) && value.length > 1024) return hashChunks(canonicalArrayChunks(value))
   return fnv1a64(canonicalStringify(value))
 }
 

@@ -277,10 +277,13 @@ export function createEmptyDocumentState(options = {}) {
         }
     };
 }
-function validateObjectGraph(state, issues, previousState) {
+function* validateObjectGraph(state, keys, issues, previousState) {
     const handles = new Map();
     let greatestHandle = 0n;
-    for (const [id, object] of Object.entries(state.objects)){
+    let work = 0;
+    for (const id of keys){
+        if (++work % 1024 === 0) yield;
+        const object = state.objects[id];
         if (!object || object.id !== id) issues.push({
             path: `objects.${id}.id`,
             message: 'Object key and id must match'
@@ -398,7 +401,9 @@ function validateObjectGraph(state, issues, previousState) {
             });
         }
     }
-    for (const object of Object.values(state.objects)){
+    for (const key of keys){
+        if (++work % 1024 === 0) yield;
+        const object = state.objects[key];
         const path = `objects.${object.id}.payload`;
         if (object.kind === 'entity' && object.type === 'INSERT') {
             const ids = object.payload.attributeIds ?? [];
@@ -455,7 +460,8 @@ function validateObjectGraph(state, issues, previousState) {
             });
         }
     }
-    for (const id of Object.keys(state.objects)){
+    for (const id of keys){
+        if (++work % 1024 === 0) yield;
         if (previousState?.objects[id] === state.objects[id]) continue;
         const visited = new Set([
             id
@@ -545,7 +551,7 @@ function validateTables(state, issues) {
         });
     }
 }
-function validateSpaces(state, issues, previousState) {
+function* validateSpaces(state, keys, issues, previousState) {
     const blockIds = [
         state.spaces.modelSpaceId,
         ...state.spaces.paperSpaceIds ?? []
@@ -566,10 +572,14 @@ function validateSpaces(state, issues, previousState) {
         path: 'namedObjectsDictionaryId',
         message: 'Named objects dictionary is missing'
     });
-    for (const object of Object.values(state.objects)){
+    let work = 0;
+    for (const key of keys){
+        if (++work % 1024 === 0) yield;
+        const object = state.objects[key];
         if (previousState?.objects[object.id] === object) continue;
         if (object.kind === 'block-record') {
             for (const entityId of object.payload?.entityIds ?? []){
+                if (++work % 1024 === 0) yield;
                 const entity = state.objects[entityId];
                 if (entity?.kind !== 'entity' || entity.ownerId !== object.id) issues.push({
                     path: `objects.${object.id}.payload.entityIds`,
@@ -612,6 +622,25 @@ function validateSpaces(state, issues, previousState) {
     }
 }
 export function validateDocumentState(input, { throwOnError = true, previousState } = {}) {
+    const steps = validationSteps(input, throwOnError, previousState);
+    let result = steps.next();
+    while(!result.done)result = steps.next();
+    return result.value;
+}
+export async function validateDocumentStateAsync(input, signal) {
+    const steps = validationSteps(input, true);
+    let deadline = performance.now() + 10;
+    while(true){
+        signal?.throwIfAborted();
+        const result = steps.next();
+        if (result.done) return result.value;
+        if (performance.now() >= deadline) {
+            await new Promise((resolve)=>setTimeout(resolve, 0));
+            deadline = performance.now() + 10;
+        }
+    }
+}
+function* validationSteps(input, throwOnError, previousState) {
     const state = assertPlainObject(input, 'KJDocument');
     const issues = [];
     if (state.schema !== KJD_SCHEMA) issues.push({
@@ -644,9 +673,10 @@ export function validateDocumentState(input, { throwOnError = true, previousStat
         });
     }
     if (!issues.length) {
-        validateObjectGraph(state, issues, previousState);
+        const keys = Object.keys(state.objects);
+        yield* validateObjectGraph(state, keys, issues, previousState);
         validateTables(state, issues);
-        validateSpaces(state, issues, previousState);
+        yield* validateSpaces(state, keys, issues, previousState);
     }
     if (issues.length && throwOnError) throw new KJValidationError(`KJDocument has ${issues.length} validation issue(s)`, issues);
     return {

@@ -1,4 +1,5 @@
 import { aciColor, KJCanvasRenderer } from './canvas-renderer.js'
+import { createDxfPreview } from './dxf-preview.js'
 import { createKJDrawSDK } from './sdk.js'
 import type { KJDrawSDK, KJSDKCommandEnvelopeReceipt } from './sdk.js'
 import { KJDocument } from './document.js'
@@ -730,6 +731,7 @@ export class KJDrawWorkbench {
   }
 
   async setDocument(document: KJDocument): Promise<this> {
+    this.#fileReadAbort?.abort()
     return this.#setDocument(document, false)
   }
 
@@ -745,13 +747,13 @@ export class KJDrawWorkbench {
     if (acquire) acquireDocumentLease(this.sdk, this, document, generated)
     try {
       this.#drawingLayoutId = null
-      this.renderer.setSpace(null)
+      if (this.renderer.spaceId !== null) this.renderer.setSpace(null)
       this.renderer.setDocument(document)
       this.#subscribeDocument(document)
       const selection = this.sdk.getSelectionManager(document.id)?.active
       const modelIds = selection?.ids.filter(id => document.getObject(id)?.ownerId === document.spaces.modelSpaceId) ?? []
       if (selection && modelIds.length !== selection.ids.length) selection.replace(modelIds)
-      this.renderer.setSelection(modelIds)
+      if (modelIds.length) this.renderer.setSelection(modelIds)
       if (DRAFT_TOOLS.includes(this.#tool as KJDraftTool)) this.#beginDraftGesture(this.#tool as KJDraftTool)
       if (this.#tool === 'fence') this.#fenceSelection = { document, revision: document.revision, points: [], operation: 'replace' }
       this.#leasedDocument = document
@@ -772,24 +774,57 @@ export class KJDrawWorkbench {
     if (this.#abort.signal.aborted) throw new Error('KJDraw workbench has been disposed')
     const byteLength = sourceByteLength(source)
     if (byteLength != null && byteLength > this.#maxFileBytes) throw new RangeError(`${this.#t('fileTooLarge')}: ${byteLength.toLocaleString()} > ${this.#maxFileBytes.toLocaleString()} bytes`)
-    if (options.signal?.aborted) throw new Error('Open aborted')
+    if (options.signal?.aborted) throw new DOMException('Open aborted', 'AbortError')
     const format = options.format ?? formatFromName(options.fileName ?? '', this.sdk)
-    const result = await this.sdk.fileAdapters.read(source, { ...options, ...(format === undefined ? {} : { format }) })
-    if (options.signal?.aborted) throw new Error('Open aborted')
-    if (this.#abort.signal.aborted) throw new Error('KJDraw workbench has been disposed')
-    if (!(result instanceof KJDocument) && (!result || typeof result !== 'object' || Array.isArray(result))) throw new Error('File adapter did not return a drawing')
-    const drawing = result instanceof KJDocument ? result : KJDocument.open(result as Record<string, unknown>)
-    const previous = this.sdk.documents.get(drawing.id)
-    if (previous && previous !== drawing) {
-      if (previous !== this.document) throw new Error(`Another drawing is already open with id: ${drawing.id}`)
-      if (hasOtherDocumentViewer(this.sdk, this, previous)) {
-        throw new Error(`Drawing ${drawing.id} is shared by another KJDraw workbench; load it as a separate document before reopening`)
+    this.#fileReadAbort?.abort()
+    const controller = new AbortController()
+    this.#fileReadAbort = controller
+    const abort = () => controller.abort()
+    options.signal?.addEventListener('abort', abort, { once: true })
+    const preview = createDxfPreview(this.#canvas, this.#theme)
+    controller.signal.addEventListener('abort', preview.dispose, { once: true })
+    let drawing: KJDocument
+    try {
+      drawing = await this.sdk.readDetachedDocument(source, {
+        ...options, ...(format === undefined ? {} : { format }), signal: controller.signal,
+        onDxfPreview: segments => {
+          if (controller.signal.aborted) return
+          preview.push(segments)
+          options.onDxfPreview?.(segments)
+        },
+      })
+      if (controller.signal.aborted) {
+        if (this.sdk.documents.get(drawing.id) !== drawing) drawing.unbindAuthority()
+        throw new DOMException('Open aborted', 'AbortError')
       }
-      // Reopening this editor's own file also refreshes the selection manager.
-      this.#releaseCurrentDocumentLease()
-      this.sdk.closeDocument(drawing.id)
+    } catch (error) {
+      if (controller.signal.aborted) {
+        if (this.#fileReadAbort === controller && !this.#abort.signal.aborted) this.#setMessage(this.#t('openCancelled'))
+        throw new DOMException('Open aborted', 'AbortError')
+      }
+      throw error
+    } finally {
+      if (this.#fileReadAbort === controller) this.#fileReadAbort = null
+      options.signal?.removeEventListener('abort', abort)
+      controller.signal.removeEventListener('abort', preview.dispose)
+      preview.dispose()
     }
-    await this.setDocument(drawing)
+    try {
+      const previous = this.sdk.documents.get(drawing.id)
+      if (previous && previous !== drawing) {
+        if (previous !== this.document) throw new Error(`Another drawing is already open with id: ${drawing.id}`)
+        if (hasOtherDocumentViewer(this.sdk, this, previous)) {
+          throw new Error(`Drawing ${drawing.id} is shared by another KJDraw workbench; load it as a separate document before reopening`)
+        }
+        // Reopening this editor's own file also refreshes the selection manager.
+        this.#releaseCurrentDocumentLease()
+        this.sdk.closeDocument(drawing.id)
+      }
+      await this.setDocument(drawing)
+    } catch (error) {
+      if (this.sdk.documents.get(drawing.id) !== drawing) drawing.unbindAuthority()
+      throw error
+    }
     this.#fileName = options.fileName ?? `${drawing.id}.${String(format ?? 'kjd').toLowerCase()}`
     this.#setMessage(`${this.#t('open')} · ${this.#fileName}`)
     return drawing
@@ -1049,19 +1084,11 @@ export class KJDrawWorkbench {
       const file = input.files?.[0]
       if (!file) return
       void this.#run(async () => {
-        const controller = new AbortController()
-        this.#fileReadAbort?.abort(); this.#fileReadAbort = controller
-        const dispose = () => controller.abort()
-        this.#abort.signal.addEventListener('abort', dispose, { once: true })
         try {
-          if (file.size > this.#maxFileBytes) throw new RangeError(`${this.#t('fileTooLarge')}: ${file.size.toLocaleString()} > ${this.#maxFileBytes.toLocaleString()} bytes`)
-          await this.open(file, { fileName: file.name, signal: controller.signal, onProgress: progress => this.#showFileProgress(progress) })
+          await this.open(file, { fileName: file.name, onProgress: progress => this.#showFileProgress(progress) })
         } catch (error) {
-          if (controller.signal.aborted) { this.#setMessage(this.#t('openCancelled')); return }
-          throw error
+          if (!(error instanceof DOMException && error.name === 'AbortError')) throw error
         } finally {
-          this.#abort.signal.removeEventListener('abort', dispose)
-          if (this.#fileReadAbort === controller) this.#fileReadAbort = null
           input.value = ''
         }
       })
@@ -2491,15 +2518,15 @@ export class KJDrawWorkbench {
   }
 
   #orthoEnabled(): boolean {
-    return Number(this.document?.snapshot().header.systemVariables.ORTHOMODE ?? 0) !== 0
+    return Number(this.document?.header.systemVariables.ORTHOMODE ?? 0) !== 0
   }
 
   #polarEnabled(): boolean {
-    return Number(this.document?.snapshot().header.systemVariables.POLARMODE ?? 0) !== 0
+    return Number(this.document?.header.systemVariables.POLARMODE ?? 0) !== 0
   }
 
   #polarAngle(): number {
-    const angle = Number(this.document?.snapshot().header.systemVariables.POLARANG ?? 45)
+    const angle = Number(this.document?.header.systemVariables.POLARANG ?? 45)
     return angle > 0 && angle <= 180 && Number.isFinite(angle) ? angle : 45
   }
 
@@ -3410,7 +3437,7 @@ export class KJDrawWorkbench {
       const coordinates = query<HTMLInputElement>(dialog, '[data-component-position]').value.split(/[ ,]+/).filter(Boolean).map(Number)
       if (coordinates.length !== 2 || coordinates.some(value => !Number.isFinite(value))) throw new Error(this.#t('componentPosition'))
       const parameters = Object.fromEntries([...parameterHost.querySelectorAll<HTMLInputElement>('[data-component-parameter]')].map(input => [input.dataset.componentParameter!, Number(input.value)]))
-      await this.execute('COMPONENTINSERT', { componentId: selected.id, version: selected.version, units: drawing.snapshot().header.units, parameters,
+      await this.execute('COMPONENTINSERT', { componentId: selected.id, version: selected.version, units: drawing.header.units, parameters,
         position: coordinates, scale: Number(query<HTMLInputElement>(dialog, '[data-component-scale]').value), rotation: Number(query<HTMLInputElement>(dialog, '[data-component-rotation]').value) * Math.PI / 180 }, { expectedRevision: revision })
       close()
     }))
@@ -3552,7 +3579,7 @@ export class KJDrawWorkbench {
     const entity = selectedEntities.at(-1) ?? null
     if (!entity || entity.kind !== 'entity') {
       const scaleField = document.createElement('label'); scaleField.className = 'field'; const label = document.createElement('span'); label.textContent = this.#t('globalLinetypeScale')
-      const scale = document.createElement('input'); scale.type = 'number'; scale.min = '0.000001'; scale.step = '0.1'; scale.value = String(drawing.snapshot().header.systemVariables.LTSCALE ?? 1); scale.disabled = this.#readOnly === true; scale.dataset.property = 'global-linetype-scale'; scaleField.append(label, scale); host.append(scaleField)
+      const scale = document.createElement('input'); scale.type = 'number'; scale.min = '0.000001'; scale.step = '0.1'; scale.value = String(drawing.header.systemVariables.LTSCALE ?? 1); scale.disabled = this.#readOnly === true; scale.dataset.property = 'global-linetype-scale'; scaleField.append(label, scale); host.append(scaleField)
       if (!this.#readOnly) {
         const apply = document.createElement('button'); apply.type = 'button'; apply.className = 'apply'; apply.textContent = this.#t('apply')
         apply.addEventListener('click', () => void this.#run(() => this.execute('SETVAR', { name: 'LTSCALE', value: Number(scale.value) })), { signal: this.#abort.signal }); host.append(apply)

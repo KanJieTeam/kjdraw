@@ -711,7 +711,7 @@ export async function createAgentTask(document: KJDocument, tx: KJTransaction, i
 export function readAgentTasks(document: KJDocument, ids?: readonly string[]): ReadonlyArray<ReadonlyDeep<KJAgentTaskView>> {
   const queryIds = ids == null ? null : array(ids, 'task query IDs', 0, 256) as string[]
   if (queryIds && (queryIds.some(id => typeof id !== 'string') || new Set(queryIds).size !== queryIds.length)) fail('task query IDs are invalid')
-  const selected = queryIds == null ? Object.values(document.snapshot().objects).filter(record => !record.erased && record.kind === 'custom' && record.type === KJ_AGENT_TASK_TYPE).map(record => record.id) : [...queryIds]
+  const selected = queryIds == null ? document.listObjects({ kind: 'custom', type: KJ_AGENT_TASK_TYPE }).map(record => record.id) : [...queryIds]
   return selected.map(id => {
     const { record, task } = taskRecord(document, null, id)
     return deepFreeze({ id: record.id, handle: record.handle, ...clone(task) }) as ReadonlyDeep<KJAgentTaskView>

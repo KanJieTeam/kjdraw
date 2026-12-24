@@ -160,5 +160,7 @@ export declare function validateDocumentState(input: unknown, { throwOnError, pr
     throwOnError?: boolean;
     previousState?: KJDocumentState;
 }): KJValidationResult;
+/** Validate a detached import. Callers must keep the input immutable until completion. */
+export declare function validateDocumentStateAsync(input: unknown, signal?: AbortSignal): Promise<KJValidationResult>;
 export declare function migrateDocumentState(input: unknown): KJDocumentState;
 export declare function importLegacyScene(legacy?: KJLegacyScene): KJDocumentState;

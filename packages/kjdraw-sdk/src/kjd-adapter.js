@@ -107,6 +107,10 @@ export function createKJDFileAdapter(options = {}) {
         },
         sniff: async (source)=>{
             try {
+                if (typeof Blob !== 'undefined' && source instanceof Blob && source.size >= 1024 ** 2) {
+                    const start = (await source.slice(0, 4096).text()).trimStart();
+                    if (start && !start.startsWith('{')) return false;
+                }
                 const state = await parseSource(source, options);
                 return state?.schema === KJD_SCHEMA && Number(state?.schemaVersion) === KJD_SCHEMA_VERSION;
             } catch  {

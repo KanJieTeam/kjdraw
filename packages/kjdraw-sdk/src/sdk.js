@@ -3,6 +3,7 @@ import { KJAgentPlanRegistry } from './agent-plans.js';
 import { buildSDKCapabilityManifest } from './capabilities.js';
 import { KJCommandRegistry, registerCoreCommands } from './commands.js';
 import { KJDocument } from './document.js';
+import { dxfBatchReader } from './dxf-worker-client.js';
 import { createDXFFileAdapter } from './dxf-adapter.js';
 import { createDwgConversionFileAdapter } from './dwg-conversion.js';
 import { createSVGFileAdapter } from './svg-adapter.js';
@@ -395,11 +396,25 @@ export class KJDrawSDK {
         const { document: _document, ...snapOptions } = options;
         return findSnapCandidates(document, cursor, snapOptions);
     }
-    async readDocument(source, options = {}) {
-        const result = await this.fileAdapters.read(source, options);
-        if (result instanceof KJDocument) return this.attachDocument(result);
+    async readDetachedDocument(source, options = {}) {
+        const authority = this.documentAuthority;
+        const settings = authority?.openBatchStream ? {
+            ...options,
+            [dxfBatchReader]: authority.openBatchStream.bind(authority)
+        } : options;
+        const result = await this.fileAdapters.read(source, settings);
+        if (result instanceof KJDocument) {
+            if (authority?.openBatchStream && result.hasAuthoritativeBackend && (authority !== this.documentAuthority || options.signal?.aborted)) {
+                result.unbindAuthority();
+                throw new KJValidationError('Import cancelled or document authority changed');
+            }
+            return result;
+        }
         if (!isOpenDocumentInput(result)) throw new KJValidationError('File adapter did not return a KJDocument-compatible value');
-        return this.attachDocument(KJDocument.open(result, options));
+        return KJDocument.open(result, options);
+    }
+    async readDocument(source, options = {}) {
+        return this.attachDocument(await this.readDetachedDocument(source, options));
     }
     writeDocument(document = this.activeDocument, options = {}) {
         if (!(document instanceof KJDocument)) throw new KJValidationError('Expected a KJDocument');

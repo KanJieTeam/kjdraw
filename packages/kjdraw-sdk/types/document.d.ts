@@ -1,6 +1,6 @@
 import type { KJObjectKind, KJTableName } from './constants.js';
 import { KJTransaction } from './transaction.js';
-import { type KJCoreDocumentBatches } from './kernel/wasm-document.js';
+import { KJCoreDocumentSession, type KJCoreDocumentBatches } from './kernel/wasm-document.js';
 import type { KJDocumentOptions, KJDocumentMetadata, KJDocumentSpaces, KJDocumentState, KJLegacyScene, KJReadonlyObjectRecord, KJRevisionRecord, KJValidationResult } from './schema.js';
 import type { ReadonlyDeep } from './utils.js';
 export interface KJDocumentHistory {
@@ -115,6 +115,11 @@ export declare class KJDocument {
     constructor(input?: KJDocumentInput, options?: KJDocumentConstructorOptions);
     static create(options?: KJDocumentOptions & KJDocumentConstructorOptions): KJDocument;
     static open(input: string | KJDocumentState | KJLegacyScene | Record<string, unknown>, options?: KJDocumentConstructorOptions): KJDocument;
+    /** Assemble detached, current-schema JSON pages. Nothing is published until
+     * the complete graph, including cross-page references, passes validation. */
+    static openObjectPages(metadata: string, objectCount: number, pages: AsyncIterable<string>, signal?: AbortSignal): Promise<KJDocument>;
+    /** Take ownership of a new native session and read its validated graph once. */
+    static fromCoreSession(session: KJCoreDocumentSession, metadata: string, signal?: AbortSignal): Promise<KJDocument>;
     /** Detached copy-on-write branch at the current revision. Shares unchanged
      * internal records, never authority, listeners, queued work or undo history.
      * Edits on either branch still undergo normal document validation. */
@@ -140,6 +145,8 @@ export declare class KJDocument {
         signal?: AbortSignal;
     }): () => boolean;
     snapshot(): ReadonlyDeep<KJDocumentState>;
+    /** Cached per revision so rendering can resolve system variables without a full snapshot. */
+    get header(): ReadonlyDeep<KJDocumentState['header']>;
     /** Lightweight immutable document metadata without cloning the object graph. */
     get metadata(): ReadonlyDeep<KJDocumentMetadata>;
     /** Lightweight immutable layout/space registry without cloning the object graph. */
@@ -154,7 +161,7 @@ export declare class KJDocument {
     fingerprint(): string;
     validate(): KJValidationResult;
     /** Capture one revision. Each yielded map is detached from the live document. */
-    objectBatches(batchSize?: number): KJCoreDocumentBatches;
+    objectBatches(batchSize?: number, serialized?: boolean): KJCoreDocumentBatches;
     bindAuthority(session: KJDocumentAuthority): this;
     unbindAuthority(): boolean;
     getObject(id: string, { includeErased }?: {

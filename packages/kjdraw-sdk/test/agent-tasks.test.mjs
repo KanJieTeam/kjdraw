@@ -37,6 +37,15 @@ test('drawing-scoped task keeps stable identity, NOD binding, KJD persistence an
   await document.redo(); assert.deepEqual(readAgentTasks(document)[0], ready)
 })
 
+test('listing tasks skips erased records and avoids snapshots for drawings without live tasks', async () => {
+  const { document } = await fixture()
+  await document.transact('Erase task', tx => tx.eraseObject('task-1'))
+  assert.throws(() => readAgentTasks(document, ['task-1']), /live drawing-scoped task does not exist/)
+  assert.throws(() => readAgentTasks(document, ['task-1', 'task-1']), /task query IDs are invalid/)
+  document.snapshot = () => assert.fail('Unexpected whole-drawing snapshot')
+  assert.deepEqual(readAgentTasks(document), [])
+})
+
 test('strict schema and budgets reject unsafe or oversized creation without partial NOD records', async () => {
   const { document } = await fixture()
   const invalid = [
