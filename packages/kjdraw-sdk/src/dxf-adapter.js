@@ -250,6 +250,16 @@ const WRITE_TYPES = new Set([
     'WIPEOUT',
     'PROXY_ENTITY'
 ]);
+function lightweightPolylineFlags(payload) {
+    const flags = payload.dxfFlags ?? 0;
+    if (![
+        0,
+        1,
+        128,
+        129
+    ].includes(flags)) throw new KJValidationError('DXF LWPOLYLINE dxfFlags must contain only the Closed and Plinegen bits');
+    return flags & 128 | (payload.closed ? 1 : 0);
+}
 const DIMENSION_TYPE_BY_CODE = Object.freeze({
     0: 'ROTATED',
     1: 'ALIGNED',
@@ -1247,14 +1257,23 @@ function entityPayload(record, blockIds, resources = {}) {
                 }
             };
         case 'LWPOLYLINE':
-            return {
-                type: 'LWPOLYLINE',
-                payload: {
-                    vertices: polylineVertices(record),
-                    closed: (number(record, 70, 0) & 1) === 1,
-                    elevation: number(record, 38, 0)
-                }
-            };
+            {
+                const dxfFlags = number(record, 70, 0);
+                lightweightPolylineFlags({
+                    dxfFlags
+                });
+                return {
+                    type: 'LWPOLYLINE',
+                    payload: {
+                        vertices: polylineVertices(record),
+                        closed: (dxfFlags & 1) === 1,
+                        elevation: number(record, 38, 0),
+                        ...dxfFlags & 128 ? {
+                            dxfFlags
+                        } : {}
+                    }
+                };
+            }
         case 'POLYLINE':
             return {
                 type: 'POLYLINE',
@@ -1317,6 +1336,9 @@ function entityPayload(record, blockIds, resources = {}) {
                         height: number(record, 40, 2.5),
                         rotation: number(record, 50, 0) * Math.PI / 180,
                         attachmentPoint: number(record, 71, 1),
+                        ...values(record, 72).length ? {
+                            flowDirection: number(record, 72)
+                        } : {},
                         ...width !== null && width !== 0 ? {
                             width
                         } : {},
@@ -3597,6 +3619,7 @@ function emitEntity(output, entity, layerName, ownerHandle, context, blockNames 
     const p = entity.payload ?? {};
     const entityVertices = p.vertices ?? [];
     if (!WRITE_TYPES.has(entity.type)) throw new KJValidationError(`ASCII DXF writer does not support ${entity.type}; export stopped to prevent data loss`);
+    if (entity.type === 'LWPOLYLINE') lightweightPolylineFlags(p);
     if (entity.type === 'POLYLINE' || version === 'R12' && entity.type === 'LWPOLYLINE') {
         emitLegacyPolyline(output, entity, layerName, ownerHandle, space, context);
         return;
@@ -3715,13 +3738,10 @@ function emitEntity(output, entity, layerName, ownerHandle, context, blockNames 
         for (const weight of p.weights ?? [])emit(output, 41, weight);
         for (const value of p.controlPoints ?? [])emitPoint(output, value);
         for (const value of p.fitPoints ?? [])emitPoint(output, value, 11);
-    } else if ([
-        'LWPOLYLINE',
-        'POLYLINE'
-    ].includes(entity.type)) {
+    } else if (entity.type === 'LWPOLYLINE') {
         emitSubclass(output, version, 'AcDbPolyline');
         emit(output, 90, entityVertices.length);
-        emit(output, 70, p.closed ? 1 : 0);
+        emit(output, 70, lightweightPolylineFlags(p));
         emit(output, 38, p.elevation ?? 0);
         for (const vertex of entityVertices){
             const pointValue = vertexPoint(vertex);
@@ -3738,6 +3758,15 @@ function emitEntity(output, entity, layerName, ownerHandle, context, blockNames 
         emit(output, 40, p.height);
         emit(output, 1, p.text);
         emit(output, 71, p.attachmentPoint ?? 1);
+        if (p.flowDirection != null) {
+            if (![
+                1,
+                3,
+                5
+            ].includes(p.flowDirection)) throw new KJValidationError('DXF MTEXT flowDirection must be 1, 3, or 5');
+            emit(output, 72, p.flowDirection);
+        }
+        ;
         if (p.width != null) emit(output, 41, p.width);
         if (p.styleId) emit(output, 7, resources.textStyleNames?.get(p.styleId) ?? 'STANDARD');
         if (p.rotation) emit(output, 50, p.rotation * 180 / Math.PI);

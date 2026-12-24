@@ -77,6 +77,10 @@ const changes = renderDrawingDiff(canvas, before, after)
 
 The browser helper fits a single model-space frame to a sized HTML canvas. Added entities appear green, removed red, modified yellow and unchanged gray. It displays the current geometry of a modified entity and the previous geometry of a removal. The renderer uses the current document's resources. Removed block definitions, unsupported geometry and paper-space details may require inspecting the original drawing. Redraw after resizing. The return value includes the full document diff across owners.
 
+## Local review reports
+
+The [drawing review example](../examples/drawing-review/README.md) compares DXF or KJD files and writes an interactive HTML report with JSON and CSV exports. Choose semantic comparison for independent imports. Only use handle matching when both files share a drawing history. Layer filters disable previews because a rendered layout can include other layers. Resource information still covers the whole drawing. Check the report before sharing it.
+
 ## DXF readback
 
 `verifyDrawingDXF(drawing)` writes and reads ASCII DXF through the SDK on an isolated revision. It returns `ok`, `sourceCount`, `reopenedCount` and `issues`. It checks record counts, handles, types, layer and owner names, reopened graph validity and unresolved associations. It also compares key geometry fields of lines, circles, arcs, points, text, polylines, dimensions and inserts. Dimension references are compared by source handle. Numeric comparisons allow 1e-9 absolute plus 1e-12 relative error.
