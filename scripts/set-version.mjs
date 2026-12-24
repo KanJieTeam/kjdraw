@@ -22,6 +22,19 @@ const sdkPackage = await readJson('packages/kjdraw-sdk/package.json')
 const lockfile = await readJson('package-lock.json')
 const matrix = await readJson('docs/KJDRAW_1_0_ACCEPTANCE_MATRIX.json')
 
+// Update the live source and registry queries without touching historical releases.
+const guides = await Promise.all(['docs/status.md', 'docs/npm-publishing.md'].map(async path => {
+  const url = new URL(path, root)
+  const source = await readFile(url, 'utf8')
+  const target = `source-tree target is \`${sdkPackage.version}\``
+  const query = `npm view @kanjieteam/kjdraw@${sdkPackage.version} version`
+  if (!source.includes(target) || !source.includes(query)) throw new Error(`Unexpected source version in ${path}`)
+  const text = source.replace(target, `source-tree target is \`${version}\``)
+    .replace(query, `npm view @kanjieteam/kjdraw@${version} version`)
+    .replace(/^# KJDraw \d+\.\d+ readiness/, `# KJDraw ${version.split('.').slice(0, 2).join('.')} readiness`)
+  return { url, text }
+}))
+
 repositoryPackage.version = version
 sdkPackage.version = version
 lockfile.version = version
@@ -30,6 +43,7 @@ lockfile.packages['packages/kjdraw-sdk'].version = version
 matrix.release = version
 
 await Promise.all([
+  ...guides.map(({ url, text }) => writeFile(url, text)),
   writeJson('package.json', repositoryPackage),
   writeJson('packages/kjdraw-sdk/package.json', sdkPackage),
   writeJson('package-lock.json', lockfile),
