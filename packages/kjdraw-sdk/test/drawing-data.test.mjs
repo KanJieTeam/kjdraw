@@ -127,7 +127,9 @@ test('hidden distant geometry cannot shrink the printable area', async t => {
   const plot = async (id,...args) => {
     const out = join(dir,id)
     run('batch',file,out,...args)
-    return (await readFile(join(out,'drawing.svg'),'utf8')).match(/<(?:path|line) [^>]+>/g)
+    const svg = await readFile(join(out,'drawing.svg'),'utf8')
+    assert.match(svg, /<line x1="0" y1="0" x2="100" y2="0"/)
+    return svg.match(/matrix\([^)]+\)/g)
   }
   const normal = await plot('normal')
   assert.ok(normal?.length)
