@@ -1,5 +1,6 @@
 import type { KJObjectKind, KJTableName } from './constants.js';
 import { KJTransaction } from './transaction.js';
+import { type KJCoreDocumentBatches } from './kernel/wasm-document.js';
 import type { KJDocumentOptions, KJDocumentMetadata, KJDocumentSpaces, KJDocumentState, KJLegacyScene, KJReadonlyObjectRecord, KJRevisionRecord, KJValidationResult } from './schema.js';
 import type { ReadonlyDeep } from './utils.js';
 export interface KJDocumentHistory {
@@ -152,6 +153,8 @@ export declare class KJDocument {
     }): string;
     fingerprint(): string;
     validate(): KJValidationResult;
+    /** Capture one revision. Each yielded map is detached from the live document. */
+    objectBatches(batchSize?: number): KJCoreDocumentBatches;
     bindAuthority(session: KJDocumentAuthority): this;
     unbindAuthority(): boolean;
     getObject(id: string, { includeErased }?: {

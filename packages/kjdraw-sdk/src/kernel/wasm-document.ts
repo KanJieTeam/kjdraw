@@ -1,4 +1,5 @@
 import { KJValidationError } from '../errors.js'
+import type { KJDocumentState, KJObjectRecord } from '../schema.js'
 
 const EXPECTED_ABI_MAGIC = 0x4b4a4301
 const EXPECTED_MODEL_VERSION = 1
@@ -29,6 +30,13 @@ export interface KJCoreDocumentExports {
   kjcore_byte_result_len: WasmNumberFunction
   kjcore_byte_result_value: WasmNumberFunction
   kjcore_last_error?: WasmNumberFunction
+  kjcore_document_export_page?: WasmNumberFunction
+  kjcore_document_import_begin?: WasmNumberFunction
+  kjcore_document_import_append?: WasmNumberFunction
+  kjcore_document_import_finish?: WasmNumberFunction
+  kjcore_document_import_abort?: WasmNumberFunction
+  kjcore_document_object_delta_version?: WasmNumberFunction
+  kjcore_document_commit_object_delta?: WasmNumberFunction
 }
 
 export type KJCoreDocumentModule = KJCoreDocumentExports | { exports: KJCoreDocumentExports }
@@ -125,6 +133,45 @@ export class KJCoreDocumentSession {
     return readByteResult(this.#exports, 'document_serialize_kjd', Number(this.#exports.kjcore_document_serialize_kjd(this.#handle)))
   }
 
+  /** Read a consistent snapshot without a document-sized UTF-8 or JSON buffer. */
+  readState(): KJDocumentState {
+    this.#assertOpen()
+    const read = this.#exports.kjcore_document_export_page
+    if (typeof read !== 'function') return JSON.parse(this.serialize()) as KJDocumentState
+    const revision = this.revision
+    const objects: KJDocumentState['objects'] = Object.create(null)
+    let cursor: string | null = null
+    let state: KJDocumentState | undefined
+    let count = 0, loaded = 0
+    do {
+      const result = withUtf8(this.#exports, JSON.stringify(cursor), (p, n) => Number(read(this.#handle, p, n)))
+      const page = JSON.parse(readByteResult(this.#exports, 'document_export_page', result)) as {
+        metadata: Omit<KJDocumentState, 'objects'>; count: number; records: KJObjectRecord[]
+      }
+      if (!state) {
+        count = page.count
+        if (!Number.isSafeInteger(count) || count < 0 || page.metadata?.revision !== revision) {
+          throw new KJValidationError('Invalid KJD page metadata')
+        }
+        state = { ...page.metadata, objects }
+      }
+      if (!Array.isArray(page.records) || page.records.length > 512 ||
+        loaded + page.records.length > count || (!page.records.length && loaded < count)) {
+        throw new KJValidationError('Invalid KJD page size')
+      }
+      for (const record of page.records) {
+        if (typeof record?.id !== 'string' || Object.hasOwn(objects, record.id)) {
+          throw new KJValidationError('Invalid or duplicate KJD page ID')
+        }
+        objects[record.id] = record
+        cursor = record.id
+        loaded++
+      }
+    } while (loaded < count)
+    if (this.revision !== revision) throw new KJValidationError('Document changed during paged read')
+    return state
+  }
+
   fingerprint(): string {
     this.#assertOpen()
     return readByteResult(this.#exports, 'document_fingerprint', Number(this.#exports.kjcore_document_fingerprint(this.#handle)))
@@ -140,6 +187,26 @@ export class KJCoreDocumentSession {
     if (result !== 1) throw failure(this.#exports, 'document_commit_kjd', result)
     if (this.revision !== expectedRevision + 1) throw new KJValidationError('KJCore 提交后的修订号不连续')
     return this.serialize()
+  }
+
+  get supportsObjectDelta(): boolean {
+    return typeof this.#exports.kjcore_document_commit_object_delta === 'function' &&
+      Number(this.#exports.kjcore_document_object_delta_version?.()) === 1
+  }
+
+  /** v1 returns the accepted change set as JSON, not a complete KJD. */
+  commitObjectDelta(source: KJCoreDocumentInput, expectedRevision: number = this.revision): string {
+    this.#assertOpen()
+    if (!this.supportsObjectDelta) throw new KJValidationError('KJCore object deltas unavailable')
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0 || expectedRevision >= Number.MAX_SAFE_INTEGER) {
+      throw new KJValidationError('Invalid object delta base revision')
+    }
+    const result = withUtf8(this.#exports, source, (pointer, length) => Number(
+      this.#exports.kjcore_document_commit_object_delta!(this.#handle, pointer, length, expectedRevision),
+    ))
+    const receipt = readByteResult(this.#exports, 'document_commit_object_delta', result)
+    if (this.revision !== expectedRevision + 1) throw new KJValidationError('KJCore 提交后的修订号不连续')
+    return receipt
   }
 
   close(): boolean {
@@ -168,16 +235,108 @@ export function canonicalizeKjdWithKJCore(wasmModuleOrInstance: KJCoreDocumentMo
   try { return session.serialize() } finally { session.close() }
 }
 
+/** A KJD root without objects, followed by maps of complete records keyed by ID. */
+export interface KJCoreDocumentBatches {
+  metadata: KJCoreDocumentInput
+  objectCount: number
+  batches: Iterable<KJCoreDocumentInput>
+  signal?: AbortSignal
+}
+
+export interface KJCoreDocumentBatchStream extends Omit<KJCoreDocumentBatches, 'batches'> {
+  batches: Iterable<KJCoreDocumentInput> | AsyncIterable<KJCoreDocumentInput>
+}
+
+function supportsBatches(wasm: KJCoreDocumentExports): boolean {
+  return [wasm.kjcore_document_import_begin, wasm.kjcore_document_import_append,
+    wasm.kjcore_document_import_finish, wasm.kjcore_document_import_abort].every(fn => typeof fn === 'function')
+}
+
+function beginImport(module: unknown, { metadata, objectCount, signal }: KJCoreDocumentBatchStream) {
+  const wasm = assertDocumentAbi(module)
+  if (!supportsBatches(wasm)) throw new KJValidationError('KJCore batch import unavailable')
+  if (!Number.isInteger(objectCount) || objectCount < 0 || objectCount > 0xffffffff) {
+    throw new KJValidationError('Invalid KJD object count')
+  }
+  signal?.throwIfAborted()
+  const handle = withUtf8(wasm, metadata, (p, n) => Number(wasm.kjcore_document_import_begin!(p, n, objectCount)))
+  if (!Number.isInteger(handle) || handle <= 0) throw failure(wasm, 'document_import_begin', handle)
+  let pending = true
+  return {
+    append(batch: KJCoreDocumentInput) {
+      signal?.throwIfAborted()
+      const result = withUtf8(wasm, batch, (p, n) => Number(wasm.kjcore_document_import_append!(handle, p, n)))
+      if (result !== 1) throw failure(wasm, 'document_import_append', result)
+    },
+    finish() {
+      signal?.throwIfAborted()
+      const id = Number(wasm.kjcore_document_import_finish!(handle))
+      if (!Number.isInteger(id) || id <= 0) throw failure(wasm, 'document_import_finish', id)
+      pending = false
+      return new KJCoreDocumentSession(wasm, id)
+    },
+    dispose() { if (pending) wasm.kjcore_document_import_abort!(handle) },
+  }
+}
+
+export function openKJCoreDocumentBatches(module: unknown, input: KJCoreDocumentBatches): KJCoreDocumentSession {
+  const stage = beginImport(module, input)
+  try {
+    for (const batch of input.batches) stage.append(batch)
+    return stage.finish()
+  } finally { stage.dispose() }
+}
+
+export async function openKJCoreDocumentBatchStream(module: unknown, input: KJCoreDocumentBatchStream): Promise<KJCoreDocumentSession> {
+  const stage = beginImport(module, input)
+  const { signal } = input
+  // A producer may be blocked on I/O. Cancellation must release the native
+  // staging area without waiting for the next batch or a slow iterator.return().
+  let iterator: AsyncIterator<KJCoreDocumentInput> | Iterator<KJCoreDocumentInput> | undefined
+  let finished = false
+  try {
+    iterator = Symbol.asyncIterator in input.batches
+      ? input.batches[Symbol.asyncIterator]()
+      : input.batches[Symbol.iterator]()
+    while (true) {
+      signal?.throwIfAborted()
+      const item = signal ? await nextBatch(iterator, signal) : await iterator.next()
+      if (item.done) {
+        finished = true
+        return stage.finish()
+      }
+      stage.append(item.value)
+    }
+  } finally {
+    stage.dispose()
+    if (!finished) {
+      try { void Promise.resolve(iterator?.return?.()).catch(() => {}) } catch { /* Preserve the import error. */ }
+    }
+  }
+}
+
+async function nextBatch(iterator: AsyncIterator<KJCoreDocumentInput> | Iterator<KJCoreDocumentInput>, signal: AbortSignal) {
+  let onAbort: () => void
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason)
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+  try { return await Promise.race([iterator.next(), aborted]) }
+  finally { signal.removeEventListener('abort', onAbort!) }
+}
+
 export interface KJCoreDocumentAuthority {
   readonly id: 'kanjie.kjcore.document-wasm'
   readonly authoritative: true
   readonly modelVersion: number
   open(source: KJCoreDocumentInput): KJCoreDocumentSession
+  openBatches?(source: KJCoreDocumentBatches): KJCoreDocumentSession
 }
 
 export function createKJCoreDocumentAuthority(wasmModuleOrInstance: KJCoreDocumentModule | unknown): Readonly<KJCoreDocumentAuthority> {
-  assertDocumentAbi(wasmModuleOrInstance)
+  const wasm = assertDocumentAbi(wasmModuleOrInstance)
   return Object.freeze({
+    ...(supportsBatches(wasm) ? { openBatches: (source: KJCoreDocumentBatches) => openKJCoreDocumentBatches(wasm, source) } : {}),
     id: 'kanjie.kjcore.document-wasm',
     authoritative: true,
     modelVersion: EXPECTED_MODEL_VERSION,

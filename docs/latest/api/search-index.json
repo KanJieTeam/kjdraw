@@ -2,7 +2,7 @@
   "schema": "com.kanjie.kjdraw.api-search-index@1",
   "package": "@kanjieteam/kjdraw",
   "version": "1.0.0",
-  "sourceDigest": "sha256:1ad98bfa651d2a3e50f31d099ef79dab243c6d9a612c7b1b3a78dd3b459314ff",
+  "sourceDigest": "sha256:142e5b3ae4887b6c0641e983e000de181b9a31157cbc92383a59bcd6ebc4370c",
   "entries": [
     {
       "name": "KJPlanarBoundary",
@@ -3346,7 +3346,23 @@
       "module": "@kanjieteam/kjdraw/core",
       "href": "./api/reference/#core-interface-kjcoredocumentauthority",
       "anchor": "core-interface-kjcoredocumentauthority",
-      "summary": "export interface KJCoreDocumentAuthority { readonly id: 'kanjie.kjcore.document-wasm'; readonly authoritative: true; readonly modelVersion: number; open(source: KJCoreDocumentInput): KJCoreDocumentSession; }"
+      "summary": "export interface KJCoreDocumentAuthority { readonly id: 'kanjie.kjcore.document-wasm'; readonly authoritative: true; readonly modelVersion: number; open(source: KJCoreDocumentInput): KJCoreDocumentSession; openBatches?(s"
+    },
+    {
+      "name": "KJCoreDocumentBatches",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw/core",
+      "href": "./api/reference/#core-interface-kjcoredocumentbatches",
+      "anchor": "core-interface-kjcoredocumentbatches",
+      "summary": "export interface KJCoreDocumentBatches { metadata: KJCoreDocumentInput; objectCount: number; batches: Iterable<KJCoreDocumentInput>; signal?: AbortSignal; }"
+    },
+    {
+      "name": "KJCoreDocumentBatchStream",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw/core",
+      "href": "./api/reference/#core-interface-kjcoredocumentbatchstream",
+      "anchor": "core-interface-kjcoredocumentbatchstream",
+      "summary": "export interface KJCoreDocumentBatchStream extends Omit<KJCoreDocumentBatches, 'batches'> { batches: Iterable<KJCoreDocumentInput> | AsyncIterable<KJCoreDocumentInput>; }"
     },
     {
       "name": "KJCoreDocumentExports",
@@ -3378,7 +3394,7 @@
       "module": "@kanjieteam/kjdraw/core",
       "href": "./api/reference/#core-class-kjcoredocumentsession",
       "anchor": "core-class-kjcoredocumentsession",
-      "summary": "export declare class KJCoreDocumentSession { #private; constructor(exports: KJCoreDocumentExports, handle: number); get closed(): boolean; get revision(): number; validate(): true; serialize(): string; fingerprint(): str"
+      "summary": "export declare class KJCoreDocumentSession { #private; constructor(exports: KJCoreDocumentExports, handle: number); get closed(): boolean; get revision(): number; validate(): true; serialize(): string; /** Read a consist"
     },
     {
       "name": "KJCoreLoftOptions",
@@ -3594,7 +3610,7 @@
       "module": "@kanjieteam/kjdraw/core",
       "href": "./api/reference/#core-interface-kjdocumentauthorityprovider",
       "anchor": "core-interface-kjdocumentauthorityprovider",
-      "summary": "export interface KJDocumentAuthorityProvider { readonly authoritative: true; open(source: string): KJDocumentAuthority; }"
+      "summary": "export interface KJDocumentAuthorityProvider { readonly authoritative: true; open(source: string): KJDocumentAuthority; openBatches?(source: KJCoreDocumentBatches): KJDocumentAuthority; }"
     },
     {
       "name": "KJDocumentAuthorityReadyEvent",
@@ -5539,6 +5555,22 @@
       "href": "./api/reference/#core-function-offsetentitypayload",
       "anchor": "core-function-offsetentitypayload",
       "summary": "export declare function offsetEntityPayload(entity: KJEditingEntity | null | undefined, distance: unknown, options?: KJOffsetOptions): KJObjectPayload;"
+    },
+    {
+      "name": "openKJCoreDocumentBatches",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/core",
+      "href": "./api/reference/#core-function-openkjcoredocumentbatches",
+      "anchor": "core-function-openkjcoredocumentbatches",
+      "summary": "export declare function openKJCoreDocumentBatches(module: unknown, input: KJCoreDocumentBatches): KJCoreDocumentSession;"
+    },
+    {
+      "name": "openKJCoreDocumentBatchStream",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/core",
+      "href": "./api/reference/#core-function-openkjcoredocumentbatchstream",
+      "anchor": "core-function-openkjcoredocumentbatchstream",
+      "summary": "export declare function openKJCoreDocumentBatchStream(module: unknown, input: KJCoreDocumentBatchStream): Promise<KJCoreDocumentSession>;"
     },
     {
       "name": "openKJCoreDocumentSession",
@@ -9930,7 +9962,23 @@
       "module": "@kanjieteam/kjdraw",
       "href": "./api/reference/#root-interface-kjcoredocumentauthority",
       "anchor": "root-interface-kjcoredocumentauthority",
-      "summary": "export interface KJCoreDocumentAuthority { readonly id: 'kanjie.kjcore.document-wasm'; readonly authoritative: true; readonly modelVersion: number; open(source: KJCoreDocumentInput): KJCoreDocumentSession; }"
+      "summary": "export interface KJCoreDocumentAuthority { readonly id: 'kanjie.kjcore.document-wasm'; readonly authoritative: true; readonly modelVersion: number; open(source: KJCoreDocumentInput): KJCoreDocumentSession; openBatches?(s"
+    },
+    {
+      "name": "KJCoreDocumentBatches",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjcoredocumentbatches",
+      "anchor": "root-interface-kjcoredocumentbatches",
+      "summary": "export interface KJCoreDocumentBatches { metadata: KJCoreDocumentInput; objectCount: number; batches: Iterable<KJCoreDocumentInput>; signal?: AbortSignal; }"
+    },
+    {
+      "name": "KJCoreDocumentBatchStream",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjcoredocumentbatchstream",
+      "anchor": "root-interface-kjcoredocumentbatchstream",
+      "summary": "export interface KJCoreDocumentBatchStream extends Omit<KJCoreDocumentBatches, 'batches'> { batches: Iterable<KJCoreDocumentInput> | AsyncIterable<KJCoreDocumentInput>; }"
     },
     {
       "name": "KJCoreDocumentExports",
@@ -9962,7 +10010,7 @@
       "module": "@kanjieteam/kjdraw",
       "href": "./api/reference/#root-class-kjcoredocumentsession",
       "anchor": "root-class-kjcoredocumentsession",
-      "summary": "export declare class KJCoreDocumentSession { #private; constructor(exports: KJCoreDocumentExports, handle: number); get closed(): boolean; get revision(): number; validate(): true; serialize(): string; fingerprint(): str"
+      "summary": "export declare class KJCoreDocumentSession { #private; constructor(exports: KJCoreDocumentExports, handle: number); get closed(): boolean; get revision(): number; validate(): true; serialize(): string; /** Read a consist"
     },
     {
       "name": "KJCoreLoftOptions",
@@ -10234,7 +10282,7 @@
       "module": "@kanjieteam/kjdraw",
       "href": "./api/reference/#root-interface-kjdocumentauthorityprovider",
       "anchor": "root-interface-kjdocumentauthorityprovider",
-      "summary": "export interface KJDocumentAuthorityProvider { readonly authoritative: true; open(source: string): KJDocumentAuthority; }"
+      "summary": "export interface KJDocumentAuthorityProvider { readonly authoritative: true; open(source: string): KJDocumentAuthority; openBatches?(source: KJCoreDocumentBatches): KJDocumentAuthority; }"
     },
     {
       "name": "KJDocumentAuthorityReadyEvent",
@@ -14197,6 +14245,22 @@
       "summary": "export declare function openDrawingPrintWindow(document: KJDocument, options: KJDrawingPrintWindowOptions): Promise<KJDrawingPrintHtml>;"
     },
     {
+      "name": "openKJCoreDocumentBatches",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-openkjcoredocumentbatches",
+      "anchor": "root-function-openkjcoredocumentbatches",
+      "summary": "export declare function openKJCoreDocumentBatches(module: unknown, input: KJCoreDocumentBatches): KJCoreDocumentSession;"
+    },
+    {
+      "name": "openKJCoreDocumentBatchStream",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-openkjcoredocumentbatchstream",
+      "anchor": "root-function-openkjcoredocumentbatchstream",
+      "summary": "export declare function openKJCoreDocumentBatchStream(module: unknown, input: KJCoreDocumentBatchStream): Promise<KJCoreDocumentSession>;"
+    },
+    {
       "name": "openKJCoreDocumentSession",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -16674,7 +16738,23 @@
       "module": "@kanjieteam/kjdraw/kernel/wasm-document",
       "href": "./api/reference/#kernel-wasm-document-interface-kjcoredocumentauthority",
       "anchor": "kernel-wasm-document-interface-kjcoredocumentauthority",
-      "summary": "export interface KJCoreDocumentAuthority { readonly id: 'kanjie.kjcore.document-wasm'; readonly authoritative: true; readonly modelVersion: number; open(source: KJCoreDocumentInput): KJCoreDocumentSession; }"
+      "summary": "export interface KJCoreDocumentAuthority { readonly id: 'kanjie.kjcore.document-wasm'; readonly authoritative: true; readonly modelVersion: number; open(source: KJCoreDocumentInput): KJCoreDocumentSession; openBatches?(s"
+    },
+    {
+      "name": "KJCoreDocumentBatches",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw/kernel/wasm-document",
+      "href": "./api/reference/#kernel-wasm-document-interface-kjcoredocumentbatches",
+      "anchor": "kernel-wasm-document-interface-kjcoredocumentbatches",
+      "summary": "export interface KJCoreDocumentBatches { metadata: KJCoreDocumentInput; objectCount: number; batches: Iterable<KJCoreDocumentInput>; signal?: AbortSignal; }"
+    },
+    {
+      "name": "KJCoreDocumentBatchStream",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw/kernel/wasm-document",
+      "href": "./api/reference/#kernel-wasm-document-interface-kjcoredocumentbatchstream",
+      "anchor": "kernel-wasm-document-interface-kjcoredocumentbatchstream",
+      "summary": "export interface KJCoreDocumentBatchStream extends Omit<KJCoreDocumentBatches, 'batches'> { batches: Iterable<KJCoreDocumentInput> | AsyncIterable<KJCoreDocumentInput>; }"
     },
     {
       "name": "KJCoreDocumentExports",
@@ -16706,7 +16786,23 @@
       "module": "@kanjieteam/kjdraw/kernel/wasm-document",
       "href": "./api/reference/#kernel-wasm-document-class-kjcoredocumentsession",
       "anchor": "kernel-wasm-document-class-kjcoredocumentsession",
-      "summary": "export declare class KJCoreDocumentSession { #private; constructor(exports: KJCoreDocumentExports, handle: number); get closed(): boolean; get revision(): number; validate(): true; serialize(): string; fingerprint(): str"
+      "summary": "export declare class KJCoreDocumentSession { #private; constructor(exports: KJCoreDocumentExports, handle: number); get closed(): boolean; get revision(): number; validate(): true; serialize(): string; /** Read a consist"
+    },
+    {
+      "name": "openKJCoreDocumentBatches",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/kernel/wasm-document",
+      "href": "./api/reference/#kernel-wasm-document-function-openkjcoredocumentbatches",
+      "anchor": "kernel-wasm-document-function-openkjcoredocumentbatches",
+      "summary": "export declare function openKJCoreDocumentBatches(module: unknown, input: KJCoreDocumentBatches): KJCoreDocumentSession;"
+    },
+    {
+      "name": "openKJCoreDocumentBatchStream",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/kernel/wasm-document",
+      "href": "./api/reference/#kernel-wasm-document-function-openkjcoredocumentbatchstream",
+      "anchor": "kernel-wasm-document-function-openkjcoredocumentbatchstream",
+      "summary": "export declare function openKJCoreDocumentBatchStream(module: unknown, input: KJCoreDocumentBatchStream): Promise<KJCoreDocumentSession>;"
     },
     {
       "name": "openKJCoreDocumentSession",

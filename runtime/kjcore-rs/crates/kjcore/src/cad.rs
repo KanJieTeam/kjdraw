@@ -396,10 +396,27 @@ pub struct CadDocument {
     pub extra: BTreeMap<String, CadValue>,
 }
 
+mod incremental;
+pub use incremental::CadDocumentImport;
+
 impl CadDocument {
     pub fn from_kjd_json(input: &str) -> Result<Self, CadModelError> {
-        let value = CadValue::parse_json(input)?;
-        let mut root = expect_object(value, "KJD")?;
+        let mut root = expect_object(CadValue::parse_json(input)?, "KJD")?;
+        let values = expect_object(
+            root.remove("objects")
+                .ok_or_else(|| json_shape("KJD.objects", "value is required"))?,
+            "objects",
+        )?;
+        let mut document = Self::from_envelope(root)?;
+        for (id, value) in values {
+            let object = CadObject::from_value(value, &format!("objects.{id}"))?;
+            document.objects.insert(id, object);
+        }
+        document.validate()?;
+        Ok(document)
+    }
+
+    fn from_envelope(mut root: BTreeMap<String, CadValue>) -> Result<Self, CadModelError> {
         let schema = take_string(&mut root, "schema", "KJD")?;
         let schema_version = take_u64(&mut root, "schemaVersion", "KJD")?;
         let document_id = take_string(&mut root, "documentId", "KJD")?;
@@ -425,16 +442,7 @@ impl CadDocument {
         )?;
         let named_objects_dictionary_id =
             take_string(&mut root, "namedObjectsDictionaryId", "KJD")?;
-        let object_values = expect_object(
-            root.remove("objects")
-                .ok_or_else(|| json_shape("KJD.objects", "value is required"))?,
-            "objects",
-        )?;
-        let mut objects = BTreeMap::new();
-        for (id, value) in object_values {
-            let object = CadObject::from_value(value, &format!("objects.{id}"))?;
-            objects.insert(id, object);
-        }
+        let objects = BTreeMap::new();
         let resources = root
             .remove("resources")
             .ok_or_else(|| json_shape("KJD.resources", "value is required"))?;
@@ -464,7 +472,6 @@ impl CadDocument {
             metadata,
             extra: root,
         };
-        document.validate()?;
         Ok(document)
     }
 
@@ -473,7 +480,7 @@ impl CadDocument {
         self.to_value().to_json()
     }
 
-    pub fn to_value(&self) -> CadValue {
+    fn envelope(&self) -> BTreeMap<String, CadValue> {
         let mut root = self.extra.clone();
         root.insert("schema".to_owned(), self.schema.clone().into());
         root.insert("schemaVersion".to_owned(), self.schema_version.into());
@@ -494,6 +501,18 @@ impl CadDocument {
             "namedObjectsDictionaryId".to_owned(),
             self.named_objects_dictionary_id.clone().into(),
         );
+        root.insert("resources".to_owned(), self.resources.clone());
+        root.insert("opaquePayloads".to_owned(), self.opaque_payloads.clone());
+        root.insert(
+            "revisions".to_owned(),
+            CadValue::Array(self.revisions.clone()),
+        );
+        root.insert("metadata".to_owned(), self.metadata.clone());
+        root
+    }
+
+    pub fn to_value(&self) -> CadValue {
+        let mut root = self.envelope();
         root.insert(
             "objects".to_owned(),
             CadValue::Object(
@@ -503,13 +522,6 @@ impl CadDocument {
                     .collect(),
             ),
         );
-        root.insert("resources".to_owned(), self.resources.clone());
-        root.insert("opaquePayloads".to_owned(), self.opaque_payloads.clone());
-        root.insert(
-            "revisions".to_owned(),
-            CadValue::Array(self.revisions.clone()),
-        );
-        root.insert("metadata".to_owned(), self.metadata.clone());
         CadValue::Object(root)
     }
 
@@ -1805,6 +1817,84 @@ mod tests {
           },
           "resources":{},"opaquePayloads":{"dwg:future":{"className":"AcDbFutureObject","bytes":"010203"}},"revisions":[],"metadata":{"title":"中文工程","modifiedAt":"2026-08-22T00:00:00Z"}
         }"#.to_owned()
+    }
+
+    #[test]
+    fn batch_import_defers_references_but_validates_the_finished_graph() {
+        let doc = attached_fixture("insert", true);
+        let mut envelope = expect_object(doc.to_value(), "test").unwrap();
+        envelope.remove("objects");
+        let metadata = CadValue::Object(envelope).to_json().unwrap();
+        let batches: Vec<String> = doc
+            .objects
+            .iter()
+            .map(|(id, obj)| {
+                CadValue::Object(BTreeMap::from([(id.clone(), obj.to_value())]))
+                    .to_json()
+                    .unwrap()
+            })
+            .collect();
+        let mut stage = CadDocumentImport::begin(&metadata, batches.len()).unwrap();
+        for batch in batches.iter().rev() {
+            stage.append(batch).unwrap();
+        }
+        assert_eq!(stage.finish().unwrap(), doc);
+        let mut partial = CadDocumentImport::begin(&metadata, 1).unwrap();
+        partial.append(&batches[0]).unwrap();
+        assert!(matches!(
+            partial.finish(),
+            Err(CadModelError::InvalidDocument(_))
+        ));
+        let mut duplicate = CadDocumentImport::begin(&metadata, 2).unwrap();
+        duplicate.append(&batches[0]).unwrap();
+        assert!(matches!(
+            duplicate.append(&batches[0]),
+            Err(CadModelError::DuplicateObject(_))
+        ));
+        assert!(duplicate.finish().is_err());
+    }
+
+    #[test]
+    fn delta_rolls_back_header_metadata_objects_and_history_on_broken_attribute() {
+        let mut doc = attached_fixture("insert", true);
+        let original = doc.clone();
+        let mut delta = CadValue::Object(BTreeMap::from([
+            ("documentId".into(), doc.document_id.clone().into()),
+            ("revision".into(), (doc.revision + 1).into()),
+            (
+                "record".into(),
+                CadValue::Object(BTreeMap::from([(
+                    "revision".into(),
+                    (doc.revision + 1).into(),
+                )])),
+            ),
+            ("header".into(), doc.header.clone()),
+            ("metadata".into(), CadValue::object()),
+            (
+                "objects".into(),
+                CadValue::Object(BTreeMap::from([("attribute-a".into(), CadValue::Null)])),
+            ),
+        ]));
+        let rev = doc.revision;
+        assert!(matches!(
+            doc.commit_object_delta(rev, &delta.to_json().unwrap()),
+            Err(CadModelError::InvalidDocument(_))
+        ));
+        assert_eq!(doc, original);
+        delta
+            .as_object_mut()
+            .unwrap()
+            .insert("objects".into(), CadValue::object());
+        let input = delta.to_json().unwrap();
+        doc.commit_object_delta(rev, &input).unwrap();
+        assert_eq!(doc.revisions.len(), original.revisions.len() + 1);
+        assert_eq!(doc.metadata, CadValue::object());
+        let committed = doc.clone();
+        assert!(matches!(
+            doc.commit_object_delta(rev, &input),
+            Err(CadModelError::RevisionConflict { .. })
+        ));
+        assert_eq!(doc, committed);
     }
 
     #[test]

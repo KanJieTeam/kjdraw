@@ -103,6 +103,43 @@ export class KJCoreDocumentSession {
         this.#assertOpen();
         return readByteResult(this.#exports, 'document_serialize_kjd', Number(this.#exports.kjcore_document_serialize_kjd(this.#handle)));
     }
+    readState() {
+        this.#assertOpen();
+        const read = this.#exports.kjcore_document_export_page;
+        if (typeof read !== 'function') return JSON.parse(this.serialize());
+        const revision = this.revision;
+        const objects = Object.create(null);
+        let cursor = null;
+        let state;
+        let count = 0, loaded = 0;
+        do {
+            const result = withUtf8(this.#exports, JSON.stringify(cursor), (p, n)=>Number(read(this.#handle, p, n)));
+            const page = JSON.parse(readByteResult(this.#exports, 'document_export_page', result));
+            if (!state) {
+                count = page.count;
+                if (!Number.isSafeInteger(count) || count < 0 || page.metadata?.revision !== revision) {
+                    throw new KJValidationError('Invalid KJD page metadata');
+                }
+                state = {
+                    ...page.metadata,
+                    objects
+                };
+            }
+            if (!Array.isArray(page.records) || page.records.length > 512 || loaded + page.records.length > count || !page.records.length && loaded < count) {
+                throw new KJValidationError('Invalid KJD page size');
+            }
+            for (const record of page.records){
+                if (typeof record?.id !== 'string' || Object.hasOwn(objects, record.id)) {
+                    throw new KJValidationError('Invalid or duplicate KJD page ID');
+                }
+                objects[record.id] = record;
+                cursor = record.id;
+                loaded++;
+            }
+        }while (loaded < count)
+        if (this.revision !== revision) throw new KJValidationError('Document changed during paged read');
+        return state;
+    }
     fingerprint() {
         this.#assertOpen();
         return readByteResult(this.#exports, 'document_fingerprint', Number(this.#exports.kjcore_document_fingerprint(this.#handle)));
@@ -115,6 +152,20 @@ export class KJCoreDocumentSession {
         if (result !== 1) throw failure(this.#exports, 'document_commit_kjd', result);
         if (this.revision !== expectedRevision + 1) throw new KJValidationError('KJCore 提交后的修订号不连续');
         return this.serialize();
+    }
+    get supportsObjectDelta() {
+        return typeof this.#exports.kjcore_document_commit_object_delta === 'function' && Number(this.#exports.kjcore_document_object_delta_version?.()) === 1;
+    }
+    commitObjectDelta(source, expectedRevision = this.revision) {
+        this.#assertOpen();
+        if (!this.supportsObjectDelta) throw new KJValidationError('KJCore object deltas unavailable');
+        if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0 || expectedRevision >= Number.MAX_SAFE_INTEGER) {
+            throw new KJValidationError('Invalid object delta base revision');
+        }
+        const result = withUtf8(this.#exports, source, (pointer, length)=>Number(this.#exports.kjcore_document_commit_object_delta(this.#handle, pointer, length, expectedRevision)));
+        const receipt = readByteResult(this.#exports, 'document_commit_object_delta', result);
+        if (this.revision !== expectedRevision + 1) throw new KJValidationError('KJCore 提交后的修订号不连续');
+        return receipt;
     }
     close() {
         if (this.closed) return false;
@@ -142,9 +193,99 @@ export function canonicalizeKjdWithKJCore(wasmModuleOrInstance, source) {
         session.close();
     }
 }
+function supportsBatches(wasm) {
+    return [
+        wasm.kjcore_document_import_begin,
+        wasm.kjcore_document_import_append,
+        wasm.kjcore_document_import_finish,
+        wasm.kjcore_document_import_abort
+    ].every((fn)=>typeof fn === 'function');
+}
+function beginImport(module, { metadata, objectCount, signal }) {
+    const wasm = assertDocumentAbi(module);
+    if (!supportsBatches(wasm)) throw new KJValidationError('KJCore batch import unavailable');
+    if (!Number.isInteger(objectCount) || objectCount < 0 || objectCount > 0xffffffff) {
+        throw new KJValidationError('Invalid KJD object count');
+    }
+    signal?.throwIfAborted();
+    const handle = withUtf8(wasm, metadata, (p, n)=>Number(wasm.kjcore_document_import_begin(p, n, objectCount)));
+    if (!Number.isInteger(handle) || handle <= 0) throw failure(wasm, 'document_import_begin', handle);
+    let pending = true;
+    return {
+        append (batch) {
+            signal?.throwIfAborted();
+            const result = withUtf8(wasm, batch, (p, n)=>Number(wasm.kjcore_document_import_append(handle, p, n)));
+            if (result !== 1) throw failure(wasm, 'document_import_append', result);
+        },
+        finish () {
+            signal?.throwIfAborted();
+            const id = Number(wasm.kjcore_document_import_finish(handle));
+            if (!Number.isInteger(id) || id <= 0) throw failure(wasm, 'document_import_finish', id);
+            pending = false;
+            return new KJCoreDocumentSession(wasm, id);
+        },
+        dispose () {
+            if (pending) wasm.kjcore_document_import_abort(handle);
+        }
+    };
+}
+export function openKJCoreDocumentBatches(module, input) {
+    const stage = beginImport(module, input);
+    try {
+        for (const batch of input.batches)stage.append(batch);
+        return stage.finish();
+    } finally{
+        stage.dispose();
+    }
+}
+export async function openKJCoreDocumentBatchStream(module, input) {
+    const stage = beginImport(module, input);
+    const { signal } = input;
+    let iterator;
+    let finished = false;
+    try {
+        iterator = Symbol.asyncIterator in input.batches ? input.batches[Symbol.asyncIterator]() : input.batches[Symbol.iterator]();
+        while(true){
+            signal?.throwIfAborted();
+            const item = signal ? await nextBatch(iterator, signal) : await iterator.next();
+            if (item.done) {
+                finished = true;
+                return stage.finish();
+            }
+            stage.append(item.value);
+        }
+    } finally{
+        stage.dispose();
+        if (!finished) {
+            try {
+                void Promise.resolve(iterator?.return?.()).catch(()=>{});
+            } catch  {}
+        }
+    }
+}
+async function nextBatch(iterator, signal) {
+    let onAbort;
+    const aborted = new Promise((_, reject)=>{
+        onAbort = ()=>reject(signal.reason);
+        signal.addEventListener('abort', onAbort, {
+            once: true
+        });
+    });
+    try {
+        return await Promise.race([
+            iterator.next(),
+            aborted
+        ]);
+    } finally{
+        signal.removeEventListener('abort', onAbort);
+    }
+}
 export function createKJCoreDocumentAuthority(wasmModuleOrInstance) {
-    assertDocumentAbi(wasmModuleOrInstance);
+    const wasm = assertDocumentAbi(wasmModuleOrInstance);
     return Object.freeze({
+        ...supportsBatches(wasm) ? {
+            openBatches: (source)=>openKJCoreDocumentBatches(wasm, source)
+        } : {},
         id: 'kanjie.kjcore.document-wasm',
         authoritative: true,
         modelVersion: EXPECTED_MODEL_VERSION,

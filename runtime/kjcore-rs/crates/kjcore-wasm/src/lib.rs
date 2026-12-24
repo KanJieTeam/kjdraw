@@ -1,3 +1,4 @@
+use kjcore::cad::CadDocumentImport;
 use kjcore::{
     boolean_boxes, box_solid, cone_solid, cylinder_solid, ellipse_arc_length,
     intersect_circle_circle, intersect_line_circle, intersect_line_line, loft_solid, orient2d,
@@ -5,7 +6,7 @@ use kjcore::{
     sphere_solid, sweep_solid, BooleanOperation, CadDocument, CadModelError, GeometryError,
     Intersection2, LineDomain, Point2, Point3, SolidError, SolidMesh, Tolerance,
 };
-use std::{cell::RefCell, mem, slice, str};
+use std::{cell::RefCell, collections::BTreeMap, mem, slice, str};
 
 // `KJC1` encoded as an integer. JavaScript validates this before the Rust
 // backend is allowed to identify itself as authoritative.
@@ -17,7 +18,14 @@ static mut RESULT: [f64; RESULT_CAPACITY] = [0.0; RESULT_CAPACITY];
 static mut RESULT_LEN: usize = 0;
 static mut LAST_ERROR: i32 = 0;
 
+#[derive(Default)]
+struct Imports {
+    last: i32,
+    pending: BTreeMap<u32, CadDocumentImport>,
+}
+
 thread_local! {
+    static IMPORTS: RefCell<Imports> = RefCell::new(Imports::default());
     static DOCUMENTS: RefCell<Vec<Option<CadDocument>>> = const { RefCell::new(Vec::new()) };
     static BYTE_RESULT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static SOLIDS: RefCell<Vec<Option<SolidMesh>>> = const { RefCell::new(Vec::new()) };
@@ -608,6 +616,10 @@ pub unsafe extern "C" fn kjcore_document_open_kjd(pointer: *const u8, length: us
         Ok(document) => document,
         Err(error) => return fail_model(error),
     };
+    publish_document(document)
+}
+
+fn publish_document(document: CadDocument) -> i32 {
     let handle = DOCUMENTS.with(|documents| {
         let mut documents = documents.borrow_mut();
         if let Some((index, slot)) = documents
@@ -629,6 +641,85 @@ pub unsafe extern "C" fn kjcore_document_open_kjd(pointer: *const u8, length: us
     }
     succeed();
     handle as i32
+}
+
+/// Import handles have their own namespace and never refer to a live document.
+/// # Safety
+/// The supplied range must be readable for the duration of the call.
+#[no_mangle]
+pub unsafe extern "C" fn kjcore_document_import_begin(
+    pointer: *const u8,
+    length: usize,
+    count: u32,
+) -> i32 {
+    let pending = match utf8_from_raw(pointer, length)
+        .and_then(|text| CadDocumentImport::begin(&text, count as usize))
+    {
+        Ok(pending) => pending,
+        Err(error) => return fail_model(error),
+    };
+    IMPORTS.with(|imports| {
+        let mut imports = imports.borrow_mut();
+        let Some(handle) = imports.last.checked_add(1) else {
+            return fail_model(CadModelError::InvalidOperation(
+                "import handles exhausted".into(),
+            ));
+        };
+        imports.last = handle;
+        imports.pending.insert(handle as u32, pending);
+        succeed();
+        handle
+    })
+}
+
+fn missing_import(handle: u32) -> CadModelError {
+    CadModelError::MissingObject(format!("import:{handle}"))
+}
+
+/// A failed append releases the entire staging area, including earlier batches.
+/// # Safety
+/// The supplied range must be readable for the duration of the call.
+#[no_mangle]
+pub unsafe extern "C" fn kjcore_document_import_append(
+    handle: u32,
+    pointer: *const u8,
+    length: usize,
+) -> i32 {
+    IMPORTS.with(|imports| {
+        let mut imports = imports.borrow_mut();
+        let Some(import) = imports.pending.get_mut(&handle) else {
+            return fail_model(missing_import(handle));
+        };
+        match utf8_from_raw(pointer, length).and_then(|text| import.append(&text)) {
+            Ok(()) => {
+                succeed();
+                1
+            }
+            Err(error) => {
+                imports.pending.remove(&handle);
+                fail_model(error)
+            }
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn kjcore_document_import_finish(handle: u32) -> i32 {
+    let pending = IMPORTS.with(|imports| imports.borrow_mut().pending.remove(&handle));
+    match pending
+        .ok_or_else(|| missing_import(handle))
+        .and_then(CadDocumentImport::finish)
+    {
+        Ok(doc) => publish_document(doc),
+        Err(error) => fail_model(error),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn kjcore_document_import_abort(handle: u32) -> i32 {
+    let removed = IMPORTS.with(|imports| imports.borrow_mut().pending.remove(&handle));
+    succeed();
+    i32::from(removed.is_some())
 }
 
 #[no_mangle]
@@ -728,6 +819,53 @@ pub unsafe extern "C" fn kjcore_document_commit_kjd(
             succeed();
             1
         }
+        Err(error) => fail_model(error),
+    }
+}
+
+/// Read a bounded page of an already validated session.
+/// # Safety
+/// The supplied range must be readable for the duration of the call.
+#[no_mangle]
+pub unsafe extern "C" fn kjcore_document_export_page(
+    handle: u32,
+    pointer: *const u8,
+    length: usize,
+) -> i32 {
+    match with_document(handle, |doc| {
+        doc.export_page(&utf8_from_raw(pointer, length)?)
+    }) {
+        Ok(page) => store_bytes(page.into_bytes()),
+        Err(error) => fail_model(error),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn kjcore_document_object_delta_version() -> u32 {
+    1
+}
+
+/// Return a canonical JSON receipt for the changed records or a negative error.
+/// # Safety
+/// The supplied range must be readable for the duration of the call.
+#[no_mangle]
+pub unsafe extern "C" fn kjcore_document_commit_object_delta(
+    handle: u32,
+    pointer: *const u8,
+    length: usize,
+    expected_revision: f64,
+) -> i32 {
+    if !(0.0..9_007_199_254_740_991.0).contains(&expected_revision)
+        || expected_revision.fract() != 0.0
+    {
+        return fail_model(CadModelError::InvalidOperation(
+            "invalid base revision".into(),
+        ));
+    }
+    match with_document_mut(handle, |doc| {
+        doc.commit_object_delta(expected_revision as u64, &utf8_from_raw(pointer, length)?)
+    }) {
+        Ok(receipt) => store_bytes(receipt.into_bytes()),
         Err(error) => fail_model(error),
     }
 }

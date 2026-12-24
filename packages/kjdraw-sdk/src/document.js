@@ -4,11 +4,62 @@ import { KJEventBus } from './events.js';
 import { KJRevisionConflictError, KJTransactionError, KJValidationError } from './errors.js';
 import { createEmptyDocumentState, migrateDocumentState, validateDocumentState } from './schema.js';
 import { KJTransaction } from './transaction.js';
+import { KJCoreDocumentSession } from './kernel/wasm-document.js';
 import { createId } from './ids.js';
 import { canonicalStringify, clone, deepFreeze, nowIso, stableHash } from './utils.js';
 export const KJ_DOCUMENT_HISTORY_ARCHIVE_SCHEMA = 'com.kanjie.kjdraw.document-history@1';
 export const KJ_DOCUMENT_HISTORY_ARCHIVE_LIMIT = 50;
 export const KJ_DOCUMENT_HISTORY_ARCHIVE_MAX_BYTES = 16777216;
+function normalizeNativeObject(object) {
+    object.handle = object.handle.replace(/[a-z]/g, (value)=>value.toUpperCase());
+    object.type = object.type.replace(/[a-z]/g, (value)=>value.toUpperCase());
+    for (const [key, value] of Object.entries({
+        ownerId: null,
+        name: null,
+        payload: {},
+        extension: {},
+        erased: false,
+        source: null
+    })){
+        if (!Object.hasOwn(object, key)) object[key] = value;
+    }
+}
+function objectDelta(before, after) {
+    const { objects: old, revisions, revision, metadata, header, ...rest } = before;
+    const { objects: current, revisions: history, revision: next, metadata: newMeta, header: newHeader, ...other } = after;
+    const record = history.at(-1);
+    if (next !== revision + 1 || record?.revision !== next || history.length !== revisions.length + 1 || revisions.some((entry, i)=>entry !== history[i]) || canonicalStringify(rest) !== canonicalStringify(other)) return null;
+    const objects = Object.create(null);
+    for (const id of Object.keys(current)){
+        if (old[id] !== current[id]) objects[id] = current[id];
+    }
+    for (const id of Object.keys(old))if (!Object.hasOwn(current, id)) objects[id] = null;
+    const delta = {
+        documentId: after.documentId,
+        revision: next,
+        record,
+        objects
+    };
+    if (canonicalStringify(header) !== canonicalStringify(newHeader)) delta.header = newHeader;
+    if (canonicalStringify(metadata) !== canonicalStringify(newMeta)) delta.metadata = newMeta;
+    return delta;
+}
+function applyReceipt(candidate, sent, received) {
+    const expected = JSON.parse(sent);
+    for (const object of Object.values(expected.objects))if (object) normalizeNativeObject(object);
+    const accepted = JSON.parse(received);
+    if (canonicalStringify(accepted) !== canonicalStringify(expected)) {
+        throw new KJValidationError('Authoritative backend returned a mismatched object delta');
+    }
+    for (const [id, object] of Object.entries(accepted.objects)){
+        if (object) candidate.objects[id] = object;
+    }
+    if (accepted.header) candidate.header = accepted.header;
+    if (accepted.metadata) candidate.metadata = accepted.metadata;
+    candidate.revisions[candidate.revisions.length - 1] = accepted.record;
+    validateDocumentState(candidate);
+    return candidate;
+}
 function contentForFingerprint(state) {
     return {
         ...state,
@@ -321,12 +372,30 @@ export class KJDocument {
             throwOnError: false
         });
     }
+    objectBatches(batchSize = 512) {
+        if (!Number.isSafeInteger(batchSize) || batchSize < 1) throw new KJValidationError('Invalid object batch size');
+        const { objects, ...metadata } = this.#state;
+        const keys = Object.keys(objects);
+        function* batches() {
+            for(let start = 0; start < keys.length; start += batchSize){
+                yield Object.fromEntries(keys.slice(start, start + batchSize).map((id)=>[
+                        id,
+                        clone(objects[id])
+                    ]));
+            }
+        }
+        return {
+            metadata: clone(metadata),
+            objectCount: keys.length,
+            batches: batches()
+        };
+    }
     bindAuthority(session) {
         if (!session || typeof session.commit !== 'function' || typeof session.serialize !== 'function' || typeof session.close !== 'function') {
             throw new KJValidationError('Document authority must expose commit, serialize and close');
         }
         try {
-            const source = session.serialize();
+            const source = session instanceof KJCoreDocumentSession ? session.readState() : session.serialize();
             const accepted = typeof source === 'string' ? JSON.parse(source) : source;
             validateDocumentState(accepted);
             if (accepted.documentId !== this.id || Number(accepted.revision) !== this.revision) {
@@ -595,8 +664,19 @@ export class KJDocument {
         if (!this.#authority) return candidate;
         const authority = this.#authority;
         const sourceState = this.#state;
-        const serialized = canonicalStringify(candidate) ?? '';
         try {
+            if (authority instanceof KJCoreDocumentSession && authority.supportsObjectDelta) {
+                const delta = objectDelta(sourceState, candidate);
+                if (delta) {
+                    const request = canonicalStringify(delta);
+                    const receipt = authority.commitObjectDelta(request, expectedRevision);
+                    if (this.#authority !== authority || this.#state !== sourceState) {
+                        throw new KJValidationError('Object delta belongs to an obsolete document session');
+                    }
+                    return applyReceipt(candidate, request, receipt);
+                }
+            }
+            const serialized = canonicalStringify(candidate) ?? '';
             const acceptedSource = await authority.commit(serialized, expectedRevision);
             if (this.#authority !== authority || this.#state !== sourceState) {
                 throw new KJValidationError('Authoritative backend response belongs to an obsolete document session');
@@ -620,20 +700,7 @@ export class KJDocument {
     }
     #canonicalAuthorityCandidate(serialized) {
         const normalized = JSON.parse(serialized);
-        for (const object of Object.values(normalized.objects)){
-            object.handle = object.handle.replace(/[a-z]/g, (value)=>value.toUpperCase());
-            object.type = object.type.replace(/[a-z]/g, (value)=>value.toUpperCase());
-            for (const [key, value] of Object.entries({
-                ownerId: null,
-                name: null,
-                payload: {},
-                extension: {},
-                erased: false,
-                source: null
-            })){
-                if (!Object.hasOwn(object, key)) object[key] = value;
-            }
-        }
+        for (const object of Object.values(normalized.objects))normalizeNativeObject(object);
         for (const table of Object.values(normalized.tables))if (!Object.hasOwn(table, 'currentId')) table.currentId = null;
         if (!Object.hasOwn(normalized, 'opaquePayloads')) normalized.opaquePayloads = {};
         if (!Object.hasOwn(normalized, 'revisions')) normalized.revisions = [];

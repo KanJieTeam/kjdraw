@@ -221,7 +221,7 @@ export class KJDrawSDK {
     attachDocument(document) {
         if (!(document instanceof KJDocument)) throw new KJValidationError('Expected a KJDocument');
         if (this.documentAuthority && !document.hasAuthoritativeBackend) {
-            document.bindAuthority(this.documentAuthority.open(document.serialize()));
+            this.#bindDocument(document, this.documentAuthority);
         }
         this.documents.set(document.id, document);
         if (!this.selections.has(document.id)) this.selections.set(document.id, new KJSelectionManager(document));
@@ -254,6 +254,10 @@ export class KJDrawSDK {
     getSelectionManager(documentId = this.activeDocumentId) {
         return documentId === null ? null : this.selections.get(String(documentId)) ?? null;
     }
+    #bindDocument(document, authority) {
+        const session = authority.openBatches ? authority.openBatches(document.objectBatches()) : authority.open(document.serialize());
+        document.bindAuthority(session);
+    }
     setDocumentAuthority(authority) {
         if (!authority || authority.authoritative !== true || typeof authority.open !== 'function') {
             throw new KJValidationError('An authoritative document provider is required');
@@ -262,7 +266,7 @@ export class KJDrawSDK {
         try {
             for (const document of this.documents.values()){
                 if (document.hasAuthoritativeBackend) continue;
-                document.bindAuthority(authority.open(document.serialize()));
+                this.#bindDocument(document, authority);
                 newlyBound.push(document);
             }
             this.documentAuthority = authority;

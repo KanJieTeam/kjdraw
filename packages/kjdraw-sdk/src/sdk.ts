@@ -4,6 +4,7 @@ import { buildSDKCapabilityManifest } from './capabilities.js'
 import { KJCommandRegistry, registerCoreCommands } from './commands.js'
 import type { KJCommandArguments, KJCommandDefinition, KJCommandInputContext, KJRegisteredCommand } from './commands.js'
 import { KJDocument } from './document.js'
+import type { KJCoreDocumentBatches } from './kernel/wasm-document.js'
 import type { KJDocumentAuthority, KJDocumentConstructorOptions } from './document.js'
 import { createDXFFileAdapter } from './dxf-adapter.js'
 import { createDwgConversionFileAdapter } from './dwg-conversion.js'
@@ -52,6 +53,7 @@ import { KJDRAW_VERSION } from './version.js'
 export interface KJDocumentAuthorityProvider {
   readonly authoritative: true
   open(source: string): KJDocumentAuthority
+  openBatches?(source: KJCoreDocumentBatches): KJDocumentAuthority
 }
 
 export interface KJDrawSDKOptions {
@@ -360,7 +362,7 @@ export class KJDrawSDK {
   attachDocument(document: KJDocument): KJDocument {
     if (!(document instanceof KJDocument)) throw new KJValidationError('Expected a KJDocument')
     if (this.documentAuthority && !document.hasAuthoritativeBackend) {
-      document.bindAuthority(this.documentAuthority.open(document.serialize()))
+      this.#bindDocument(document, this.documentAuthority)
     }
     this.documents.set(document.id, document)
     if (!this.selections.has(document.id)) this.selections.set(document.id, new KJSelectionManager(document))
@@ -394,6 +396,13 @@ export class KJDrawSDK {
     return documentId === null ? null : this.selections.get(String(documentId)) ?? null
   }
 
+  #bindDocument(document: KJDocument, authority: KJDocumentAuthorityProvider): void {
+    const session = authority.openBatches
+      ? authority.openBatches(document.objectBatches())
+      : authority.open(document.serialize())
+    document.bindAuthority(session)
+  }
+
   setDocumentAuthority(authority: KJDocumentAuthorityProvider): KJDocumentAuthorityProvider {
     if (!authority || authority.authoritative !== true || typeof authority.open !== 'function') {
       throw new KJValidationError('An authoritative document provider is required')
@@ -402,7 +411,7 @@ export class KJDrawSDK {
     try {
       for (const document of this.documents.values()) {
         if (document.hasAuthoritativeBackend) continue
-        document.bindAuthority(authority.open(document.serialize()))
+        this.#bindDocument(document, authority)
         newlyBound.push(document)
       }
       this.documentAuthority = authority
