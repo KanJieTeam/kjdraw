@@ -34,11 +34,11 @@
   },
   "sources": {
     "runtime/kjcore-rs/Cargo.toml": "0c9f4153046f58412cdb4e64e1d490859708df8498309ac09e4c8e5737c4b6c5",
-    "runtime/kjcore-rs/Cargo.lock": "7af703011be049b3f46641cabaefffd61383013d746ecc0741496f1103632c66",
-    "runtime/kjcore-rs/crates/kjcontour-wasm/Cargo.toml": "9f56cf49e19e29255d9d03233e27dc600878727aeb79f1d3e9b0634bff05b442",
+    "runtime/kjcore-rs/Cargo.lock": "4459741374534bbb1e06beb0f51f96167b442fea290d354a0aa948b614dab074",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/Cargo.toml": "ef64300834b534b308527df2d486ae8cc4b747ce00002dab25c81b55179ddb02",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/lib.rs": "cbcc77d1bba303a59440b3c9f1dddba449f7d7b7eeccfd625466cedbaf8a6153",
     "scripts/build-contour-wasm.mjs": "1452e5efedee4e18604d92965431ef1d92e6a07c538a9e1e431298ecf82a79e9"
   },
-  "licensesSha256": "62c253010e057a88fb462c969a2258741a3623924adb534e73ab98549862acbc",
-  "sha256": "48c2835231a1f5fad2ef6f584efab00e91419226a1e492c97099105d89e67f33"
+  "licensesSha256": "b50533042045984033d7e201333ca47f32181145d5da814166fccfb59aa92f1d",
+  "sha256": "15dea088b424be19d10f54ac0db41f636176f2fd633da75f6812dda49a594200"
 }
