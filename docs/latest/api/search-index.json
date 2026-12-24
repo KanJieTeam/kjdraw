@@ -2,7 +2,7 @@
   "schema": "com.kanjie.kjdraw.api-search-index@1",
   "package": "@kanjieteam/kjdraw",
   "version": "1.0.0",
-  "sourceDigest": "sha256:17143d57dfdf5fd9aa13a484e3151ae33b4afb53afba22594451facc9978f2e3",
+  "sourceDigest": "sha256:1760eaef051a78f1e42509bc8b9226c4c1454d89478ad9ed680d09a5486488e0",
   "entries": [
     {
       "name": "KJPlanarBoundary",
@@ -3634,7 +3634,7 @@
       "module": "@kanjieteam/kjdraw/core",
       "href": "./api/reference/#core-interface-kjdocumentchangepayload",
       "anchor": "core-interface-kjdocumentchangepayload",
-      "summary": "export interface KJDocumentChangePayload { document: ReadonlyDeep<KJDocumentState>; revision: ReadonlyDeep<KJRevisionRecord> | undefined; history: Readonly<KJDocumentHistory>; }"
+      "summary": "export interface KJDocumentChangePayload { /** Present for verified in-place updates with unchanged entity membership. */ readonly changedEntityIds?: readonly string[]; document: ReadonlyDeep<KJDocumentState>; revision: "
     },
     {
       "name": "KJDocumentClosedEvent",
@@ -10314,7 +10314,7 @@
       "module": "@kanjieteam/kjdraw",
       "href": "./api/reference/#root-interface-kjdocumentchangepayload",
       "anchor": "root-interface-kjdocumentchangepayload",
-      "summary": "export interface KJDocumentChangePayload { document: ReadonlyDeep<KJDocumentState>; revision: ReadonlyDeep<KJRevisionRecord> | undefined; history: Readonly<KJDocumentHistory>; }"
+      "summary": "export interface KJDocumentChangePayload { /** Present for verified in-place updates with unchanged entity membership. */ readonly changedEntityIds?: readonly string[]; document: ReadonlyDeep<KJDocumentState>; revision: "
     },
     {
       "name": "KJDocumentClosedEvent",
@@ -15218,7 +15218,7 @@
       "module": "@kanjieteam/kjdraw/document",
       "href": "./api/reference/#document-interface-kjdocumentchangepayload",
       "anchor": "document-interface-kjdocumentchangepayload",
-      "summary": "export interface KJDocumentChangePayload { document: ReadonlyDeep<KJDocumentState>; revision: ReadonlyDeep<KJRevisionRecord> | undefined; history: Readonly<KJDocumentHistory>; }"
+      "summary": "export interface KJDocumentChangePayload { /** Present for verified in-place updates with unchanged entity membership. */ readonly changedEntityIds?: readonly string[]; document: ReadonlyDeep<KJDocumentState>; revision: "
     },
     {
       "name": "KJDocumentConstructorOptions",

@@ -102,7 +102,51 @@ export interface KJCanvasPreviewResource { readonly id: string; readonly payload
 type Point2 = readonly [number, number]
 type Point3 = readonly [number, number, number]
 type Bounds2 = readonly [number, number, number, number]
-type KJCanvasSpatialScene = { document: KJDocument; revision: number; spaceId: string; entities: ReadonlyArray<KJReadonlyObjectRecord>; bounds: ReadonlyArray<Bounds2 | null>; globals: readonly number[]; buckets: ReadonlyMap<number, readonly number[]>; divisions: number; extent: Bounds2 }
+type KJCanvasSpatialScene = {
+  document: KJDocument
+  revision: number
+  spaceId: string
+  entities: KJReadonlyObjectRecord[]
+  positions: Map<string, number>
+  bounds: (Bounds2 | null)[]
+  globals: number[]
+  buckets: number[][]
+  divisions: number
+  extent: Bounds2
+  outside: number
+}
+
+function cell(value: number, min: number, max: number, divisions: number): number {
+  return Math.max(0, Math.min(divisions - 1, Math.floor((value - min) / (max - min) * divisions)))
+}
+
+function changeMembership(indices: number[], index: number, add: boolean): void {
+  if (add) indices.push(index)
+  else {
+    const position = indices.indexOf(index)
+    if (position >= 0) indices.splice(position, 1)
+  }
+}
+
+// Cell membership is independent of draw order. Out-of-grid moves stay in
+// the global candidate list until a rebuild, so even distant edits can be hit.
+function indexBounds(scene: KJCanvasSpatialScene, index: number, add: boolean): void {
+  const box = scene.bounds[index]
+  if (!box) return changeMembership(scene.globals, index, add)
+  const [minX, minY, maxX, maxY] = scene.extent
+  if (box[0] < minX || box[1] < minY || box[2] > maxX || box[3] > maxY) {
+    scene.outside += add ? 1 : -1
+    return changeMembership(scene.globals, index, add)
+  }
+  const n = scene.divisions
+  const x0 = cell(box[0], minX, maxX, n), x1 = cell(box[2], minX, maxX, n)
+  const y0 = cell(box[1], minY, maxY, n), y1 = cell(box[3], minY, maxY, n)
+  if ((x1 - x0 + 1) * (y1 - y0 + 1) > 256) return changeMembership(scene.globals, index, add)
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    const bucket = scene.buckets[y * n + x] ??= []
+    changeMembership(bucket, index, add)
+  }
+}
 type HatchRaster = { source: HTMLCanvasElement | OffscreenCanvas | null; x: number; y: number; width: number; height: number; reason?: KJHatchCoverageReason | 'pixel-budget' | 'canvas-unavailable' }
 type HatchRasterCacheEntry = { payload: Readonly<Record<string, unknown>>; key: string; raster: HatchRaster; bytes: number }
 type HatchProjectionIdentity = { payload: Readonly<Record<string, unknown>>; instanceKey: string; dimension?: ReturnType<typeof projectDimension>; dimensionMatrix?: readonly number[]; matrix?: readonly number[] }
@@ -405,14 +449,20 @@ export class KJCanvasRenderer {
   get selection(): readonly string[] { return Object.freeze([...this.#selection]) }
   get report(): Readonly<KJCanvasRenderReport> { return this.#report }
 
-  setDocument(document: KJDocument | null): this {
+  /** Optionally fit the incoming drawing before painting the first frame. */
+  setDocument(document: KJDocument | null, options: { fit?: boolean; spaceId?: string | null } = {}): this {
     this.#disposeDocument?.()
     this.#disposeDocument = null
     this.#document = document
+    if (options.spaceId !== undefined) this.#spaceId = options.spaceId
     this.#spatialScene = null
     this.#boundsCache = new WeakMap()
     this.#hatchRasterCache = []
     if (document) this.#disposeDocument = document.on('document:change', event => {
+      if (event.changedEntityIds?.length && this.#updateScene(document, event.changedEntityIds)) {
+        this.render()
+        return
+      }
       this.#spatialScene = null
       const operations = Array.isArray(event.revision?.operations) ? event.revision.operations : []
       const active = this.#spaceId ?? document.spaces.modelSpaceId
@@ -433,6 +483,7 @@ export class KJCanvasRenderer {
       this.render()
     })
     this.#selection.clear()
+    if (document && options.fit) return this.fit()
     this.render()
     return this
   }
@@ -508,27 +559,31 @@ export class KJCanvasRenderer {
     const unboundedOrigins: Point2[] = []
     const scene = this.#sceneProvider ? null : this.#defaultScene()
     const source = scene?.entities ?? this.#entities()
-    const values: Point2[] = []
     const paper = this.#paperSheet()
-    if (paper) values.push([0, 0], [paper.width, paper.height])
-    source.forEach((entity, index) => {
-        const layer = layers.get(String(entity.payload.layerId ?? ''))
-        if (entity.payload.visible === false || layer?.visible === false || layer?.frozen === true) return
-        const bounds = scene?.bounds[index]
-        if (bounds) values.push([bounds[0], bounds[1]], [bounds[2], bounds[3]])
-        else values.push(...this.#fitPoints(entity, 0, unboundedOrigins))
-      })
-    if (!values.length) {
-      // Infinite geometry has no finite extent. Center one visible guide without
-      // changing zoom; its arbitrary origin must not shrink finite drawing content.
+    let minX = paper ? 0 : Infinity, minY = minX
+    let maxX = paper?.width ?? -Infinity, maxY = paper?.height ?? -Infinity
+    // Fold bounds directly, without creating two temporary points per entity.
+    for (let index = 0; index < source.length; index++) {
+      const entity = source[index]!
+      const layer = layers.get(String(entity.payload.layerId ?? ''))
+      if (entity.payload.visible === false || layer?.visible === false || layer?.frozen === true) continue
+      const bounds = scene?.bounds[index]
+      if (bounds) {
+        minX = Math.min(minX, bounds[0]); minY = Math.min(minY, bounds[1])
+        maxX = Math.max(maxX, bounds[2]); maxY = Math.max(maxY, bounds[3])
+      } else for (const [x, y] of this.#fitPoints(entity, 0, unboundedOrigins)) {
+        minX = Math.min(minX, x); minY = Math.min(minY, y)
+        maxX = Math.max(maxX, x); maxY = Math.max(maxY, y)
+      }
+    }
+    if (minX === Infinity) {
+      // Infinite geometry has no finite extent. Preserve zoom for guides.
       this.camera.centerX = unboundedOrigins[0]?.[0] ?? 50
       this.camera.centerY = unboundedOrigins[0]?.[1] ?? 40
       if (!unboundedOrigins.length) this.camera.scale = 4
       this.#fittedCamera = { ...this.camera }
       return this.render(), this
     }
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
-    for (const [x, y] of values) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y) }
     this.camera.centerX = (minX + maxX) / 2
     this.camera.centerY = (minY + maxY) / 2
     this.camera.scale = Math.max(1e-7, Math.min(
@@ -681,42 +736,66 @@ export class KJCanvasRenderer {
     if (paper) this.#drawPaperSheet(paper)
     const candidates = this.#entities(this.#visibleBounds())
     const sceneTotal = this.#sceneProvider ? candidates.length : this.#defaultScene().entities.length
-    const entities: KJReadonlyObjectRecord[] = [], detailEntities: KJReadonlyObjectRecord[] = []
-    for (const entity of candidates) {
-      if (sceneTotal < 1000 || this.#selection.has(entity.id) || this.#detailVisible(entity)) entities.push(entity)
-      else detailEntities.push(entity)
-    }
-    const detailCulled = detailEntities.length
+    const detailEntities: KJReadonlyObjectRecord[] = []
     const layers = new Map(document.getTable('layers')?.records.map(layer => [layer.id, layer.payload]) ?? [])
     const drawingTheme: KJCanvasTheme = paper ? 'light' : this.#theme
     const palette = drawingTheme === 'dark' ? DARK_PALETTE : LIGHT_PALETTE
     let rendered = 0, approximated = 0, hidden = 0
     const approximateTypes = new Set<string>()
     const unsupported = new Set<string>()
-    for (const entity of entities) {
-      const layer = layers.get(String(entity.payload.layerId ?? ''))
-      if (attributeHidden(entity) || entity.payload.visible === false || layer?.visible === false || layer?.frozen === true || this.#plotMode && entity.type !== 'VIEWPORT' && layer?.plottable === false) { hidden += 1; continue }
-      const color = this.#selection.has(entity.id)
-        ? this.#selectionColor ?? (this.#theme === 'dark' ? '#b9ff72' : '#0b67e3')
-        : this.#color(entity, layer) ?? palette[colorIndex(layer?.color)]!
-      const textBefore = this.#textDrawCount
-      if (this.#drawEntity(entity, color, 0, this.#selection.has(entity.id))) {
-        rendered += 1
-        if (APPROXIMATE_TYPES.has(entity.type) || this.#textDrawCount > textBefore || entity.type === 'VIEWPORT' && this.#viewportDiagnostics.at(-1)?.approximated) { approximated += 1; approximateTypes.add(entity.type) }
+    let previous: KJReadonlyObjectRecord['payload'] | null = null
+    try {
+      for (const entity of candidates) {
+        const selected = this.#selection.has(entity.id)
+        if (sceneTotal >= 1000 && !selected && !this.#detailVisible(entity)) {
+          detailEntities.push(entity)
+          continue
+        }
+        const payload = entity.payload, layer = layers.get(String(payload.layerId ?? ''))
+        if (attributeHidden(entity) || payload.visible === false || layer?.visible === false || layer?.frozen === true || this.#plotMode && entity.type !== 'VIEWPORT' && layer?.plottable === false) { hidden += 1; continue }
+        // Adjacent primitives can reuse the Canvas state. Still begin and stroke
+        // each path individually for exact alpha blending, caps and dash phase.
+        const simple = !selected && layer && (entity.type === 'LINE' || entity.type === 'CIRCLE' || entity.type === 'ARC')
+        if (previous && (!simple || previous.layerId !== payload.layerId || previous.color !== payload.color ||
+            previous.trueColor !== payload.trueColor || previous.lineweight !== payload.lineweight ||
+            previous.transparency !== payload.transparency || previous.linetypeId !== payload.linetypeId ||
+            previous.linetypeName !== payload.linetypeName || previous.linetypeScale !== payload.linetypeScale)) {
+          context.restore()
+          previous = null
+        }
+        if (simple) {
+          if (!previous) {
+            if (!this.#beginStroke(entity, this.#color(entity, layer), layer, layer.transparency)) { unsupported.add(entity.type); continue }
+            previous = payload
+          }
+          if (this.#strokePrimitive(entity)) rendered++
+          else unsupported.add(entity.type)
+          continue
+        }
+        const color = selected
+          ? this.#selectionColor ?? (this.#theme === 'dark' ? '#b9ff72' : '#0b67e3')
+          : this.#color(entity, layer) ?? palette[colorIndex(layer?.color)]!
+        const textBefore = this.#textDrawCount
+        if (this.#drawEntity(entity, color, 0, selected)) {
+          rendered += 1
+          if (APPROXIMATE_TYPES.has(entity.type) || this.#textDrawCount > textBefore || entity.type === 'VIEWPORT' && this.#viewportDiagnostics.at(-1)?.approximated) { approximated += 1; approximateTypes.add(entity.type) }
+        } else unsupported.add(entity.type)
       }
-      else unsupported.add(entity.type)
+    } finally {
+      if (previous) context.restore()
     }
+    const detailCulled = detailEntities.length, considered = candidates.length - detailCulled
     const overview = this.#drawOverview(detailEntities, layers)
     this.#report = Object.freeze({
       total: sceneTotal,
-      culled: Math.max(0, sceneTotal - entities.length),
+      culled: Math.max(0, sceneTotal - considered),
       detailCulled,
       overviewEntities: overview.entities,
       overviewPixels: overview.pixels,
       rendered,
       approximated,
       hidden,
-      unsupported: entities.length - rendered - hidden,
+      unsupported: considered - rendered - hidden,
       approximateTypes: Object.freeze([...new Set([...approximateTypes, ...this.#drawnTextTypes])].sort()),
       unsupportedTypes: Object.freeze([...unsupported].sort()),
       hatchDiagnostics: Object.freeze(this.#hatchDiagnostics.map(item => Object.freeze(item))),
@@ -898,58 +977,73 @@ export class KJCanvasRenderer {
     return { entities: visible, pixels: occupied.size }
   }
 
+  #bounds(document: KJDocument, entity: KJReadonlyObjectRecord): Bounds2 | null {
+    const cached = this.#boundsCache.get(entity)
+    if (cached !== undefined) return cached
+    // The axis extrema of these common model-space primitives are exact.
+    const payload = entity.payload
+    let box: Bounds2 | undefined
+    if (entity.type === 'LINE') {
+      const a = point2(payload.start), b = point2(payload.end)
+      if (a && b) box = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])]
+    } else if (entity.type === 'CIRCLE') {
+      const center = point2(payload.center), r = finite(payload.radius)
+      if (center && r > 0) box = [center[0] - r, center[1] - r, center[0] + r, center[1] + r]
+    }
+    if (!box) return displayedEntityBounds(document, entity, this.#boundsCache)
+    this.#boundsCache.set(entity, box)
+    return box
+  }
+
+  #updateScene(document: KJDocument, ids: readonly string[]): boolean {
+    const scene = this.#spatialScene
+    if (!scene || scene.document !== document || scene.revision + 1 !== document.revision || scene.spaceId !== this.#activeSpaceId()) return false
+    // Only the document can certify that order, ownership and resources are
+    // unchanged. A block definition edit can affect many visible INSERTs.
+    for (const id of ids) {
+      const index = scene.positions.get(id), entity = document.getObject(id)
+      if (index === undefined || !entity || entity.ownerId !== scene.spaceId || entity.type !== scene.entities[index]!.type) return false
+      indexBounds(scene, index, false)
+      scene.entities[index] = entity
+      scene.bounds[index] = this.#bounds(document, entity)
+      indexBounds(scene, index, true)
+    }
+    if (scene.outside > 256) return false
+    scene.revision = document.revision
+    return true
+  }
+
   #defaultScene(): KJCanvasSpatialScene {
     const document = this.#document
     if (!document) throw new Error('A document is required for the default canvas scene')
     const spaceId = this.#activeSpaceId()
     if (this.#spatialScene?.document === document && this.#spatialScene.revision === document.revision && this.#spatialScene.spaceId === spaceId) return this.#spatialScene
 
-    const entities = document.listEntities({ ownerId: spaceId }).filter(entity => !isAttachedAttribute(entity))
-    const bounds = entities.map(entity => {
-      const cached = this.#boundsCache.get(entity as object)
-      if (cached !== undefined || this.#boundsCache.has(entity as object)) return cached ?? null
-      return displayedEntityBounds(document, entity, this.#boundsCache)
-    })
+    const entities: KJReadonlyObjectRecord[] = [], bounds: (Bounds2 | null)[] = []
+    const positions = new Map<string, number>()
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
-    for (const value of bounds) if (value) {
-      minX = Math.min(minX, value[0]); minY = Math.min(minY, value[1])
-      maxX = Math.max(maxX, value[2]); maxY = Math.max(maxY, value[3])
+    for (const entity of document.listEntities({ ownerId: spaceId })) {
+      if (isAttachedAttribute(entity)) continue
+      positions.set(entity.id, entities.length)
+      entities.push(entity)
+      const value = this.#bounds(document, entity)
+      bounds.push(value)
+      if (value) {
+        minX = Math.min(minX, value[0]); minY = Math.min(minY, value[1])
+        maxX = Math.max(maxX, value[2]); maxY = Math.max(maxY, value[3])
+      }
     }
     if (!Number.isFinite(minX)) minX = minY = 0, maxX = maxY = 1
     if (maxX <= minX) maxX = minX + 1
     if (maxY <= minY) maxY = minY + 1
-    const extent: Bounds2 = [minX, minY, maxX, maxY]
-    const divisions = Math.max(1, Math.min(128, Math.ceil(Math.sqrt(Math.max(1, entities.length) / 8))))
-    const cells = new Map<number, number[]>()
-    const globals: number[] = []
-    const cellX = (value: number) => Math.max(0, Math.min(divisions - 1, Math.floor((value - minX) / (maxX - minX) * divisions)))
-    const cellY = (value: number) => Math.max(0, Math.min(divisions - 1, Math.floor((value - minY) / (maxY - minY) * divisions)))
-    bounds.forEach((value, index) => {
-      if (!value) { globals.push(index); return }
-      const x0 = cellX(value[0]), x1 = cellX(value[2]), y0 = cellY(value[1]), y1 = cellY(value[3])
-      // Very large geometry is cheaper to test once per query than to store
-      // in thousands of cells.
-      if ((x1 - x0 + 1) * (y1 - y0 + 1) > 256) { globals.push(index); return }
-      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-        const key = y * divisions + x, bucket = cells.get(key)
-        if (bucket) bucket.push(index)
-        else cells.set(key, [index])
-      }
-    })
-    const buckets = new Map<number, readonly number[]>()
-    for (const [key, value] of cells) buckets.set(key, Object.freeze(value))
-    this.#spatialScene = {
-      document,
-      revision: document.revision,
-      spaceId,
-      entities: Object.freeze(entities),
-      bounds: Object.freeze(bounds),
-      globals: Object.freeze(globals),
-      buckets,
-      divisions,
-      extent,
+    const divisions = Math.max(1, Math.min(128, Math.ceil(Math.sqrt(entities.length / 8))))
+    const scene: KJCanvasSpatialScene = {
+      document, revision: document.revision, spaceId, entities, positions, bounds,
+      globals: [], buckets: [], divisions, extent: [minX, minY, maxX, maxY], outside: 0,
     }
-    return this.#spatialScene
+    for (let index = 0; index < entities.length; index++) indexBounds(scene, index, true)
+    this.#spatialScene = scene
+    return scene
   }
 
   #entities(bounds?: Bounds2): ReadonlyArray<KJReadonlyObjectRecord> {
@@ -961,12 +1055,20 @@ export class KJCanvasRenderer {
     if (!bounds) return scene.entities
     const [minX, minY, maxX, maxY] = scene.extent
     const intersects = (value: Bounds2) => value[2] >= bounds[0] && value[0] <= bounds[2] && value[3] >= bounds[1] && value[1] <= bounds[3]
+    if (!scene.outside && bounds[0] <= minX && bounds[1] <= minY && bounds[2] >= maxX && bounds[3] >= maxY) return scene.entities
+    const n = scene.divisions
     const selected = new Set<number>(scene.globals)
-    if (bounds[2] >= minX && bounds[0] <= maxX && bounds[3] >= minY && bounds[1] <= maxY) {
-      const cellX = (value: number) => Math.max(0, Math.min(scene.divisions - 1, Math.floor((value - minX) / (maxX - minX) * scene.divisions)))
-      const cellY = (value: number) => Math.max(0, Math.min(scene.divisions - 1, Math.floor((value - minY) / (maxY - minY) * scene.divisions)))
-      const x0 = cellX(bounds[0]), x1 = cellX(bounds[2]), y0 = cellY(bounds[1]), y1 = cellY(bounds[3])
-      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) for (const index of scene.buckets.get(y * scene.divisions + x) ?? []) selected.add(index)
+    if (intersects(scene.extent)) {
+      const x0 = cell(bounds[0], minX, maxX, n), x1 = cell(bounds[2], minX, maxX, n)
+      const y0 = cell(bounds[1], minY, maxY, n), y1 = cell(bounds[3], minY, maxY, n)
+      // Wide queries are cheaper as an ordered scan than sorting bucket hits.
+      if ((x1 - x0 + 1) * (y1 - y0 + 1) * 4 >= n * n) {
+        return scene.entities.filter((_, index) => !scene.bounds[index] || intersects(scene.bounds[index]!))
+      }
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const bucket = scene.buckets[y * n + x]
+        if (bucket) for (const index of bucket) selected.add(index)
+      }
     }
     return [...selected].sort((a, b) => a - b).filter(index => scene.bounds[index] === null || intersects(scene.bounds[index]!)).map(index => scene.entities[index]!)
   }
@@ -1061,6 +1163,53 @@ export class KJCanvasRenderer {
     return result
   }
 
+  #beginStroke(entity: KJReadonlyObjectRecord, color: string, layerPayload: Readonly<Record<string, unknown>> | undefined, layerTransparency: unknown, projection?: HatchProjectionIdentity, inherited?: DrawingPropertyInheritance) {
+    const context = this.context, payload = entity.payload
+    context.save()
+    context.strokeStyle = color
+    context.fillStyle = color
+    const lineweight = payload.lineweight
+    const lineweightName = String(lineweight ?? 'BYLAYER').toUpperCase()
+    const rawLineweight = finite(lineweightName === 'BYBLOCK' || Number(lineweight) === -2
+      ? inherited?.lineweight ?? layerPayload?.lineweight
+      : lineweightName === 'BYLAYER' || Number(lineweight) === -1 ? layerPayload?.lineweight : lineweight, 0)
+    const millimeters = rawLineweight > 5 ? rawLineweight / 100 : rawLineweight
+    context.lineWidth = this.#selection.has(entity.id) ? 2 : this.#showLineweights && millimeters > 0 ? Math.max(0.5, Math.min(8, millimeters * 96 / 25.4)) : 1
+    const transparency = finite(payload.transparency ?? layerTransparency, 0)
+    context.globalAlpha = transparency > 1 ? Math.max(0.05, 1 - transparency / 255) : transparency > 0 ? Math.max(0.05, 1 - transparency) : 1
+    const ownLinetype = this.#previewResources.get(String(payload.linetypeId ?? '')) ?? this.#document?.getObject(String(payload.linetypeId ?? ''))
+    const linetypeName = String(ownLinetype && 'name' in ownLinetype ? ownLinetype.name : payload.linetypeName ?? (payload.linetypeId == null ? 'BYLAYER' : '')).toUpperCase()
+    const linetypeId = String(linetypeName === 'BYBLOCK' ? inherited?.linetypeId ?? layerPayload?.linetypeId ?? '' : linetypeName === 'BYLAYER' ? layerPayload?.linetypeId ?? '' : payload.linetypeId ?? layerPayload?.linetypeId ?? '')
+    const linetype = this.#previewResources.get(linetypeId) ?? this.#document?.getObject(linetypeId)
+    const pattern = Array.isArray(linetype?.payload.patternSegments) ? linetype.payload.patternSegments : Array.isArray(linetype?.payload.pattern) ? linetype.payload.pattern : []
+    const sourcePayload = projection?.payload ?? payload
+    const nativeDashScale = effectiveLinetypeScale(this.#document?.header.systemVariables ?? {}, sourcePayload)
+    const transformScale = projection?.matrix ? uniformTransformScale(projection.matrix) : this.#viewportState?.scale ?? 1
+    if (pattern.length && transformScale == null) { context.restore(); return null }
+    const dash = pattern.map(value => Math.abs(finite(value)) * nativeDashScale * this.camera.scale * (transformScale ?? 1)).filter(value => value > 0)
+    context.setLineDash(dash)
+    return { rawLineweight, linetypeId, transformScale, dash }
+  }
+
+  #strokePrimitive(entity: KJReadonlyObjectRecord): boolean {
+    const context = this.context, payload = entity.payload
+    if (entity.type === 'LINE') {
+      const start = point2(payload.start), end = point2(payload.end)
+      if (!start || !end) return this.#strokePath(points([payload.start, payload.end]))
+      const a = this.worldToScreen(start), b = this.worldToScreen(end)
+      context.beginPath(); context.moveTo(a[0], a[1]); context.lineTo(b[0], b[1]); context.stroke()
+      return true
+    }
+    const center = point2(payload.center), radius = Math.abs(finite(payload.radius))
+    if (!center || !(radius > 0)) return false
+    const start = entity.type === 'ARC' ? finite(payload.startAngle) : 0
+    const end = finite(payload.endAngle)
+    const sweep = entity.type !== 'ARC' ? Math.PI * 2 : payload.clockwise === true ? -normalizeSweep(end, start) : normalizeSweep(start, end)
+    const screen = this.worldToScreen(center)
+    context.beginPath(); context.arc(screen[0], screen[1], radius * this.camera.scale, -start, -(start + sweep), sweep > 0); context.stroke()
+    return true
+  }
+
   #drawEntity(entity: KJReadonlyObjectRecord, color: string, depth: number, overrideColor = false, projection?: HatchProjectionIdentity, inherited?: DrawingPropertyInheritance): boolean {
     if (depth > 12) return false
     if (attributeHidden(entity)) return true
@@ -1073,31 +1222,11 @@ export class KJCanvasRenderer {
     const layer = this.#previewResources.get(String(payload.layerId ?? '')) ?? this.#document?.getObject(String(payload.layerId ?? ''))
     const layerPayload = (layer && 'name' in layer && layer.name === '0' && inherited?.layer) || layer?.payload
     if (this.#plotMode && entity.type !== 'VIEWPORT' && layerPayload?.plottable === false) { if (view) view.diagnostic.hidden++; return true }
-    context.save()
-    context.strokeStyle = color
-    context.fillStyle = color
-    const lineweight = payload.lineweight
-    const lineweightName = String(lineweight ?? 'BYLAYER').toUpperCase()
-    const rawLineweight = finite(lineweightName === 'BYBLOCK' || Number(lineweight) === -2
-      ? inherited?.lineweight ?? layerPayload?.lineweight
-      : lineweightName === 'BYLAYER' || Number(lineweight) === -1 ? layerPayload?.lineweight : lineweight, 0)
-    const millimeters = rawLineweight > 5 ? rawLineweight / 100 : rawLineweight
-    context.lineWidth = this.#selection.has(entity.id) ? 2 : this.#showLineweights && millimeters > 0 ? Math.max(0.5, Math.min(8, millimeters * 96 / 25.4)) : 1
-    const transparency = finite(payload.transparency ?? layer?.payload.transparency, 0)
-    context.globalAlpha = transparency > 1 ? Math.max(0.05, 1 - transparency / 255) : transparency > 0 ? Math.max(0.05, 1 - transparency) : 1
-    const ownLinetype = this.#previewResources.get(String(payload.linetypeId ?? '')) ?? this.#document?.getObject(String(payload.linetypeId ?? ''))
-    const linetypeName = String(ownLinetype && 'name' in ownLinetype ? ownLinetype.name : payload.linetypeName ?? (payload.linetypeId == null ? 'BYLAYER' : '')).toUpperCase()
-    const linetypeId = String(linetypeName === 'BYBLOCK' ? inherited?.linetypeId ?? layerPayload?.linetypeId ?? '' : linetypeName === 'BYLAYER' ? layerPayload?.linetypeId ?? '' : payload.linetypeId ?? layerPayload?.linetypeId ?? '')
-    const linetype = this.#previewResources.get(linetypeId) ?? this.#document?.getObject(linetypeId)
-    const pattern = Array.isArray(linetype?.payload.patternSegments) ? linetype.payload.patternSegments : Array.isArray(linetype?.payload.pattern) ? linetype.payload.pattern : []
-    const sourcePayload = projection?.payload ?? payload
-    const nativeDashScale = effectiveLinetypeScale(this.#document?.header.systemVariables ?? {}, sourcePayload)
-    const transformScale = projection?.matrix ? uniformTransformScale(projection.matrix) : view?.scale ?? 1
-    if (pattern.length && transformScale == null) { context.restore(); return false }
-    const dash = pattern.map(value => Math.abs(finite(value)) * nativeDashScale * this.camera.scale * (transformScale ?? 1)).filter(value => value > 0)
-    context.setLineDash(dash)
+    const style = this.#beginStroke(entity, color, layerPayload, layer?.payload.transparency, projection, inherited)
+    if (!style) return false
+    const { rawLineweight, linetypeId, transformScale, dash } = style
     let drawn = true
-    if (entity.type === 'LINE') drawn = this.#strokePath(points([payload.start, payload.end]))
+    if (entity.type === 'LINE' || entity.type === 'CIRCLE' || entity.type === 'ARC') drawn = this.#strokePrimitive(entity)
     else if (entity.type === 'RAY' || entity.type === 'XLINE') {
       const origin = point2(payload.origin), direction = point2(payload.direction)
       if (!origin || !direction) drawn = false
@@ -1124,16 +1253,6 @@ export class KJCanvasRenderer {
             context.beginPath(); context.moveTo(a[0], a[1]); context.lineTo(b[0], b[1]); context.stroke()
           }
         }
-      }
-    } else if (entity.type === 'CIRCLE' || entity.type === 'ARC') {
-      const center = point2(payload.center), radius = Math.abs(finite(payload.radius))
-      if (!center || !(radius > 0)) drawn = false
-      else {
-        const start = entity.type === 'ARC' ? finite(payload.startAngle) : 0
-        const end = finite(payload.endAngle)
-        const sweep = entity.type !== 'ARC' ? Math.PI * 2 : payload.clockwise === true ? -normalizeSweep(end, start) : normalizeSweep(start, end)
-        const screen = this.worldToScreen(center)
-        context.beginPath(); context.arc(screen[0], screen[1], radius * this.camera.scale, -start, -(start + sweep), sweep > 0); context.stroke()
       }
     } else if (entity.type === 'POINT') {
       const value = point2(payload.position)

@@ -2,6 +2,7 @@ import { KJ_TABLE_NAMES } from './constants.js'
 import type { KJTableName } from './constants.js'
 import { KJTransactionError, KJValidationError } from './errors.js'
 import { createId } from './ids.js'
+import { associatedDimensionIds, lookupRecord, replaceRecord } from './object-registry.js'
 import { paperLimitsFromPlotSettings } from './layout-geometry.js'
 import { allocateHandle, createObjectRecord } from './schema.js'
 import { isStandardEntityType, normalizeStandardEntityPayload } from './standard-entities.js'
@@ -33,6 +34,14 @@ function readonlyDraftView<T>(value: T, cache: WeakMap<object, object>): Readonl
     get(target, property, receiver) {
       return readonlyDraftView(Reflect.get(target, property, receiver), cache)
     },
+    // Descriptors must not expose a raw shared record or the registry getter.
+    getOwnPropertyDescriptor(target, property) {
+      const descriptor = Reflect.getOwnPropertyDescriptor(target, property)
+      if (!descriptor?.configurable) return descriptor
+      return { configurable: true, enumerable: Boolean(descriptor.enumerable), writable: false,
+        value: readonlyDraftView(Reflect.get(target, property), cache) }
+    },
+    preventExtensions: rejectMutation,
     set: rejectMutation,
     deleteProperty: rejectMutation,
     defineProperty: rejectMutation,
@@ -160,9 +169,14 @@ export class KJTransaction {
     if (!members.has(id)) { ids.push(id); members.add(id) }
   }
 
+  _associatedDimensionIds(): readonly string[] {
+    this.#assertOpen()
+    return associatedDimensionIds(this.#state)
+  }
+
   getObject(id: string): KJObjectRecord | null {
     this.#assertOpen()
-    const object = this.#state.objects[String(id)]
+    const object = lookupRecord(this.#state, String(id))
     return object ? clone(object) : null
   }
 
@@ -224,7 +238,7 @@ export class KJTransaction {
   updateObject(id: string, patch: KJObjectPatch = {}): KJObjectRecord {
     this.#assertOpen()
     id = String(id)
-    const current = this.#state.objects[id]
+    const current = lookupRecord(this.#state, id)
     if (!current) throw new KJValidationError(`Object does not exist: ${id}`)
     if (!this.#compoundMutation) {
       if (patch.erased != null && patch.erased !== current.erased && (current.payload.parentInsertId != null || current.type === 'SEQEND')) throw new KJValidationError('Erase or restore attached records through their INSERT')
@@ -256,7 +270,7 @@ export class KJTransaction {
       payload: current.kind === 'entity' && isStandardEntityType(current.type) ? normalizeStandardEntityPayload(current.type, mergedPayload) : mergedPayload,
       extension: copiedPatch.extension ? { ...base.extension, ...copiedPatch.extension } as KJObjectExtension : base.extension,
     }
-    this.#state.objects[id] = next
+    replaceRecord(this.#state, next)
     this.#ownedObjects.add(id)
     this.#record('object.update', { id, before, after: next })
     return clone(next)

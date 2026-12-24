@@ -107,7 +107,11 @@ export declare class KJCanvasRenderer {
     get grid(): boolean;
     get selection(): readonly string[];
     get report(): Readonly<KJCanvasRenderReport>;
-    setDocument(document: KJDocument | null): this;
+    /** Optionally fit the incoming drawing before painting the first frame. */
+    setDocument(document: KJDocument | null, options?: {
+        fit?: boolean;
+        spaceId?: string | null;
+    }): this;
     setTheme(theme: KJCanvasTheme): this;
     setGrid(enabled: boolean): this;
     setBackground(background: string | null): this;

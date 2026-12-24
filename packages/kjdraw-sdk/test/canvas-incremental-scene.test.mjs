@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { KJCanvasRenderer } from '../src/canvas-renderer.js'
+import { KJDocument } from '../src/document.js'
+
+function surface() {
+  const strokes = [], stack = []
+  const ctx = {
+    frames: 0, lineWidth: 1, globalAlpha: 1, strokeStyle: '#000', dash: [],
+    setTransform() {}, fillRect() {},
+    clearRect() { this.frames++; strokes.length = 0 },
+    save() { stack.push([this.lineWidth, this.globalAlpha, this.strokeStyle, this.dash]) },
+    restore() { [this.lineWidth, this.globalAlpha, this.strokeStyle, this.dash] = stack.pop() },
+    setLineDash(values) { this.dash = [...values] },
+    beginPath() { this.path = [] },
+    moveTo(...point) { this.path.push(point) },
+    lineTo(...point) { this.path.push(point) },
+    arc(...data) { this.path.push(data) },
+    stroke() { strokes.push([this.path, this.lineWidth, this.globalAlpha, this.strokeStyle, this.dash]) },
+  }
+  const canvas = { width: 600, height: 400, getContext: () => ctx, getBoundingClientRect: () => ({ width: 600, height: 400 }) }
+  return { renderer: new KJCanvasRenderer(canvas, { grid: false, pixelRatio: 1, showLineweights: true }), strokes, stack, ctx }
+}
+
+test('fit on attach paints once, including transparent overlaps and independent style changes', async () => {
+  const doc = KJDocument.create()
+  await doc.transact('Styles', tx => {
+    for (let i = 0; i < 4; i++) tx.createEntity('LINE', {
+      start: [0,0], end: [10,10], color: 1, transparency: i < 2 ? .5 : .25, lineweight: i < 3 ? 25 : 50,
+    }, { id: 'line-' + i })
+    tx.createEntity('CIRCLE', { center: [20,10], radius: 5, trueColor: 0x112233 })
+    tx.createEntity('LINE', { start: [-100,-100], end: [50,0], visible: false })
+  })
+  const { renderer, ctx, strokes, stack } = surface()
+  const frames = ctx.frames
+  renderer.setDocument(doc, { fit: true })
+  assert.equal(ctx.frames, frames + 1)
+  assert.equal(renderer.camera.centerX, 12.5)
+  assert.equal(renderer.camera.centerY, 7.5)
+  assert.equal(strokes.length, 5)
+  assert.deepEqual(strokes[0], strokes[1])
+  assert.deepEqual(strokes.map(s => s[2]), [.5, .5, .75, .75, 1])
+  assert.deepEqual(strokes.map(s => s[3]), ['#ff0000', '#ff0000', '#ff0000', '#ff0000', '#112233'])
+  assert.equal(strokes[3][1], 2 * strokes[2][1])
+  renderer.setSelection(['line-1'])
+  assert.equal(strokes[1][1], 2)
+  assert.equal(strokes[2][3], '#ff0000')
+  assert.equal(stack.length, 0)
+  renderer.dispose()
+})
+
+test('local changes update buckets, global candidates and ordering without enumerating the scene again', async () => {
+  const doc = KJDocument.create()
+  const at = x => ({ start: [x,0], end: [x + 1,0] })
+  await doc.transact('Grid', tx => {
+    tx.createEntity('LINE', at(0), { id: 'moving' })
+    tx.createEntity('LINE', at(20), { id: 'fixed' })
+    tx.createEntity('CIRCLE', { center: [0,4], radius: 1 }, { id: 'ring' })
+    for (let i = 0; i < 2500; i++) {
+      const x = i % 50, y = Math.floor(i / 50) + 10
+      tx.createEntity('LINE', { start: [x,y], end: [x + .5,y] })
+    }
+  })
+  const { renderer, strokes } = surface()
+  const list = doc.listEntities.bind(doc)
+  let enumerations = 0
+  doc.listEntities = options => { enumerations++; return list(options) }
+  renderer.setDocument(doc, { fit: true })
+  const original = structuredClone(renderer.camera)
+  const query = (x, y) => renderer.hitTest(renderer.worldToScreen([x, y]), .1)?.entity.id
+  const move = x => doc.transact('Move', tx => {
+    tx.updateObject('moving', { payload: at(x) })
+    tx.updateObject('ring', { payload: { center: [x,4] } })
+  })
+  const inspect = x => {
+    Object.assign(renderer.camera, { centerX: x, centerY: 2, scale: 50 })
+    renderer.render()
+    assert.equal(query(x + .5, 0), 'moving')
+    assert.equal(query(x + 1, 4), 'ring')
+    assert.equal(renderer.report.rendered, x === 20 ? 3 : 2)
+    assert.equal(strokes.length, renderer.report.rendered)
+    const ids = renderer.selectBox(renderer.worldToScreen([x - .2, -1]), renderer.worldToScreen([x + 1.2, 1]))
+    assert.deepEqual(ids, x === 20 ? ['moving', 'fixed'] : ['moving'])
+  }
+  inspect(0)
+  await move(20)
+  inspect(20)
+  assert.equal(query(.5, 0), undefined)
+  await move(10000)
+  inspect(10000)
+  Object.assign(renderer.camera, original)
+  renderer.render()
+  assert.equal(renderer.report.culled, 2)
+  await doc.undo()
+  inspect(20)
+  await doc.redo()
+  inspect(10000)
+  await move(0)
+  inspect(0)
+  assert.equal(enumerations, 1)
+  await doc.transact('Erase', tx => tx.eraseObject('moving'))
+  assert.equal(query(.5, 0), undefined)
+  assert.equal(renderer.report.total, 2502)
+  assert.equal(enumerations, 2)
+  renderer.dispose()
+})

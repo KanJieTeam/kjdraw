@@ -266,23 +266,24 @@ function modificationPreviewObjects(task){
   for(const id of task.ids){const entity=doc().getObject(id);if(!entity)continue;objects.push(entity);const layer=doc().getObject(entity.payload?.layerId);if(layer)objects.push(layer)}
   return objects
 }
-function render({ scenePainted = false } = {}) {
+function render({ scenePainted = false, fitOnOpen = false } = {}) {
   if(viewportRenderFrame){cancelAnimationFrame(viewportRenderFrame);viewportRenderFrame=0}
   if(!sdk?.activeDocument)return
   if(boundaryEdit&&boundaryEdit.session.state.phase!=='applying'&&!boundaryEdit.session.isCurrent())cancelBoundaryEdit({announce:true})
   let rendered=scenePainted
   if(canvasRenderer.document!==doc()){
-    disposeInteractionDocument?.();cancelSelectionGestures();canvasRenderer.setDocument(doc())
-    const space=activeSpaceId()===doc().spaces.modelSpaceId?null:activeSpaceId()
-    if(canvasRenderer.spaceId!==space)canvasRenderer.setSpace(space)
+    disposeInteractionDocument?.();cancelSelectionGestures()
+    const spaceId=activeSpaceId()===doc().spaces.modelSpaceId?null:activeSpaceId()
+    canvasRenderer.setDocument(doc(),{spaceId,fit:fitOnOpen})
     rendererSelectionKey='';rendered=true
     const drawing=doc();disposeInteractionDocument=drawing.on('document:change',()=>{
       if(doc()!==drawing)return
       if(boundaryEdit&&boundaryEdit.session.state.phase!=='applying'&&!boundaryEdit.session.isCurrent())cancelBoundaryEdit({announce:true})
       if(selectionBox||gripDrag||dragMove||fence){cancelSelectionGestures();message(t('interactionChanged'))}
-      replaceSelection(selectedIds());render()
+      // The renderer subscribes first and has painted this revision already.
+      replaceSelection(selectedIds());render({scenePainted:true})
     })
-  }
+  }else if(fitOnOpen){canvasRenderer.fit();rendered=true}
   if([selectionBox,gripDrag,dragMove,fence].some(binding=>binding&&!pointerBindingValid(binding))){cancelSelectionGestures();message(t('interactionChanged'))}
   if(canvasRenderer.grid!==gridEnabled){canvasRenderer.setGrid(gridEnabled);rendered=true}
   const renderedSelection=boundaryEdit?boundaryEdit.session.state.boundaryIds.filter(id=>isVisible(doc().getObject(id))):selectedIds()
@@ -294,8 +295,8 @@ function render({ scenePainted = false } = {}) {
   const denseHatches=canvasRenderer.report.hatchDiagnostics?.filter(item=>item.reason==='budget').length??0
   hatchWarning.hidden=!denseHatches
   if(denseHatches)hatchWarning.textContent=i18n.locale==='zh'?`${denseHatches} 个填充仅部分显示，请放大查看。`:`${denseHatches} hatches partially displayed; zoom in to inspect.`
-  const entities=visibleEntities()
   if(pendingPlan){
+    const entities=visibleEntities()
     const args=pendingPlan.envelope.arguments,deleted=new Set(args.deleteIds),moved=new Set(args.moveIds)
     for(const entity of entities)if(deleted.has(entity.id))drawOverlayEntity(entity,'#ff7077')
     for(const entity of entities)if(moved.has(entity.id))drawOverlayEntity(entity,'#ffc766',[args.dx,args.dy])
@@ -514,7 +515,7 @@ async function manageTextStyles(){
   await execute('TEXTSTYLE',choice.operation==='create'?{operation:'create',name,properties,current}:{operation:'update',id:record.id,newName:name,properties,current})
   syncTextStyleControls()
 }
-function refresh() {
+function refresh({ fitOnOpen = false } = {}) {
   outputControls?.sync()
   syncBlockInsertControl()
   syncDimensionStyleControl()
@@ -524,8 +525,12 @@ function refresh() {
   if(spaceLabel)spaceLabel.textContent=activeSpaceId()===spaces.modelSpaceId?t('modelSpace'):(i18n.locale==='zh'?'图纸空间':'PAPER SPACE')
   orthoEnabled=Number(variables.ORTHOMODE??0)!==0;polarEnabled=Number(variables.POLARMODE??0)!==0
   const configuredAngle=Number(variables.POLARANG??45);polarAngle=configuredAngle>0&&configuredAngle<=180&&Number.isFinite(configuredAngle)?configuredAngle:45;syncTrackingButtons()
-  const allEntities=doc().listEntities(),modelSpaceId=spaces.modelSpaceId,currentModel=allEntities.filter(entity=>entity.ownerId===modelSpaceId),layerEntityCounts=new Map()
-  for(const entity of allEntities)layerEntityCounts.set(entity.payload?.layerId,(layerEntityCounts.get(entity.payload?.layerId)??0)+1)
+  const allEntities=doc().listEntities(),modelSpaceId=spaces.modelSpaceId,layerEntityCounts=new Map()
+  let modelEntityCount=0
+  for(const entity of allEntities){
+    if(entity.ownerId===modelSpaceId)modelEntityCount++
+    layerEntityCounts.set(entity.payload?.layerId,(layerEntityCounts.get(entity.payload?.layerId)??0)+1)
+  }
   const tabs=$('document-tabs');for(const old of tabs.querySelectorAll('[data-document]'))old.remove()
   for(const drawing of session?.documents?.values()??[]){const button=document.createElement('button');button.dataset.document=drawing.id;button.textContent=documentTitle(drawing);button.title=documentTitle(drawing);button.classList.toggle('active',drawing.id===session.activeDocumentId);button.onclick=()=>activateDrawing(drawing.id);tabs.insertBefore(button,$('new-drawing'))}
   $('project-file-count').textContent=String(session?.documents.size??1)
@@ -655,10 +660,10 @@ function refresh() {
     if(selectedHatches.length===1){const hatch=selectedHatches[0],sources=selectedEntities.filter(item=>item.id!==hatch.id).map(item=>item.id),editHatch=document.createElement('button');editHatch.dataset.action='edit-hatch';editHatch.textContent=t('hatchEdit');editHatch.onclick=()=>run(()=>editSelectedHatch(hatch,sources));$('inspector').append(editHatch)}
     const erase=document.createElement('button');erase.textContent=t('deleteSelected');erase.onclick=()=>run(()=>execute('ERASE',{ids:selectedIds()}));$('inspector').append(erase)
   }
-  else {field($('inspector'),t('revision'),doc().revision);field($('inspector'),t('modelEntities'),currentModel.length);field($('inspector'),t('kernel'),authority?'Rust / WASM':t('jsReference'));field($('inspector'),t('units'),doc().header.units??'unspecified');const editor=document.createElement('div');editor.className='property-editor';const label=document.createElement('label');label.textContent=t('globalLinetypeScale');const input=document.createElement('input');input.type='number';input.min='0.000001';input.step='0.1';input.value=String(doc().header.systemVariables.LTSCALE??1);input.dataset.property='global-linetype-scale';label.append(input);const apply=document.createElement('button');apply.textContent=t('applyProperties');apply.onclick=()=>run(()=>execute('SETVAR',{name:'LTSCALE',value:Number(input.value)}));editor.append(label,apply);$('inspector').append(editor);const help=document.createElement('div');help.className='inspector-empty';help.innerHTML=kjdrawIcon('select');help.append(document.createTextNode(t('inspectHint')));$('inspector').append(help)}
+  else {field($('inspector'),t('revision'),doc().revision);field($('inspector'),t('modelEntities'),modelEntityCount);field($('inspector'),t('kernel'),authority?'Rust / WASM':t('jsReference'));field($('inspector'),t('units'),doc().header.units??'unspecified');const editor=document.createElement('div');editor.className='property-editor';const label=document.createElement('label');label.textContent=t('globalLinetypeScale');const input=document.createElement('input');input.type='number';input.min='0.000001';input.step='0.1';input.value=String(doc().header.systemVariables.LTSCALE??1);input.dataset.property='global-linetype-scale';label.append(input);const apply=document.createElement('button');apply.textContent=t('applyProperties');apply.onclick=()=>run(()=>execute('SETVAR',{name:'LTSCALE',value:Number(input.value)}));editor.append(label,apply);$('inspector').append(editor);const help=document.createElement('div');help.className='inspector-empty';help.innerHTML=kjdrawIcon('select');help.append(document.createTextNode(t('inspectHint')));$('inspector').append(help)}
   if(measurement)renderMeasurement($('inspector'),measurement)
   syncAgentAvailability()
-  render()
+  render({fitOnOpen})
 }
 async function execute(command,args={},options={}) {
   const operationSdk=sdk,operationDocument=doc(),{preserveReceipt,...commandOptions}=options
@@ -1035,7 +1040,7 @@ function applyOpenedProject(project,next,fileName,{converted=false}={}){
   const previous={sdk,session,projectFileBinding,selection:selectedIds(),measurement,fileState:$('file-state').textContent,demoState:workbench.dataset.demoState,topFileName:$('top-file-name').textContent,drawingTitle:$('drawing-title').textContent}
   sdk=next;session=project;projectFileBinding=null
   try{
-    replaceSelection();measurement=null;setCanonicalIntent();setTool('select',{paint:false});$('file-state').textContent=converted?(i18n.locale==='zh'?'已由服务转换':'Converted by provider'):(i18n.locale==='zh'?'已在本地打开':'Opened locally');populateSampleSelector();refresh();fit();$('top-file-name').textContent=fileName;$('drawing-title').textContent=converted?fileName:documentTitle(project.activeDocument);workbench.dataset.demoState='ready';invalidatePlan()
+    replaceSelection();measurement=null;setCanonicalIntent();setTool('select',{paint:false});$('file-state').textContent=converted?(i18n.locale==='zh'?'已由服务转换':'Converted by provider'):(i18n.locale==='zh'?'已在本地打开':'Opened locally');populateSampleSelector();refresh({fitOnOpen:true});$('top-file-name').textContent=fileName;$('drawing-title').textContent=converted?fileName:documentTitle(project.activeDocument);workbench.dataset.demoState='ready';invalidatePlan()
   }catch(error){
     sdk=previous.sdk;session=previous.session;projectFileBinding=previous.projectFileBinding;measurement=previous.measurement;$('file-state').textContent=previous.fileState;workbench.dataset.demoState=previous.demoState;$('top-file-name').textContent=previous.topFileName;$('drawing-title').textContent=previous.drawingTitle
     try{replaceSelection(previous.selection);populateSampleSelector();refresh();fit()}catch{}

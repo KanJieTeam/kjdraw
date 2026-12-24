@@ -3,7 +3,7 @@ use super::{
     expect_object, json_shape, take_string, take_u64, CadDocument, CadModelError, CadObject,
     CadValue,
 };
-use std::collections::BTreeMap;
+use std::{cell::OnceCell, collections::BTreeMap};
 
 fn invalid(reason: &str) -> CadModelError {
     CadModelError::InvalidOperation(reason.into())
@@ -58,6 +58,99 @@ impl CadDocumentImport {
         doc.validate()?;
         Ok(doc)
     }
+
+    pub fn finish_session(self) -> Result<CadDocumentSession, CadModelError> {
+        self.finish().map(CadDocumentSession::validated)
+    }
+}
+
+/// A validated graph with no mutable escape hatch. Plain CadDocument fields
+/// are public, so only this wrapper can reuse validation of a previous revision.
+pub struct CadDocumentSession {
+    document: CadDocument,
+    fingerprint: OnceCell<String>,
+}
+
+impl CadDocumentSession {
+    fn validated(document: CadDocument) -> Self {
+        Self {
+            document,
+            fingerprint: OnceCell::new(),
+        }
+    }
+
+    pub fn from_kjd_json(input: &str) -> Result<Self, CadModelError> {
+        CadDocument::from_kjd_json(input).map(Self::validated)
+    }
+
+    pub fn document(&self) -> &CadDocument {
+        &self.document
+    }
+
+    pub fn serialize(&self) -> Result<String, CadModelError> {
+        self.document.serialize_validated()
+    }
+
+    pub fn fingerprint(&self) -> Result<String, CadModelError> {
+        if let Some(cached) = self.fingerprint.get() {
+            return Ok(cached.clone());
+        }
+        let hash = self.document.fingerprint()?;
+        let _ = self.fingerprint.set(hash.clone());
+        Ok(hash)
+    }
+
+    pub fn accept_candidate(
+        &mut self,
+        expected: u64,
+        candidate: Self,
+    ) -> Result<(), CadModelError> {
+        self.document
+            .check_successor(expected, &candidate.document)?;
+        *self = candidate;
+        Ok(())
+    }
+
+    pub fn commit_object_delta(
+        &mut self,
+        expected: u64,
+        input: &str,
+    ) -> Result<String, CadModelError> {
+        let receipt = self.document.apply_object_delta(expected, input, true)?;
+        self.fingerprint.take();
+        Ok(receipt)
+    }
+}
+
+// Keep this list in sync with CadDocument::validation_issues. For these
+// primitive entities the only validated payload reference is layerId. An
+// unchanged ID, type, owner, handle and layer preserve all inbound edges,
+// ownership chains and table membership. New types take the full graph path.
+fn preserves_graph(before: &CadObject, after: &CadObject) -> bool {
+    before.kind == "entity"
+        && before.kind == after.kind
+        && before.id == after.id
+        && before.handle == after.handle
+        && before.owner_id == after.owner_id
+        && before.erased == after.erased
+        && before.name == after.name
+        && before.object_type == after.object_type
+        && matches!(
+            after.object_type.as_str(),
+            "LINE"
+                | "CIRCLE"
+                | "ARC"
+                | "POINT"
+                | "RAY"
+                | "XLINE"
+                | "ELLIPSE"
+                | "LWPOLYLINE"
+                | "POLYLINE"
+                | "SPLINE"
+                | "TEXT"
+                | "MTEXT"
+        )
+        && before.payload.get("layerId") == after.payload.get("layerId")
 }
 
 impl CadDocument {
@@ -65,24 +158,28 @@ impl CadDocument {
     /// The first request uses JSON null. Later requests quote the previous ID.
     pub fn export_page(&self, cursor: &str) -> Result<String, CadModelError> {
         use std::ops::Bound::{Excluded, Unbounded};
-        let mut page = BTreeMap::new();
+        let mut page = String::from("{");
         let start = match CadValue::parse_json(cursor)? {
             CadValue::Null => {
-                page.insert("metadata".into(), CadValue::Object(self.envelope()));
-                page.insert("count".into(), CadValue::from(self.objects.len() as u64));
+                page.push_str("\"count\":");
+                page.push_str(&self.objects.len().to_string());
+                page.push_str(",\"metadata\":");
+                super::write_json(&CadValue::Object(self.envelope()), &mut page)?;
+                page.push(',');
                 Unbounded
             }
             CadValue::String(key) => Excluded(key),
             _ => return Err(invalid("expected an object ID or null cursor")),
         };
-        let records = self
-            .objects
-            .range((start, Unbounded))
-            .take(512)
-            .map(|(_, object)| object.to_value())
-            .collect();
-        page.insert("records".into(), CadValue::Array(records));
-        CadValue::Object(page).to_json()
+        page.push_str("\"records\":[");
+        for (index, (_, object)) in self.objects.range((start, Unbounded)).take(512).enumerate() {
+            if index != 0 {
+                page.push(',');
+            }
+            object.write_json(&mut page)?;
+        }
+        page.push_str("]}");
+        Ok(page)
     }
 
     /// Apply changed records without cloning the document or rewriting history.
@@ -91,6 +188,15 @@ impl CadDocument {
         &mut self,
         expected: u64,
         input: &str,
+    ) -> Result<String, CadModelError> {
+        self.apply_object_delta(expected, input, false)
+    }
+
+    fn apply_object_delta(
+        &mut self,
+        expected: u64,
+        input: &str,
+        validated_base: bool,
     ) -> Result<String, CadModelError> {
         if self.revision != expected {
             return Err(CadModelError::RevisionConflict {
@@ -164,6 +270,20 @@ impl CadDocument {
             return Err(invalid("delta receipt exceeds ABI limit"));
         }
 
+        // Metadata only needs to be an object. A changed HANDSEED can depend
+        // on any existing handle, so route it through the general validator.
+        let unchanged_graph = validated_base
+            && metadata.as_ref().is_none_or(|m| m.as_object().is_some())
+            && header
+                .as_ref()
+                .is_none_or(|h| h.get("handseed") == self.header.get("handseed"))
+            && updates.iter().all(|(id, replacement)| {
+                self.objects
+                    .get(id)
+                    .zip(replacement.as_ref())
+                    .is_some_and(|(before, after)| preserves_graph(before, after))
+            });
+
         // Each swap leaves the prior value in the journal. Applying it a
         // second time rolls back insertions, removals and replacements alike.
         let mut swap = |doc: &mut Self| {
@@ -183,11 +303,13 @@ impl CadDocument {
         swap(self);
         self.revision = next;
         self.revisions.push(record);
-        if let Err(error) = self.validate() {
-            self.revisions.pop();
-            self.revision = expected;
-            swap(self);
-            return Err(error);
+        if !unchanged_graph {
+            if let Err(error) = self.validate() {
+                self.revisions.pop();
+                self.revision = expected;
+                swap(self);
+                return Err(error);
+            }
         }
         Ok(json)
     }

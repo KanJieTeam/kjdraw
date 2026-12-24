@@ -9,6 +9,8 @@ import {
   validateDocumentStateAsync,
 } from './schema.js'
 import { KJTransaction } from './transaction.js'
+import { envelope, forkRegistry, lookupRecord, publishRegistry, registryKeys, replaceRecord, replacementIds } from './object-registry.js'
+import { normalizeStandardEntityPayload } from './standard-entities.js'
 import { KJCoreDocumentSession, type KJCoreDocumentBatches } from './kernel/wasm-document.js'
 import { createId } from './ids.js'
 import { canonicalStringify, clone, deepFreeze, nowIso, stableHash } from './utils.js'
@@ -120,6 +122,8 @@ export interface KJDocumentTableView {
 export type KJDocumentInput = KJDocumentOptions | KJDocumentState | KJLegacyScene | Record<string, unknown>
 
 export interface KJDocumentChangePayload {
+  /** Present for verified in-place updates with unchanged entity membership. */
+  readonly changedEntityIds?: readonly string[]
   document: ReadonlyDeep<KJDocumentState>
   revision: ReadonlyDeep<KJRevisionRecord> | undefined
   history: Readonly<KJDocumentHistory>
@@ -204,7 +208,37 @@ function objectDelta(before: KJDocumentState, after: KJDocumentState): ObjectDel
   return delta
 }
 
-function applyReceipt(candidate: KJDocumentState, sent: string, received: string): KJDocumentState {
+// With an identical registry base and unchanged non-object fields, replacing
+// live primitive geometry cannot change ownership, handle uniqueness, space
+// membership or association endpoints. Validate the payload and layer on both
+// the local draft and the canonical native receipt. Everything else falls back.
+function validReplacements(before: KJDocumentState, after: KJDocumentState, ids: readonly string[]): boolean {
+  for (const id of ids) {
+    const old = lookupRecord(before, id), next = lookupRecord(after, id)
+    if (!old || !next || old.kind !== 'entity' || next.kind !== 'entity' ||
+      old.erased || next.erased || old.id !== id || next.id !== id || next.handle !== old.handle ||
+      next.type !== old.type || (old.type !== 'LINE' && old.type !== 'CIRCLE') ||
+      old.ownerId !== next.ownerId || next.payload.contractVersion !== 1 ||
+      (next.payload.layerId != null && !after.tables.layers.recordIds.includes(next.payload.layerId))) return false
+    normalizeStandardEntityPayload(next.type, next.payload)
+  }
+  return true
+}
+
+function validateChange(before: KJDocumentState, after: KJDocumentState): readonly string[] | undefined {
+  const ids = replacementIds(before, after)
+  if (ids?.length && validReplacements(before, after, ids)) {
+    const structural = (state: KJDocumentState) => {
+      const { revisions, revision, metadata, ...rest } = envelope(state)
+      return canonicalStringify(rest)
+    }
+    if (structural(before) === structural(after)) return Object.freeze(ids)
+  }
+  validateDocumentState(after, { previousState: before })
+  return undefined
+}
+
+function applyReceipt(before: KJDocumentState, candidate: KJDocumentState, sent: string, received: string, ids?: readonly string[]): KJDocumentState {
   const expected = JSON.parse(sent) as ObjectDelta
   for (const object of Object.values(expected.objects)) if (object) normalizeNativeObject(object)
   const accepted = JSON.parse(received) as ObjectDelta
@@ -212,12 +246,12 @@ function applyReceipt(candidate: KJDocumentState, sent: string, received: string
     throw new KJValidationError('Authoritative backend returned a mismatched object delta')
   }
   for (const [id, object] of Object.entries(accepted.objects)) {
-    if (object) candidate.objects[id] = object
+    if (object) replaceRecord(candidate, object)
   }
   if (accepted.header) candidate.header = accepted.header
   if (accepted.metadata) candidate.metadata = accepted.metadata
   candidate.revisions[candidate.revisions.length - 1] = accepted.record
-  validateDocumentState(candidate)
+  if (!ids || !validReplacements(before, candidate, ids)) validateDocumentState(candidate, { previousState: before })
   return candidate
 }
 
@@ -237,8 +271,8 @@ function contentForFingerprint(state: KJDocumentState): KJDocumentState {
  * every entity before work even begins.
  */
 function createTransactionState(state: KJDocumentState): KJDocumentState {
-  return {
-    ...state,
+  return forkRegistry(state, {
+    ...envelope(state),
     header: { ...state.header, systemVariables: { ...state.header.systemVariables } },
     tables: Object.fromEntries(Object.entries(state.tables).map(([name, table]) => [name, {
       currentId: table.currentId,
@@ -249,7 +283,6 @@ function createTransactionState(state: KJDocumentState): KJDocumentState {
       paperSpaceIds: [...state.spaces.paperSpaceIds],
       layoutIds: [...state.spaces.layoutIds],
     },
-    objects: { ...state.objects },
     resources: Object.fromEntries(Object.entries(state.resources).map(([name, collection]) => [name, {
       ...collection,
     }])) as KJDocumentState['resources'],
@@ -260,14 +293,16 @@ function createTransactionState(state: KJDocumentState): KJDocumentState {
       tags: [...state.metadata.tags],
       custom: { ...state.metadata.custom },
     },
-  }
+  })
 }
 
 /** Undo/redo restore geometry from this snapshot but always take the revision
  * trail from the current document. Keeping that trail in every history entry
  * retains hundreds of growing copies during long editing sessions. */
 function historyState(state: KJDocumentState): KJDocumentState {
-  return { ...state, revisions: [] }
+  const snapshot = forkRegistry(state, { ...envelope(state), revisions: [] })
+  publishRegistry(snapshot)
+  return snapshot
 }
 
 export class KJDocument {
@@ -282,10 +317,11 @@ export class KJDocument {
   #snapshotCache: ReadonlyDeep<KJDocumentState> | null = null
   #headerCache: ReadonlyDeep<KJDocumentState['header']> | null = null
   #fingerprintCache: string | null = null
-  #objectCache = new Map<string, KJReadonlyObjectRecord | null>()
+  #frozenRecords = new WeakSet<KJObjectRecord>()
   #queryCache = new Map<string, ReadonlyArray<KJReadonlyObjectRecord>>()
   #tableCache = new Map<string, Readonly<KJDocumentTableView> | null>()
-  #ownerEntityIndex: Map<string, readonly KJObjectRecord[]> | null = null
+  #ownerEntityIndex: Map<string, readonly string[]> | null = null
+  #nonEntityIds: readonly string[] | null = null
 
   constructor(input: KJDocumentInput = {}, options: KJDocumentConstructorOptions = {}) {
     const candidate = input as Record<string, unknown>
@@ -327,6 +363,7 @@ export class KJDocument {
     const document = KJDocument.create()
     document.#adoptState(state)
     document.#historyBaselineRevision = state.revision
+    await document.#prepareLargeDrawing(signal)
     return document
   }
 
@@ -341,6 +378,7 @@ export class KJDocument {
       const document = KJDocument.create()
       document.#adoptState(state)
       document.#historyBaselineRevision = state.revision
+      await document.#prepareLargeDrawing(signal)
       document.#authority = session
       return document
     } catch (error) {
@@ -399,7 +437,7 @@ export class KJDocument {
     const entry = this.#requireHistoryTarget(kind, options)
     if (!entry) throw new KJValidationError(`No ${kind} history is available in this document session`)
     const branch = this.fork(), source = kind === 'undo' ? entry.before : entry.after
-    branch.#adoptState({ ...source, revision: this.#state.revision, revisions: this.#state.revisions }, null)
+    branch.#adoptState(forkRegistry(source, { ...envelope(source), revision: this.#state.revision, revisions: this.#state.revisions }), null)
     return Object.freeze({ target: this.#historyTarget(entry)!, document: branch })
   }
 
@@ -561,15 +599,16 @@ export class KJDocument {
   }
 
   getObject(id: string, { includeErased = false }: { includeErased?: boolean } = {}): KJReadonlyObjectRecord | null {
-    const key = `${includeErased ? '1' : '0'}:${String(id)}`
-    if (this.#objectCache.has(key)) return this.#objectCache.get(key) ?? null
-    const object = this.#state.objects[String(id)]
+    const object = lookupRecord(this.#state, String(id))
     // Object records are immutable between revisions. Transactions clone each
     // touched record before mutation, so freezing the shared record avoids an
     // O(entity count) clone when a renderer enumerates a large drawing.
-    const result = !object || (object.erased && !includeErased) ? null : deepFreeze(object)
-    this.#objectCache.set(key, result)
-    return result
+    if (!object || (object.erased && !includeErased)) return null
+    if (!this.#frozenRecords.has(object)) {
+      deepFreeze(object)
+      this.#frozenRecords.add(object)
+    }
+    return object
   }
 
   listObjects({ kind, type, ownerId, includeErased = false }: KJDocumentQuery = {}): ReadonlyArray<KJReadonlyObjectRecord> {
@@ -577,11 +616,16 @@ export class KJDocument {
     const key = `${kind ?? ''}|${normalizedType ?? ''}|${ownerId ?? ''}|${includeErased ? '1' : '0'}`
     const cached = this.#queryCache.get(key)
     if (cached) return cached
-    let objects = kind === 'entity' && ownerId != null
-      ? [...this.#entitiesByOwner(ownerId)]
-      : Object.values(this.#state.objects).filter(object => kind == null || object.kind === kind).filter(object => ownerId == null || object.ownerId === ownerId)
-    objects = objects.filter(object => includeErased || !object.erased).filter(object => normalizedType == null || object.type === normalizedType)
-    const result = Object.freeze(objects.map(object => this.getObject(object.id, { includeErased })!)) as ReadonlyArray<KJReadonlyObjectRecord>
+    const ids = kind === 'entity' && ownerId != null ? this.#entitiesByOwner(ownerId)
+      : kind && kind !== 'entity' && this.#nonEntityIds ? this.#nonEntityIds : registryKeys(this.#state)
+    const records: KJReadonlyObjectRecord[] = []
+    for (const id of ids) {
+      const object = lookupRecord(this.#state, id)!
+      if ((kind != null && object.kind !== kind) || (ownerId != null && object.ownerId !== ownerId) ||
+        (normalizedType != null && object.type !== normalizedType) || (!includeErased && object.erased)) continue
+      records.push(this.getObject(id, { includeErased })!)
+    }
+    const result = Object.freeze(records)
     this.#queryCache.set(key, result)
     return result
   }
@@ -599,42 +643,82 @@ export class KJDocument {
   }
   getActiveLayout(): KJReadonlyObjectRecord | null { return this.getObject(this.#state.spaces.activeLayoutId) }
 
-  #adoptState(state: KJDocumentState, fingerprint: string | null = null): void {
+  #adoptState(state: KJDocumentState, fingerprint: string | null = null, changedEntityIds?: readonly string[]): void {
+    publishRegistry(state)
     this.#state = state
     this.#snapshotCache = null
     this.#headerCache = null
     this.#fingerprintCache = fingerprint
-    this.#objectCache.clear()
     this.#queryCache.clear()
     this.#tableCache.clear()
-    this.#ownerEntityIndex = null
+    if (!changedEntityIds) {
+      this.#ownerEntityIndex = null
+      this.#nonEntityIds = null
+    }
   }
 
-  #entitiesByOwner(ownerId: string): readonly KJObjectRecord[] {
-    if (!this.#ownerEntityIndex) {
-      const grouped = new Map<string, KJObjectRecord[]>()
-      for (const object of Object.values(this.#state.objects)) if (object.kind === 'entity' && object.ownerId != null) {
-        const values = grouped.get(object.ownerId)
-        if (values) values.push(object)
-        else grouped.set(object.ownerId, [object])
-      }
-      this.#ownerEntityIndex = new Map()
-      for (const [owner, values] of grouped) {
-        // Persisted membership defines draw order. Old documents may omit
-        // entries, so append only those missing records by native handle.
-        const remaining = new Map(values.map(object => [object.id, object])), ordered: KJObjectRecord[] = []
-        for (const id of this.#state.objects[owner]?.payload.entityIds ?? []) {
-          const object = remaining.get(id)
-          if (object) { ordered.push(object); remaining.delete(id) }
-        }
-        ordered.push(...[...remaining.values()].sort((a, b) => {
-          const left = BigInt(`0x${a.handle}`), right = BigInt(`0x${b.handle}`)
-          return left < right ? -1 : left > right ? 1 : 0
-        }))
-        this.#ownerEntityIndex.set(owner, ordered)
+  // Imported documents are still detached here. Distribute first-use freezing
+  // and membership indexing across frames before handing control to the UI.
+  async #prepareLargeDrawing(signal?: AbortSignal): Promise<void> {
+    const model = this.#state.spaces.modelSpaceId
+    if ((lookupRecord(this.#state, model)?.payload.entityIds?.length ?? 0) < 8192) return
+    let deadline = performance.now() + 10
+    for (const _ of this.#buildEntityIndex(true)) {
+      if (performance.now() >= deadline) {
+        await new Promise(resolve => setTimeout(resolve, 0))
+        signal?.throwIfAborted()
+        deadline = performance.now() + 10
       }
     }
-    return this.#ownerEntityIndex.get(String(ownerId)) ?? []
+  }
+
+  *#buildEntityIndex(prepare = false): Generator<void> {
+    const grouped = new Map<string, Set<string>>()
+    const byOwner = new Map<string, readonly string[]>()
+    const other: string[] = [], all: KJReadonlyObjectRecord[] = []
+    let work = 0
+    for (const id of registryKeys(this.#state)) {
+      if (++work % 1024 === 0) yield
+      const object = lookupRecord(this.#state, id)!
+      if (object.kind !== 'entity' || object.ownerId == null) { other.push(id); continue }
+      if (prepare && !object.erased) all.push(this.getObject(id)!)
+      const members = grouped.get(object.ownerId)
+      if (members) members.add(id)
+      else grouped.set(object.ownerId, new Set([id]))
+    }
+    for (const [owner, remaining] of grouped) {
+      // Retain IDs, never stale geometry. Legacy drawings may omit members.
+      const ordered: string[] = []
+      for (const id of lookupRecord(this.#state, owner)?.payload.entityIds ?? []) {
+        if (++work % 1024 === 0) yield
+        if (remaining.delete(id)) ordered.push(id)
+      }
+      if (remaining.size) {
+        const missing = Array.from(remaining, id => ({ id, handle: BigInt('0x' + lookupRecord(this.#state, id)!.handle) }))
+        missing.sort((a, b) => a.handle < b.handle ? -1 : a.handle > b.handle ? 1 : 0)
+        for (const entry of missing) ordered.push(entry.id)
+      }
+      byOwner.set(owner, ordered)
+      if (prepare && owner === this.#state.spaces.modelSpaceId) {
+        const model: KJReadonlyObjectRecord[] = []
+        for (const id of ordered) {
+          if (++work % 1024 === 0) yield
+          const record = lookupRecord(this.#state, id)!
+          if (!record.erased) model.push(record)
+        }
+        this.#queryCache.set('entity||' + owner + '|0', Object.freeze(model))
+      }
+    }
+    if (prepare) this.#queryCache.set('entity|||0', Object.freeze(all))
+    this.#ownerEntityIndex = byOwner
+    this.#nonEntityIds = other
+  }
+
+  #entitiesByOwner(ownerId: string): readonly string[] {
+    if (!this.#ownerEntityIndex) {
+      for (const _ of this.#buildEntityIndex()) { /* synchronous query */ }
+    }
+    return this.#ownerEntityIndex!.get(String(ownerId)) ?? []
   }
 
   #enqueue<T>(work: () => Promise<T> | T): Promise<T> {
@@ -657,7 +741,7 @@ export class KJDocument {
     const transaction = new KJTransaction(draft, { label, metadata: options.metadata ?? {} })
     try {
       const result = await work(transaction)
-      validateDocumentState(draft, { previousState: before })
+      const changes = validateChange(before, draft)
       const revision = this.#state.revision + 1
       draft.revision = revision
       draft.metadata.modifiedAt = options.at ?? nowIso()
@@ -683,14 +767,15 @@ export class KJDocument {
       })
       this.#events.emit(KJ_EVENT_NAMES.BEFORE_COMMIT, beforeCommit)
       if (this.#state !== before) throw new KJTransactionError('Document session changed before commit', { label })
-      const accepted = await this.#acceptAuthoritativeCommit(draft, before.revision)
+      const accepted = await this.#acceptAuthoritativeCommit(draft, before.revision, changes)
+      const changedEntityIds = accepted === draft ? changes : undefined
       if (this.#state !== before) throw new KJTransactionError('Document session changed during commit', { label })
       const acceptedFingerprint = accepted.revisions.at(-1)?.fingerprint
-      this.#adoptState(accepted, typeof acceptedFingerprint === 'string' ? acceptedFingerprint : null)
+      this.#adoptState(accepted, typeof acceptedFingerprint === 'string' ? acceptedFingerprint : null, changedEntityIds)
       this.#undo.push({ id: createId('history'), label: String(label), source: record.source, before: historyState(before), after: historyState(accepted), revision })
       if (this.#undo.length > this.#historyLimit) this.#undo.shift()
       this.#redo = []
-      this.#emitChange(KJ_EVENT_NAMES.AFTER_COMMIT, record)
+      this.#emitChange(KJ_EVENT_NAMES.AFTER_COMMIT, record, changedEntityIds)
       return result
     } catch (error) {
       transaction._close()
@@ -707,12 +792,14 @@ export class KJDocument {
       const restored = this.#restoreHistoricalState(entry.before, {
         kind: 'undo', label: `Undo ${entry.label}`, targetRevision: entry.revision, ...options,
       })
-      const accepted = await this.#acceptAuthoritativeCommit(restored, current.revision)
+      const changes = validateChange(current, restored)
+      const accepted = await this.#acceptAuthoritativeCommit(restored, current.revision, changes)
+      const changedEntityIds = accepted === restored ? changes : undefined
       if (this.#state !== current) throw new KJTransactionError('Document session changed during undo')
       this.#undo.pop()
-      this.#adoptState(accepted, restored.revisions.at(-1)?.fingerprint as string | undefined ?? null)
+      this.#adoptState(accepted, restored.revisions.at(-1)?.fingerprint as string | undefined ?? null, changedEntityIds)
       this.#redo.push({ ...entry, after: historyState(current) })
-      this.#emitChange(KJ_EVENT_NAMES.UNDO, this.#state.revisions.at(-1))
+      this.#emitChange(KJ_EVENT_NAMES.UNDO, this.#state.revisions.at(-1), changedEntityIds)
       return true
     })
   }
@@ -725,12 +812,14 @@ export class KJDocument {
       const restored = this.#restoreHistoricalState(entry.after, {
         kind: 'redo', label: `Redo ${entry.label}`, targetRevision: entry.revision, ...options,
       })
-      const accepted = await this.#acceptAuthoritativeCommit(restored, before.revision)
+      const changes = validateChange(before, restored)
+      const accepted = await this.#acceptAuthoritativeCommit(restored, before.revision, changes)
+      const changedEntityIds = accepted === restored ? changes : undefined
       if (this.#state !== before) throw new KJTransactionError('Document session changed during redo')
       this.#redo.pop()
-      this.#adoptState(accepted, restored.revisions.at(-1)?.fingerprint as string | undefined ?? null)
+      this.#adoptState(accepted, restored.revisions.at(-1)?.fingerprint as string | undefined ?? null, changedEntityIds)
       this.#undo.push({ ...entry, before: historyState(before), after: historyState(accepted) })
-      this.#emitChange(KJ_EVENT_NAMES.REDO, this.#state.revisions.at(-1))
+      this.#emitChange(KJ_EVENT_NAMES.REDO, this.#state.revisions.at(-1), changedEntityIds)
       return true
     })
   }
@@ -756,24 +845,27 @@ export class KJDocument {
       operations: [],
     }
     restored.revisions.push(record)
-    validateDocumentState(restored, { previousState: this.#state })
     return restored
   }
 
-  async #acceptAuthoritativeCommit(candidate: KJDocumentState, expectedRevision: number): Promise<KJDocumentState> {
+  async #acceptAuthoritativeCommit(candidate: KJDocumentState, expectedRevision: number, ids?: readonly string[]): Promise<KJDocumentState> {
     if (!this.#authority) return candidate
     const authority = this.#authority
     const sourceState = this.#state
     try {
       if (authority instanceof KJCoreDocumentSession && authority.supportsObjectDelta) {
-        const delta = objectDelta(sourceState, candidate)
+        const delta = ids ? {
+          documentId: candidate.documentId, revision: candidate.revision, record: candidate.revisions.at(-1)!,
+          metadata: candidate.metadata,
+          objects: Object.fromEntries(ids.map(id => [id, lookupRecord(candidate, id)!])),
+        } : objectDelta(sourceState, candidate)
         if (delta) {
           const request = canonicalStringify(delta)!
           const receipt = authority.commitObjectDelta(request, expectedRevision)
           if (this.#authority !== authority || this.#state !== sourceState) {
             throw new KJValidationError('Object delta belongs to an obsolete document session')
           }
-          return applyReceipt(candidate, request, receipt)
+          return applyReceipt(sourceState, candidate, request, receipt, ids)
         }
       }
       const serialized = canonicalStringify(candidate) ?? ''
@@ -811,13 +903,14 @@ export class KJDocument {
     return normalized
   }
 
-  #emitChange(eventName: 'document:after-commit' | 'document:undo' | 'document:redo', revision: KJRevisionRecord | undefined): void {
+  #emitChange(eventName: 'document:after-commit' | 'document:undo' | 'document:redo', revision: KJRevisionRecord | undefined, changedEntityIds?: readonly string[]): void {
     const owner = this
     let documentSnapshot: ReadonlyDeep<KJDocumentState> | null = null
     const payload = Object.freeze({
       get document(): ReadonlyDeep<KJDocumentState> { return documentSnapshot ??= owner.snapshot() },
       documentId: this.id,
       documentRevision: this.revision,
+      ...(changedEntityIds ? { changedEntityIds } : {}),
       revision: deepFreeze(clone(revision)),
       history: this.history,
     })

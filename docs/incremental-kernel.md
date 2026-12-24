@@ -57,7 +57,13 @@ Delta version 1 sends document identity, next revision, one new history record, 
 
 Rust checks the expected base revision, appends one record, validates the resulting graph, and restores the prior values on failure. The SDK verifies the normalized receipt before adopting the new revision. If a write result is uncertain the SDK detaches the backend and preserves the last confirmed local state. Reconcile before reconnecting. Never replay an uncertain write automatically. Custom authority implementations continue to use complete candidate verification.
 
-This implementation reduces serialization and transfer. It still scans the object registry and validates the full graph. It does not stream raw DXF bytes, move work to a browser Worker or guarantee constant-time edits.
+A validated KJCore session can reuse graph checks when a primitive replacement preserves identity, ownership, handle, layer and other graph dependencies. The native session owns the validated graph. Structural changes and plain mutable Rust documents still use full validation. Fingerprints are computed lazily and invalidated after successful writes.
+
+The SDK keeps up to 1,024 replaced LINE and CIRCLE records over a shared base registry. A structural write or a larger transaction can materialize a private registry. Undo, redo and forked documents keep their own view of the geometry. Snapshot and serialization APIs still return complete drawings.
+
+When the SDK verifies in-place changes with stable membership, the `document:change` event includes a frozen `changedEntityIds` array. Consumers should invalidate their scene if the array is absent or an edit changes a dependency outside their space. The built-in renderer updates spatial buckets in draw order and can rebuild after extensive edits outside the original bounds. Performance depends on visible content and referenced geometry.
+
+See [large browser drawings](large-dxf.md) for the DXF worker, first render and interactive benchmark.
 
 ## Reproduce the checks
 

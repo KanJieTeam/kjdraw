@@ -747,8 +747,7 @@ export class KJDrawWorkbench {
     if (acquire) acquireDocumentLease(this.sdk, this, document, generated)
     try {
       this.#drawingLayoutId = null
-      if (this.renderer.spaceId !== null) this.renderer.setSpace(null)
-      this.renderer.setDocument(document)
+      this.renderer.setDocument(document, { spaceId: null, fit: true })
       this.#subscribeDocument(document)
       const selection = this.sdk.getSelectionManager(document.id)?.active
       const modelIds = selection?.ids.filter(id => document.getObject(id)?.ownerId === document.spaces.modelSpaceId) ?? []
@@ -760,7 +759,6 @@ export class KJDrawWorkbench {
       if (previousLease && previousLease !== document) releaseDocumentLease(this.sdk, this, previousLease)
       this.#fileName = `${document.id}.kjd`
       this.#refreshDocumentPanels()
-      this.renderer.fit()
       this.#refreshViewport()
       this.root.dispatchEvent(new CustomEvent('kjdraw:document', { detail: { document }, bubbles: true, composed: true }))
       return this

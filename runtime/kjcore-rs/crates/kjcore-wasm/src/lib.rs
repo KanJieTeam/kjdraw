@@ -1,10 +1,10 @@
-use kjcore::cad::CadDocumentImport;
+use kjcore::cad::{CadDocumentImport, CadDocumentSession};
 use kjcore::{
     boolean_boxes, box_solid, cone_solid, cylinder_solid, ellipse_arc_length,
     intersect_circle_circle, intersect_line_circle, intersect_line_line, loft_solid, orient2d,
     point_segment_distance, polyline_length, polyline_signed_area, rational_bspline_length,
-    sphere_solid, sweep_solid, BooleanOperation, CadDocument, CadModelError, GeometryError,
-    Intersection2, LineDomain, Point2, Point3, SolidError, SolidMesh, Tolerance,
+    sphere_solid, sweep_solid, BooleanOperation, CadModelError, GeometryError, Intersection2,
+    LineDomain, Point2, Point3, SolidError, SolidMesh, Tolerance,
 };
 use std::{cell::RefCell, collections::BTreeMap, mem, slice, str};
 
@@ -26,7 +26,7 @@ struct Imports {
 
 thread_local! {
     static IMPORTS: RefCell<Imports> = RefCell::new(Imports::default());
-    static DOCUMENTS: RefCell<Vec<Option<CadDocument>>> = const { RefCell::new(Vec::new()) };
+    static DOCUMENTS: RefCell<Vec<Option<CadDocumentSession>>> = const { RefCell::new(Vec::new()) };
     static BYTE_RESULT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static SOLIDS: RefCell<Vec<Option<SolidMesh>>> = const { RefCell::new(Vec::new()) };
 }
@@ -202,7 +202,7 @@ fn store_bytes(bytes: Vec<u8>) -> i32 {
 
 fn with_document<R>(
     handle: u32,
-    callback: impl FnOnce(&CadDocument) -> Result<R, CadModelError>,
+    callback: impl FnOnce(&CadDocumentSession) -> Result<R, CadModelError>,
 ) -> Result<R, CadModelError> {
     if handle == 0 {
         return Err(CadModelError::MissingObject(
@@ -221,7 +221,7 @@ fn with_document<R>(
 
 fn with_document_mut<R>(
     handle: u32,
-    callback: impl FnOnce(&mut CadDocument) -> Result<R, CadModelError>,
+    callback: impl FnOnce(&mut CadDocumentSession) -> Result<R, CadModelError>,
 ) -> Result<R, CadModelError> {
     if handle == 0 {
         return Err(CadModelError::MissingObject(
@@ -611,7 +611,7 @@ pub unsafe extern "C" fn kjcore_free_u8(pointer: *mut u8, capacity: usize) {
 #[no_mangle]
 pub unsafe extern "C" fn kjcore_document_open_kjd(pointer: *const u8, length: usize) -> i32 {
     let document = match utf8_from_raw(pointer, length)
-        .and_then(|source| CadDocument::from_kjd_json(&source))
+        .and_then(|source| CadDocumentSession::from_kjd_json(&source))
     {
         Ok(document) => document,
         Err(error) => return fail_model(error),
@@ -619,7 +619,7 @@ pub unsafe extern "C" fn kjcore_document_open_kjd(pointer: *const u8, length: us
     publish_document(document)
 }
 
-fn publish_document(document: CadDocument) -> i32 {
+fn publish_document(document: CadDocumentSession) -> i32 {
     let handle = DOCUMENTS.with(|documents| {
         let mut documents = documents.borrow_mut();
         if let Some((index, slot)) = documents
@@ -708,7 +708,7 @@ pub extern "C" fn kjcore_document_import_finish(handle: u32) -> i32 {
     let pending = IMPORTS.with(|imports| imports.borrow_mut().pending.remove(&handle));
     match pending
         .ok_or_else(|| missing_import(handle))
-        .and_then(CadDocumentImport::finish)
+        .and_then(CadDocumentImport::finish_session)
     {
         Ok(doc) => publish_document(doc),
         Err(error) => fail_model(error),
@@ -748,7 +748,7 @@ pub extern "C" fn kjcore_document_close(handle: u32) -> i32 {
 
 #[no_mangle]
 pub extern "C" fn kjcore_document_validate(handle: u32) -> i32 {
-    match with_document(handle, CadDocument::validate) {
+    match with_document(handle, |session| session.document().validate()) {
         Ok(()) => {
             succeed();
             1
@@ -759,7 +759,7 @@ pub extern "C" fn kjcore_document_validate(handle: u32) -> i32 {
 
 #[no_mangle]
 pub extern "C" fn kjcore_document_revision(handle: u32) -> f64 {
-    match with_document(handle, |document| Ok(document.revision)) {
+    match with_document(handle, |session| Ok(session.document().revision)) {
         Ok(revision) => {
             succeed();
             revision as f64
@@ -773,7 +773,7 @@ pub extern "C" fn kjcore_document_revision(handle: u32) -> f64 {
 
 #[no_mangle]
 pub extern "C" fn kjcore_document_serialize_kjd(handle: u32) -> i32 {
-    match with_document(handle, |document| document.to_kjd_json()) {
+    match with_document(handle, CadDocumentSession::serialize) {
         Ok(json) => store_bytes(json.into_bytes()),
         Err(error) => fail_model(error),
     }
@@ -781,7 +781,7 @@ pub extern "C" fn kjcore_document_serialize_kjd(handle: u32) -> i32 {
 
 #[no_mangle]
 pub extern "C" fn kjcore_document_fingerprint(handle: u32) -> i32 {
-    match with_document(handle, CadDocument::fingerprint) {
+    match with_document(handle, CadDocumentSession::fingerprint) {
         Ok(value) => store_bytes(value.into_bytes()),
         Err(error) => fail_model(error),
     }
@@ -807,7 +807,7 @@ pub unsafe extern "C" fn kjcore_document_commit_kjd(
         ));
     }
     let candidate = match utf8_from_raw(pointer, length)
-        .and_then(|source| CadDocument::from_kjd_json(&source))
+        .and_then(|source| CadDocumentSession::from_kjd_json(&source))
     {
         Ok(document) => document,
         Err(error) => return fail_model(error),
@@ -833,7 +833,7 @@ pub unsafe extern "C" fn kjcore_document_export_page(
     length: usize,
 ) -> i32 {
     match with_document(handle, |doc| {
-        doc.export_page(&utf8_from_raw(pointer, length)?)
+        doc.document().export_page(&utf8_from_raw(pointer, length)?)
     }) {
         Ok(page) => store_bytes(page.into_bytes()),
         Err(error) => fail_model(error),

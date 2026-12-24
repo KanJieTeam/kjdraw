@@ -244,12 +244,11 @@ export function refreshAssociativeDimensions(transaction, changedEntityIds) {
         ...changedEntityIds
     ].map(String));
     if (!changed.size) return [];
-    const dimensions = Object.values(transaction._draft().objects).filter((object)=>object.kind === 'entity' && object.type === 'DIMENSION' && !object.erased && Array.isArray(object.payload.dimensionAssociations));
     const updated = [];
-    for (const readonlyDimension of dimensions){
-        const associations = normalizeDimensionAssociations(readonlyDimension.payload.dimensionAssociations);
+    for (const id of transaction._associatedDimensionIds()){
+        const dimension = transaction.getObject(id);
+        const associations = normalizeDimensionAssociations(dimension.payload.dimensionAssociations);
         if (!associations.some((item)=>changed.has(item.entityId))) continue;
-        const dimension = transaction.getObject(readonlyDimension.id);
         const definitionPoints = Array.isArray(dimension.payload.definitionPoints) ? clone(dimension.payload.definitionPoints) : [];
         for (const association of associations){
             if (association.definitionPointIndex >= definitionPoints.length) return fail(`Dimension ${dimension.id} association targets a missing definition point`);

@@ -84,6 +84,8 @@ export interface KJDocumentTableView {
 }
 export type KJDocumentInput = KJDocumentOptions | KJDocumentState | KJLegacyScene | Record<string, unknown>;
 export interface KJDocumentChangePayload {
+    /** Present for verified in-place updates with unchanged entity membership. */
+    readonly changedEntityIds?: readonly string[];
     document: ReadonlyDeep<KJDocumentState>;
     revision: ReadonlyDeep<KJRevisionRecord> | undefined;
     history: Readonly<KJDocumentHistory>;

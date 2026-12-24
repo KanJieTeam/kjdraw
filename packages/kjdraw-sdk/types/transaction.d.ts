@@ -43,6 +43,7 @@ export declare class KJTransaction {
     _draft(): ReadonlyDeep<KJDocumentState>;
     _close(): void;
     _revisionOperations(maxEmbeddedOperations?: number): KJTransactionOperation[];
+    _associatedDimensionIds(): readonly string[];
     getObject(id: string): KJObjectRecord | null;
     /** Apply one containing-space matrix to an INSERT and its attached attributes. */
     transformEntity(id: string, matrix: AffineMatrix3Input): KJObjectRecord[];

@@ -4,6 +4,8 @@ import { KJEventBus } from './events.js';
 import { KJRevisionConflictError, KJTransactionError, KJValidationError } from './errors.js';
 import { createEmptyDocumentState, migrateDocumentState, validateDocumentState, validateDocumentStateAsync } from './schema.js';
 import { KJTransaction } from './transaction.js';
+import { envelope, forkRegistry, lookupRecord, publishRegistry, registryKeys, replaceRecord, replacementIds } from './object-registry.js';
+import { normalizeStandardEntityPayload } from './standard-entities.js';
 import { KJCoreDocumentSession } from './kernel/wasm-document.js';
 import { createId } from './ids.js';
 import { canonicalStringify, clone, deepFreeze, nowIso, stableHash } from './utils.js';
@@ -44,7 +46,29 @@ function objectDelta(before, after) {
     if (canonicalStringify(metadata) !== canonicalStringify(newMeta)) delta.metadata = newMeta;
     return delta;
 }
-function applyReceipt(candidate, sent, received) {
+function validReplacements(before, after, ids) {
+    for (const id of ids){
+        const old = lookupRecord(before, id), next = lookupRecord(after, id);
+        if (!old || !next || old.kind !== 'entity' || next.kind !== 'entity' || old.erased || next.erased || old.id !== id || next.id !== id || next.handle !== old.handle || next.type !== old.type || old.type !== 'LINE' && old.type !== 'CIRCLE' || old.ownerId !== next.ownerId || next.payload.contractVersion !== 1 || next.payload.layerId != null && !after.tables.layers.recordIds.includes(next.payload.layerId)) return false;
+        normalizeStandardEntityPayload(next.type, next.payload);
+    }
+    return true;
+}
+function validateChange(before, after) {
+    const ids = replacementIds(before, after);
+    if (ids?.length && validReplacements(before, after, ids)) {
+        const structural = (state)=>{
+            const { revisions, revision, metadata, ...rest } = envelope(state);
+            return canonicalStringify(rest);
+        };
+        if (structural(before) === structural(after)) return Object.freeze(ids);
+    }
+    validateDocumentState(after, {
+        previousState: before
+    });
+    return undefined;
+}
+function applyReceipt(before, candidate, sent, received, ids) {
     const expected = JSON.parse(sent);
     for (const object of Object.values(expected.objects))if (object) normalizeNativeObject(object);
     const accepted = JSON.parse(received);
@@ -52,12 +76,14 @@ function applyReceipt(candidate, sent, received) {
         throw new KJValidationError('Authoritative backend returned a mismatched object delta');
     }
     for (const [id, object] of Object.entries(accepted.objects)){
-        if (object) candidate.objects[id] = object;
+        if (object) replaceRecord(candidate, object);
     }
     if (accepted.header) candidate.header = accepted.header;
     if (accepted.metadata) candidate.metadata = accepted.metadata;
     candidate.revisions[candidate.revisions.length - 1] = accepted.record;
-    validateDocumentState(candidate);
+    if (!ids || !validReplacements(before, candidate, ids)) validateDocumentState(candidate, {
+        previousState: before
+    });
     return candidate;
 }
 function contentForFingerprint(state) {
@@ -72,8 +98,8 @@ function contentForFingerprint(state) {
     };
 }
 function createTransactionState(state) {
-    return {
-        ...state,
+    return forkRegistry(state, {
+        ...envelope(state),
         header: {
             ...state.header,
             systemVariables: {
@@ -98,9 +124,6 @@ function createTransactionState(state) {
                 ...state.spaces.layoutIds
             ]
         },
-        objects: {
-            ...state.objects
-        },
         resources: Object.fromEntries(Object.entries(state.resources).map(([name, collection])=>[
                 name,
                 {
@@ -122,13 +145,15 @@ function createTransactionState(state) {
                 ...state.metadata.custom
             }
         }
-    };
+    });
 }
 function historyState(state) {
-    return {
-        ...state,
+    const snapshot = forkRegistry(state, {
+        ...envelope(state),
         revisions: []
-    };
+    });
+    publishRegistry(snapshot);
+    return snapshot;
 }
 export class KJDocument {
     #state;
@@ -142,10 +167,11 @@ export class KJDocument {
     #snapshotCache = null;
     #headerCache = null;
     #fingerprintCache = null;
-    #objectCache = new Map();
+    #frozenRecords = new WeakSet();
     #queryCache = new Map();
     #tableCache = new Map();
     #ownerEntityIndex = null;
+    #nonEntityIds = null;
     constructor(input = {}, options = {}){
         const candidate = input;
         const state = candidate?.schema || Array.isArray(candidate?.entities) || Array.isArray(candidate?.layers) ? migrateDocumentState(input) : createEmptyDocumentState(input);
@@ -184,6 +210,7 @@ export class KJDocument {
         const document = KJDocument.create();
         document.#adoptState(state);
         document.#historyBaselineRevision = state.revision;
+        await document.#prepareLargeDrawing(signal);
         return document;
     }
     static async fromCoreSession(session, metadata, signal) {
@@ -196,6 +223,7 @@ export class KJDocument {
             const document = KJDocument.create();
             document.#adoptState(state);
             document.#historyBaselineRevision = state.revision;
+            await document.#prepareLargeDrawing(signal);
             document.#authority = session;
             return document;
         } catch (error) {
@@ -262,11 +290,11 @@ export class KJDocument {
         const entry = this.#requireHistoryTarget(kind, options);
         if (!entry) throw new KJValidationError(`No ${kind} history is available in this document session`);
         const branch = this.fork(), source = kind === 'undo' ? entry.before : entry.after;
-        branch.#adoptState({
-            ...source,
+        branch.#adoptState(forkRegistry(source, {
+            ...envelope(source),
             revision: this.#state.revision,
             revisions: this.#state.revisions
-        }, null);
+        }), null);
         return Object.freeze({
             target: this.#historyTarget(entry),
             document: branch
@@ -466,25 +494,29 @@ export class KJDocument {
         return true;
     }
     getObject(id, { includeErased = false } = {}) {
-        const key = `${includeErased ? '1' : '0'}:${String(id)}`;
-        if (this.#objectCache.has(key)) return this.#objectCache.get(key) ?? null;
-        const object = this.#state.objects[String(id)];
-        const result = !object || object.erased && !includeErased ? null : deepFreeze(object);
-        this.#objectCache.set(key, result);
-        return result;
+        const object = lookupRecord(this.#state, String(id));
+        if (!object || object.erased && !includeErased) return null;
+        if (!this.#frozenRecords.has(object)) {
+            deepFreeze(object);
+            this.#frozenRecords.add(object);
+        }
+        return object;
     }
     listObjects({ kind, type, ownerId, includeErased = false } = {}) {
         const normalizedType = type == null ? null : String(type).toUpperCase();
         const key = `${kind ?? ''}|${normalizedType ?? ''}|${ownerId ?? ''}|${includeErased ? '1' : '0'}`;
         const cached = this.#queryCache.get(key);
         if (cached) return cached;
-        let objects = kind === 'entity' && ownerId != null ? [
-            ...this.#entitiesByOwner(ownerId)
-        ] : Object.values(this.#state.objects).filter((object)=>kind == null || object.kind === kind).filter((object)=>ownerId == null || object.ownerId === ownerId);
-        objects = objects.filter((object)=>includeErased || !object.erased).filter((object)=>normalizedType == null || object.type === normalizedType);
-        const result = Object.freeze(objects.map((object)=>this.getObject(object.id, {
+        const ids = kind === 'entity' && ownerId != null ? this.#entitiesByOwner(ownerId) : kind && kind !== 'entity' && this.#nonEntityIds ? this.#nonEntityIds : registryKeys(this.#state);
+        const records = [];
+        for (const id of ids){
+            const object = lookupRecord(this.#state, id);
+            if (kind != null && object.kind !== kind || ownerId != null && object.ownerId !== ownerId || normalizedType != null && object.type !== normalizedType || !includeErased && object.erased) continue;
+            records.push(this.getObject(id, {
                 includeErased
-            })));
+            }));
+        }
+        const result = Object.freeze(records);
         this.#queryCache.set(key, result);
         return result;
     }
@@ -510,47 +542,82 @@ export class KJDocument {
     getActiveLayout() {
         return this.getObject(this.#state.spaces.activeLayoutId);
     }
-    #adoptState(state, fingerprint = null) {
+    #adoptState(state, fingerprint = null, changedEntityIds) {
+        publishRegistry(state);
         this.#state = state;
         this.#snapshotCache = null;
         this.#headerCache = null;
         this.#fingerprintCache = fingerprint;
-        this.#objectCache.clear();
         this.#queryCache.clear();
         this.#tableCache.clear();
-        this.#ownerEntityIndex = null;
+        if (!changedEntityIds) {
+            this.#ownerEntityIndex = null;
+            this.#nonEntityIds = null;
+        }
+    }
+    async #prepareLargeDrawing(signal) {
+        const model = this.#state.spaces.modelSpaceId;
+        if ((lookupRecord(this.#state, model)?.payload.entityIds?.length ?? 0) < 8192) return;
+        let deadline = performance.now() + 10;
+        for (const _ of this.#buildEntityIndex(true)){
+            if (performance.now() >= deadline) {
+                await new Promise((resolve)=>setTimeout(resolve, 0));
+                signal?.throwIfAborted();
+                deadline = performance.now() + 10;
+            }
+        }
+    }
+    *#buildEntityIndex(prepare = false) {
+        const grouped = new Map();
+        const byOwner = new Map();
+        const other = [], all = [];
+        let work = 0;
+        for (const id of registryKeys(this.#state)){
+            if (++work % 1024 === 0) yield;
+            const object = lookupRecord(this.#state, id);
+            if (object.kind !== 'entity' || object.ownerId == null) {
+                other.push(id);
+                continue;
+            }
+            if (prepare && !object.erased) all.push(this.getObject(id));
+            const members = grouped.get(object.ownerId);
+            if (members) members.add(id);
+            else grouped.set(object.ownerId, new Set([
+                id
+            ]));
+        }
+        for (const [owner, remaining] of grouped){
+            const ordered = [];
+            for (const id of lookupRecord(this.#state, owner)?.payload.entityIds ?? []){
+                if (++work % 1024 === 0) yield;
+                if (remaining.delete(id)) ordered.push(id);
+            }
+            if (remaining.size) {
+                const missing = Array.from(remaining, (id)=>({
+                        id,
+                        handle: BigInt('0x' + lookupRecord(this.#state, id).handle)
+                    }));
+                missing.sort((a, b)=>a.handle < b.handle ? -1 : a.handle > b.handle ? 1 : 0);
+                for (const entry of missing)ordered.push(entry.id);
+            }
+            byOwner.set(owner, ordered);
+            if (prepare && owner === this.#state.spaces.modelSpaceId) {
+                const model = [];
+                for (const id of ordered){
+                    if (++work % 1024 === 0) yield;
+                    const record = lookupRecord(this.#state, id);
+                    if (!record.erased) model.push(record);
+                }
+                this.#queryCache.set('entity||' + owner + '|0', Object.freeze(model));
+            }
+        }
+        if (prepare) this.#queryCache.set('entity|||0', Object.freeze(all));
+        this.#ownerEntityIndex = byOwner;
+        this.#nonEntityIds = other;
     }
     #entitiesByOwner(ownerId) {
         if (!this.#ownerEntityIndex) {
-            const grouped = new Map();
-            for (const object of Object.values(this.#state.objects))if (object.kind === 'entity' && object.ownerId != null) {
-                const values = grouped.get(object.ownerId);
-                if (values) values.push(object);
-                else grouped.set(object.ownerId, [
-                    object
-                ]);
-            }
-            this.#ownerEntityIndex = new Map();
-            for (const [owner, values] of grouped){
-                const remaining = new Map(values.map((object)=>[
-                        object.id,
-                        object
-                    ])), ordered = [];
-                for (const id of this.#state.objects[owner]?.payload.entityIds ?? []){
-                    const object = remaining.get(id);
-                    if (object) {
-                        ordered.push(object);
-                        remaining.delete(id);
-                    }
-                }
-                ordered.push(...[
-                    ...remaining.values()
-                ].sort((a, b)=>{
-                    const left = BigInt(`0x${a.handle}`), right = BigInt(`0x${b.handle}`);
-                    return left < right ? -1 : left > right ? 1 : 0;
-                }));
-                this.#ownerEntityIndex.set(owner, ordered);
-            }
+            for (const _ of this.#buildEntityIndex()){}
         }
         return this.#ownerEntityIndex.get(String(ownerId)) ?? [];
     }
@@ -577,9 +644,7 @@ export class KJDocument {
         });
         try {
             const result = await work(transaction);
-            validateDocumentState(draft, {
-                previousState: before
-            });
+            const changes = validateChange(before, draft);
             const revision = this.#state.revision + 1;
             draft.revision = revision;
             draft.metadata.modifiedAt = options.at ?? nowIso();
@@ -611,12 +676,13 @@ export class KJDocument {
             if (this.#state !== before) throw new KJTransactionError('Document session changed before commit', {
                 label
             });
-            const accepted = await this.#acceptAuthoritativeCommit(draft, before.revision);
+            const accepted = await this.#acceptAuthoritativeCommit(draft, before.revision, changes);
+            const changedEntityIds = accepted === draft ? changes : undefined;
             if (this.#state !== before) throw new KJTransactionError('Document session changed during commit', {
                 label
             });
             const acceptedFingerprint = accepted.revisions.at(-1)?.fingerprint;
-            this.#adoptState(accepted, typeof acceptedFingerprint === 'string' ? acceptedFingerprint : null);
+            this.#adoptState(accepted, typeof acceptedFingerprint === 'string' ? acceptedFingerprint : null, changedEntityIds);
             this.#undo.push({
                 id: createId('history'),
                 label: String(label),
@@ -627,7 +693,7 @@ export class KJDocument {
             });
             if (this.#undo.length > this.#historyLimit) this.#undo.shift();
             this.#redo = [];
-            this.#emitChange(KJ_EVENT_NAMES.AFTER_COMMIT, record);
+            this.#emitChange(KJ_EVENT_NAMES.AFTER_COMMIT, record, changedEntityIds);
             return result;
         } catch (error) {
             transaction._close();
@@ -648,15 +714,17 @@ export class KJDocument {
                 targetRevision: entry.revision,
                 ...options
             });
-            const accepted = await this.#acceptAuthoritativeCommit(restored, current.revision);
+            const changes = validateChange(current, restored);
+            const accepted = await this.#acceptAuthoritativeCommit(restored, current.revision, changes);
+            const changedEntityIds = accepted === restored ? changes : undefined;
             if (this.#state !== current) throw new KJTransactionError('Document session changed during undo');
             this.#undo.pop();
-            this.#adoptState(accepted, restored.revisions.at(-1)?.fingerprint ?? null);
+            this.#adoptState(accepted, restored.revisions.at(-1)?.fingerprint ?? null, changedEntityIds);
             this.#redo.push({
                 ...entry,
                 after: historyState(current)
             });
-            this.#emitChange(KJ_EVENT_NAMES.UNDO, this.#state.revisions.at(-1));
+            this.#emitChange(KJ_EVENT_NAMES.UNDO, this.#state.revisions.at(-1), changedEntityIds);
             return true;
         });
     }
@@ -671,16 +739,18 @@ export class KJDocument {
                 targetRevision: entry.revision,
                 ...options
             });
-            const accepted = await this.#acceptAuthoritativeCommit(restored, before.revision);
+            const changes = validateChange(before, restored);
+            const accepted = await this.#acceptAuthoritativeCommit(restored, before.revision, changes);
+            const changedEntityIds = accepted === restored ? changes : undefined;
             if (this.#state !== before) throw new KJTransactionError('Document session changed during redo');
             this.#redo.pop();
-            this.#adoptState(accepted, restored.revisions.at(-1)?.fingerprint ?? null);
+            this.#adoptState(accepted, restored.revisions.at(-1)?.fingerprint ?? null, changedEntityIds);
             this.#undo.push({
                 ...entry,
                 before: historyState(before),
                 after: historyState(accepted)
             });
-            this.#emitChange(KJ_EVENT_NAMES.REDO, this.#state.revisions.at(-1));
+            this.#emitChange(KJ_EVENT_NAMES.REDO, this.#state.revisions.at(-1), changedEntityIds);
             return true;
         });
     }
@@ -704,25 +774,31 @@ export class KJDocument {
             operations: []
         };
         restored.revisions.push(record);
-        validateDocumentState(restored, {
-            previousState: this.#state
-        });
         return restored;
     }
-    async #acceptAuthoritativeCommit(candidate, expectedRevision) {
+    async #acceptAuthoritativeCommit(candidate, expectedRevision, ids) {
         if (!this.#authority) return candidate;
         const authority = this.#authority;
         const sourceState = this.#state;
         try {
             if (authority instanceof KJCoreDocumentSession && authority.supportsObjectDelta) {
-                const delta = objectDelta(sourceState, candidate);
+                const delta = ids ? {
+                    documentId: candidate.documentId,
+                    revision: candidate.revision,
+                    record: candidate.revisions.at(-1),
+                    metadata: candidate.metadata,
+                    objects: Object.fromEntries(ids.map((id)=>[
+                            id,
+                            lookupRecord(candidate, id)
+                        ]))
+                } : objectDelta(sourceState, candidate);
                 if (delta) {
                     const request = canonicalStringify(delta);
                     const receipt = authority.commitObjectDelta(request, expectedRevision);
                     if (this.#authority !== authority || this.#state !== sourceState) {
                         throw new KJValidationError('Object delta belongs to an obsolete document session');
                     }
-                    return applyReceipt(candidate, request, receipt);
+                    return applyReceipt(sourceState, candidate, request, receipt, ids);
                 }
             }
             const serialized = canonicalStringify(candidate) ?? '';
@@ -755,7 +831,7 @@ export class KJDocument {
         if (!Object.hasOwn(normalized, 'revisions')) normalized.revisions = [];
         return normalized;
     }
-    #emitChange(eventName, revision) {
+    #emitChange(eventName, revision, changedEntityIds) {
         const owner = this;
         let documentSnapshot = null;
         const payload = Object.freeze({
@@ -764,6 +840,9 @@ export class KJDocument {
             },
             documentId: this.id,
             documentRevision: this.revision,
+            ...changedEntityIds ? {
+                changedEntityIds
+            } : {},
             revision: deepFreeze(clone(revision)),
             history: this.history
         });

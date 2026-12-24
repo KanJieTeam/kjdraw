@@ -1,4 +1,4 @@
-// node scripts/benchmarks/dxf-browser.mjs --entities=100000 --worker=auto --runs=3 [--wasm] [--out=report.json]
+// node scripts/benchmarks/dxf-browser.mjs --entities=100000 --worker=auto --runs=3 [--wasm] [--fit-on-open] [--out=report.json]
 // Set KJDRAW_CHROME_PATH to use a locally installed Chrome. No drawing leaves the browser.
 import { cpus, platform, arch } from 'node:os'
 import { writeFile } from 'node:fs/promises'
@@ -9,6 +9,7 @@ import { chromium } from 'playwright'
 const { values } = parseArgs({ options: {
   entities: { type: 'string', default: '100000' }, worker: { type: 'string', default: 'auto' },
   runs: { type: 'string', default: '1' }, wasm: { type: 'boolean', default: false }, out: { type: 'string' },
+  'fit-on-open': { type: 'boolean', default: false },
 } })
 const count = Number(values.entities), repeats = Number(values.runs)
 if (!Number.isSafeInteger(count) || count < 10 || count > 250000 || !Number.isSafeInteger(repeats) || repeats < 1 || repeats > 10) throw Error('Expected 10–250000 entities and 1–10 runs')
@@ -56,7 +57,7 @@ async function heapMonitor(page) {
   return () => { clearInterval(timer); return stats }
 }
 
-async function run({ count, worker, wasm }) {
+async function run({ count, worker, wasm, fitOnOpen }) {
   const { createKJDrawSDK, createKJCoreDocumentAuthority } = await import('/packages/kjdraw-sdk/src/index.js')
   const { KJCanvasRenderer } = await import('/packages/kjdraw-sdk/src/canvas-renderer.js')
   const canvas = document.createElement('canvas')
@@ -68,12 +69,40 @@ async function run({ count, worker, wasm }) {
   const preview = (await import('/packages/kjdraw-sdk/src/dxf-preview.js')).createDxfPreview(canvas)
   const native = wasm ? (await WebAssembly.instantiateStreaming(fetch('/web/public/kjcore/kjcore.wasm'))).instance.exports : null
   // Count calls at the real WASM boundary. Use the native implementations throughout.
-  const nativeCalls = {}
+  const nativeCalls = {}, nativeTimes = {}
+  const now = () => performance.now()
+  const round = n => Math.round(n * 10) / 10
+  let renders = 0, renderMs = 0, fits = 0, fitMs = 0
+  let deltaStart = 0, deltaEnd = 0, deltaBytes = 0
+  const render = renderer.render.bind(renderer), fit = renderer.fit.bind(renderer)
+  renderer.render = (...args) => {
+    renders++
+    const started = now()
+    try { return render(...args) }
+    finally { renderMs += now() - started }
+  }
+  renderer.fit = (...args) => {
+    fits++
+    const started = now()
+    try { return fit(...args) }
+    finally { fitMs += now() - started }
+  }
   const api = { ...native }
-  if (native) for (const op of ['import_append', 'export_page', 'commit_object_delta']) {
+  if (native) for (const op of ['import_begin', 'import_append', 'import_finish', 'export_page', 'commit_object_delta']) {
     const name = 'kjcore_document_' + op
     nativeCalls[op] = 0
-    api[name] = (...args) => { nativeCalls[op]++; return native[name](...args) }
+    nativeTimes[op] = 0
+    api[name] = (...args) => {
+      nativeCalls[op]++
+      const started = now()
+      if (op === 'commit_object_delta') { deltaStart = started; deltaBytes = args[2] }
+      try { return native[name](...args) }
+      finally {
+        const ended = now()
+        if (op === 'commit_object_delta') deltaEnd = ended
+        nativeTimes[op] += ended - started
+      }
+    }
   }
   const sdk = createKJDrawSDK(native ? { documentAuthority: createKJCoreDocumentAuthority(api) } : {})
   const fixture = () => {
@@ -93,8 +122,6 @@ async function run({ count, worker, wasm }) {
   const sha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
   const result = { bytes: file.size, sha256, count, nativeCalls, progress: {}, firstPreviewMs: null, previewFrameMs: null, batches: 0, segments: 0 }
   const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
-  const now = () => performance.now()
-  const round = n => Math.round(n * 10) / 10
   const check = (ok, message) => { if (!ok) throw Error(message) }
   const heap = () => { window.gc(); return performance.memory.usedJSHeapSize }
   await frame()
@@ -136,8 +163,18 @@ async function run({ count, worker, wasm }) {
   check(result.authoritative === wasm, 'Unexpected authority binding')
   result.readHeapBytes = performance.memory.usedJSHeapSize
   await frame()
-  renderer.setDocument(doc)
-  renderer.fit()
+  renders = renderMs = fits = fitMs = 0
+  const setStart = now()
+  if (fitOnOpen) renderer.setDocument(doc, { fit: true })
+  else renderer.setDocument(doc)
+  const setEnd = now(), nestedFitMs = fitMs
+  if (!fitOnOpen) renderer.fit()
+  result.initialCanvas = {
+    setDocumentMs: round(setEnd - setStart - nestedFitMs), setDocumentInclusiveMs: round(setEnd - setStart),
+    fitMs: round(fitMs),
+    totalMs: round(now() - setStart), renders, renderMs: round(renderMs),
+  }
+  if (fitOnOpen) check(renders === 1 && fits === 1, 'Expected one initial fitted render')
   preview.dispose()
   result.fitMs = elapsed()
   await frame()
@@ -174,17 +211,59 @@ async function run({ count, worker, wasm }) {
   result.zoomMs = await time(() => renderer.zoomAt(6))
   await frame()
   result.panMs = await time(() => renderer.panBy(15, -30))
+  // A fixed close-up of the first grid rows. Derive the expected visible
+  // count from the synthetic coordinates, independent of the renderer index.
+  Object.assign(renderer.camera, { centerX: 25, centerY: 15, scale: 20 })
+  const expected = []
+  let visible = 0
+  for (let i = 0; i < count; i++) {
+    const x = i % 400 * 10, y = Math.floor(i / 400) * 10
+    // Viewport spans [-7,57] x [-5,35]. The 4 px stroke margin is 0.2 world units.
+    if (x <= 50 && y <= 30) visible++
+    if (x <= 40 && y <= 10) expected.push(entities[i].id)
+  }
+  const clip = () => renderer.render()
+  const box = () => renderer.selectBox(renderer.worldToScreen([-1, -4]), renderer.worldToScreen([48, 17]))
+  const hit = () => renderer.hitTest(renderer.worldToScreen([3.5, 3]), 2)?.entity.id
+  const closeUp = await time(clip)
+  const measure = fn => {
+    const n = 50, started = now()
+    for (let i = 0; i < n; i++) fn()
+    return Math.round(1000 * (now() - started) / n) / 1000
+  }
+  result.viewport = { visible, culled: count - visible, selected: expected.length, closeUpMs: closeUp,
+    clipAndRenderMs: measure(clip), boxMs: measure(box), hitMs: measure(hit) }
   const id = entities[0].id, last = entities.at(-1), untouched = JSON.stringify(last)
   const verify = x => {
     check(doc.getObject(id).payload.start[0] === x && doc.getObject(id).payload.end[0] === x + 7, 'Edited line mismatch')
     check(JSON.stringify(doc.getObject(last.id)) === untouched, 'Unrelated object changed')
+    const shown = visible - Number(x !== 0)
+    check(renderer.report.rendered === shown && renderer.report.culled === count - shown, 'Clipped viewport count mismatch')
+    const found = box(), target = x === 0 ? expected : expected.slice(1)
+    check(found.length === target.length && target.every(item => found.includes(item)), 'Spatial window result mismatch')
+    check(hit() === (x === 0 ? id : undefined), 'Stale hit-test index')
   }
-  result.editMs = await time(() => doc.transact('Move line', tx => tx.updateObject(id, { payload: { start: [2, 0, 0], end: [9, 6, 0] } })))
-  verify(2)
-  result.undoMs = await time(() => doc.undo())
   verify(0)
-  result.redoMs = await time(() => doc.redo())
-  verify(2)
+  result.changes = {}
+  for (const operation of ['edit', 'undo', 'redo']) {
+    renders = renderMs = 0
+    const previous = nativeTimes.commit_object_delta ?? 0
+    const started = now()
+    if (operation === 'edit') {
+      await doc.transact('Move line out of viewport', tx => tx.updateObject(id, { payload: { start: [-100, 0, 0], end: [-93, 6, 0] } }))
+    } else await doc[operation]()
+    const finished = now(), totalMs = finished - started
+    const nativeDeltaMs = (nativeTimes.commit_object_delta ?? 0) - previous
+    // Remainder includes SDK validation, index updates, bridge work and GC.
+    result.changes[operation] = {
+      totalMs: round(totalMs), nativeDeltaMs: round(nativeDeltaMs),
+      renders, renderMs: round(renderMs), remainderMs: round(totalMs - nativeDeltaMs - renderMs),
+      ...(native ? { deltaBytes, beforeNativeMs: round(deltaStart - started), afterNativeExcludingRenderMs: round(finished - deltaEnd - renderMs) } : {}),
+    }
+    result[operation + 'Ms'] = round(totalMs)
+    verify(operation === 'undo' ? 0 : -100)
+  }
+  result.nativeTimesMs = Object.fromEntries(Object.entries(nativeTimes).map(([op, ms]) => [op, round(ms)]))
   if (native) {
     check(nativeCalls.import_append > 0 && nativeCalls.export_page > 0, 'Expected native paged document binding')
     check(nativeCalls.commit_object_delta === 3, 'Expected native object delta for edit, undo and redo')
@@ -202,8 +281,9 @@ try {
   browser = await chromium.launch({ executablePath: process.env.KJDRAW_CHROME_PATH || undefined, args: ['--enable-precise-memory-info', '--js-flags=--expose-gc'] })
   const report = {
     browser: browser.version(), node: process.version, platform: platform(), arch: arch(), cpu: cpus()[0].model,
-    viewport, worker, wasm: values.wasm, runs: [],
+    viewport, worker, wasm: values.wasm, fitOnOpen: values['fit-on-open'], runs: [],
     scope: 'Synthetic DXF File with loaded SDK. Timings include worker bootstrap. Preview means an animation frame with partial geometry. Editable means two animation frames after canvas fit. Frame gaps start at read invocation. Heap peaks are independent 50 ms CDP samples, excluding GPU and WASM linear memory.',
+    canvasScope: 'setDocumentMs excludes nested fit. renderMs overlaps these phases. Clipped redraw, hit and box timings average 50 calls. Edit moves one line out of view. Remainder excludes render and native delta time but includes SDK validation, bridge overhead and GC.',
   }
   for (let i = 0; i < repeats; i++) {
     const page = await browser.newPage({ viewport, deviceScaleFactor: 1 })
@@ -212,7 +292,7 @@ try {
     page.on('worker', () => workers++)
     const stop = await heapMonitor(page)
     try {
-      const result = await page.evaluate(run, { count, worker, wasm: values.wasm })
+      const result = await page.evaluate(run, { count, worker, wasm: values.wasm, fitOnOpen: values['fit-on-open'] })
       result.sampledHeap = stop()
       result.workers = workers
       result.closedGcBytes = await page.evaluate(() => {

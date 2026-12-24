@@ -44,17 +44,29 @@ The worker transfers one JSON object map at a time, up to 512 objects per page. 
 
 The default read limits remain 64 MiB, 4,000,000 tags and 250,000 entities. Playground retains its 20 MiB file limit. Resident drawing objects, non-entity sections, large compound records and optional WASM memory still scale with content. The existing ASCII DXF compatibility scope applies.
 
+## Fit and paint once
+
+The workbench and Playground fit a newly opened document before its first full paint. Direct canvas integrations can use the same path.
+
+```js
+renderer.setDocument(drawing, { fit: true, spaceId: null })
+```
+
+Large model spaces prepare immutable records and entity order in short batches before the read resolves. The reader can still be cancelled at this stage. The renderer uses spatial buckets for small viewports and ordered scans for wide ones. Objects that cross the original drawing extent remain candidates outside the old bounds. The renderer preserves draw order, independent strokes, layer visibility and selection styling. See [incremental editing](incremental-kernel.md) for the edit and history paths.
+
 ## Reproduce the benchmark
 
 Run from a checkout with dependencies and Chrome or Playwright Chromium installed. Set `KJDRAW_CHROME_PATH` for a local browser executable.
 
 ```sh
-node scripts/benchmarks/dxf-browser.mjs --entities=100000 --worker=auto --runs=3 --out=worker.json
-node scripts/benchmarks/dxf-browser.mjs --entities=100000 --worker=false --runs=3 --out=inline.json
-node scripts/benchmarks/dxf-browser.mjs --entities=100000 --worker=auto --wasm --runs=3 --out=native.json
-node scripts/benchmarks/dxf-browser.mjs --entities=120000 --worker=auto --out=larger.json
+node scripts/benchmarks/dxf-browser.mjs --entities=100000 --worker=auto --fit-on-open --runs=3 --out=worker.json
+node scripts/benchmarks/dxf-browser.mjs --entities=100000 --worker=false --fit-on-open --runs=3 --out=inline.json
+node scripts/benchmarks/dxf-browser.mjs --entities=100000 --worker=auto --fit-on-open --wasm --runs=3 --out=native.json
+node scripts/benchmarks/dxf-browser.mjs --entities=120000 --worker=auto --fit-on-open --wasm --out=larger.json
 ```
 
 The fixture contains four lines for every circle. The script checks geometry, handles, rendered count, a local edit, undo, redo, unchanged geometry and worker cleanup. It measures the first partial canvas frame, completed SDK read, fitted drawing, frame gaps and edit latency. The SDK and optional WASM module load before the timer starts. The inline command measures the current cooperative implementation. For version comparisons use the same fixture hash, browser, viewport and machine.
+
+Omit `--fit-on-open` to measure separate attach and fit calls. The initial canvas timer starts after reading, which includes preparatory indexing. Compare `editableFrameMs` for end-to-end timing. In the 100,000-entity fixture, the close-up shows 24 objects. The script checks the visible count, point picking and box selection before and after moving a line out of view. Edit time includes the synchronous redraw of that viewport. A fit showing the entire drawing, full application refresh or edits with dependencies can cost more.
 
 V8 heap peaks are sampled separately in the page and worker. They can occur at different times and exclude graphics allocations and WASM linear memory. Forced-GC readings describe retained JavaScript memory at the stated checkpoints. These measurements do not represent total browser memory or performance on every drawing.

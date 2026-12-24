@@ -2,6 +2,7 @@
 import { KJ_TABLE_NAMES } from './constants.js';
 import { KJTransactionError, KJValidationError } from './errors.js';
 import { createId } from './ids.js';
+import { associatedDimensionIds, lookupRecord, replaceRecord } from './object-registry.js';
 import { paperLimitsFromPlotSettings } from './layout-geometry.js';
 import { allocateHandle, createObjectRecord } from './schema.js';
 import { isStandardEntityType, normalizeStandardEntityPayload } from './standard-entities.js';
@@ -25,6 +26,17 @@ function readonlyDraftView(value, cache) {
         get (target, property, receiver) {
             return readonlyDraftView(Reflect.get(target, property, receiver), cache);
         },
+        getOwnPropertyDescriptor (target, property) {
+            const descriptor = Reflect.getOwnPropertyDescriptor(target, property);
+            if (!descriptor?.configurable) return descriptor;
+            return {
+                configurable: true,
+                enumerable: Boolean(descriptor.enumerable),
+                writable: false,
+                value: readonlyDraftView(Reflect.get(target, property), cache)
+            };
+        },
+        preventExtensions: rejectMutation,
         set: rejectMutation,
         deleteProperty: rejectMutation,
         defineProperty: rejectMutation,
@@ -126,9 +138,13 @@ export class KJTransaction {
             members.add(id);
         }
     }
+    _associatedDimensionIds() {
+        this.#assertOpen();
+        return associatedDimensionIds(this.#state);
+    }
     getObject(id) {
         this.#assertOpen();
-        const object = this.#state.objects[String(id)];
+        const object = lookupRecord(this.#state, String(id));
         return object ? clone(object) : null;
     }
     #compoundChildren(object) {
@@ -223,7 +239,7 @@ export class KJTransaction {
     updateObject(id, patch = {}) {
         this.#assertOpen();
         id = String(id);
-        const current = this.#state.objects[id];
+        const current = lookupRecord(this.#state, id);
         if (!current) throw new KJValidationError(`Object does not exist: ${id}`);
         if (!this.#compoundMutation) {
             if (patch.erased != null && patch.erased !== current.erased && (current.payload.parentInsertId != null || current.type === 'SEQEND')) throw new KJValidationError('Erase or restore attached records through their INSERT');
@@ -273,7 +289,7 @@ export class KJTransaction {
                 ...copiedPatch.extension
             } : base.extension
         };
-        this.#state.objects[id] = next;
+        replaceRecord(this.#state, next);
         this.#ownedObjects.add(id);
         this.#record('object.update', {
             id,

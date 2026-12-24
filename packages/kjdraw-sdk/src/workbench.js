@@ -1471,8 +1471,10 @@ export class KJDrawWorkbench {
         if (acquire) acquireDocumentLease(this.sdk, this, document1, generated);
         try {
             this.#drawingLayoutId = null;
-            if (this.renderer.spaceId !== null) this.renderer.setSpace(null);
-            this.renderer.setDocument(document1);
+            this.renderer.setDocument(document1, {
+                spaceId: null,
+                fit: true
+            });
             this.#subscribeDocument(document1);
             const selection = this.sdk.getSelectionManager(document1.id)?.active;
             const modelIds = selection?.ids.filter((id)=>document1.getObject(id)?.ownerId === document1.spaces.modelSpaceId) ?? [];
@@ -1489,7 +1491,6 @@ export class KJDrawWorkbench {
             if (previousLease && previousLease !== document1) releaseDocumentLease(this.sdk, this, previousLease);
             this.#fileName = `${document1.id}.kjd`;
             this.#refreshDocumentPanels();
-            this.renderer.fit();
             this.#refreshViewport();
             this.root.dispatchEvent(new CustomEvent('kjdraw:document', {
                 detail: {

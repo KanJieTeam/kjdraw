@@ -296,6 +296,39 @@ impl CadObject {
         value.insert("source".to_owned(), self.source.clone());
         CadValue::Object(value)
     }
+
+    // Write in the exact BTreeMap key order used by to_value(). Unknown keys
+    // need the normal sorted merge, but most objects have only the base fields.
+    fn write_json(&self, out: &mut String) -> Result<(), CadModelError> {
+        if !self.extra.is_empty() {
+            return write_json(&self.to_value(), out);
+        }
+        out.push_str(if self.erased {
+            "{\"erased\":true"
+        } else {
+            "{\"erased\":false"
+        });
+        out.push_str(",\"extension\":");
+        write_json(&self.extension, out)?;
+        out.push_str(",\"handle\":");
+        write_json_string(&self.handle, out);
+        out.push_str(",\"id\":");
+        write_json_string(&self.id, out);
+        out.push_str(",\"kind\":");
+        write_json_string(&self.kind, out);
+        out.push_str(",\"name\":");
+        write_optional_string(self.name.as_deref(), out);
+        out.push_str(",\"ownerId\":");
+        write_optional_string(self.owner_id.as_deref(), out);
+        out.push_str(",\"payload\":");
+        write_json(&self.payload, out)?;
+        out.push_str(",\"source\":");
+        write_json(&self.source, out)?;
+        out.push_str(",\"type\":");
+        write_json_string(&self.object_type, out);
+        out.push('}');
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -397,7 +430,7 @@ pub struct CadDocument {
 }
 
 mod incremental;
-pub use incremental::CadDocumentImport;
+pub use incremental::{CadDocumentImport, CadDocumentSession};
 
 impl CadDocument {
     pub fn from_kjd_json(input: &str) -> Result<Self, CadModelError> {
@@ -477,15 +510,73 @@ impl CadDocument {
 
     pub fn to_kjd_json(&self) -> Result<String, CadModelError> {
         self.validate()?;
-        self.to_value().to_json()
+        self.serialize_validated()
+    }
+
+    fn serialize_validated(&self) -> Result<String, CadModelError> {
+        let mut output = String::new();
+        self.write_canonical(false, |chunk| output.push_str(chunk))?;
+        Ok(output)
+    }
+
+    // Preserve canonical ordering, including extension keys on either side
+    // of "objects". Stream individual objects instead of cloning their tree.
+    fn write_canonical(
+        &self,
+        fingerprint: bool,
+        mut emit: impl FnMut(&str),
+    ) -> Result<(), CadModelError> {
+        let mut root = self.envelope_with_history(!fingerprint);
+        root.insert("objects".into(), CadValue::Null);
+        if fingerprint {
+            if let Some(metadata) = root.get_mut("metadata").and_then(CadValue::as_object_mut) {
+                metadata.insert("modifiedAt".into(), CadValue::Null);
+            }
+        }
+        let mut buffer = String::from("{");
+        for (index, (key, value)) in root.iter().enumerate() {
+            if index != 0 {
+                buffer.push(',');
+            }
+            write_json_string(key, &mut buffer);
+            buffer.push(':');
+            if key != "objects" {
+                write_json(value, &mut buffer)?;
+                continue;
+            }
+            buffer.push('{');
+            for (index, (id, object)) in self.objects.iter().enumerate() {
+                if index != 0 {
+                    buffer.push(',');
+                }
+                write_json_string(id, &mut buffer);
+                buffer.push(':');
+                object.write_json(&mut buffer)?;
+                if buffer.len() >= 32 * 1024 {
+                    emit(&buffer);
+                    buffer.clear();
+                }
+            }
+            buffer.push('}');
+        }
+        buffer.push('}');
+        emit(&buffer);
+        Ok(())
     }
 
     fn envelope(&self) -> BTreeMap<String, CadValue> {
+        self.envelope_with_history(true)
+    }
+
+    fn envelope_with_history(&self, include_history: bool) -> BTreeMap<String, CadValue> {
         let mut root = self.extra.clone();
         root.insert("schema".to_owned(), self.schema.clone().into());
         root.insert("schemaVersion".to_owned(), self.schema_version.into());
         root.insert("documentId".to_owned(), self.document_id.clone().into());
-        root.insert("revision".to_owned(), self.revision.into());
+        root.insert(
+            "revision".to_owned(),
+            if include_history { self.revision } else { 0 }.into(),
+        );
         root.insert("header".to_owned(), self.header.clone());
         root.insert(
             "tables".to_owned(),
@@ -505,7 +596,11 @@ impl CadDocument {
         root.insert("opaquePayloads".to_owned(), self.opaque_payloads.clone());
         root.insert(
             "revisions".to_owned(),
-            CadValue::Array(self.revisions.clone()),
+            CadValue::Array(if include_history {
+                self.revisions.clone()
+            } else {
+                Vec::new()
+            }),
         );
         root.insert("metadata".to_owned(), self.metadata.clone());
         root
@@ -564,7 +659,9 @@ impl CadDocument {
             issues.push(ValidationIssue::new("metadata", "object is required"));
         }
 
-        let mut handles = BTreeMap::<String, String>::new();
+        // Hexadecimal value plus text width is equivalent to the original
+        // case-insensitive spelling, including any significant leading zeros.
+        let mut handles = BTreeMap::new();
         let mut greatest_handle = 0u64;
         for (key, object) in &self.objects {
             let path = format!("objects.{key}");
@@ -589,9 +686,7 @@ impl CadDocument {
             match parse_handle(&object.handle) {
                 Ok(handle) => {
                     greatest_handle = greatest_handle.max(handle);
-                    if let Some(other) =
-                        handles.insert(object.handle.to_ascii_uppercase(), key.clone())
-                    {
+                    if let Some(other) = handles.insert((handle, object.handle.len()), key) {
                         issues.push(ValidationIssue::new(
                             format!("{path}.handle"),
                             format!("duplicate handle shared with {other}"),
@@ -663,12 +758,16 @@ impl CadDocument {
             )),
         }
 
-        for id in self.objects.keys() {
+        for (id, object) in &self.objects {
+            // A direct child of an unowned root cannot participate in a cycle.
+            let mut owner_id = object.owner_id.as_deref();
+            if owner_id
+                .and_then(|owner| self.objects.get(owner))
+                .is_none_or(|parent| parent.owner_id.is_none())
+            {
+                continue;
+            }
             let mut visited = BTreeSet::from([id.as_str()]);
-            let mut owner_id = self
-                .objects
-                .get(id)
-                .and_then(|object| object.owner_id.as_deref());
             while let Some(owner) = owner_id {
                 if !visited.insert(owner) {
                     issues.push(ValidationIssue::new(
@@ -736,6 +835,9 @@ impl CadDocument {
     /// containing-space ownership or treating SEQEND as drawable geometry.
     fn validate_compound_attributes(&self, issues: &mut Vec<ValidationIssue>) {
         for object in self.objects.values() {
+            if !matches!(object.object_type.as_str(), "INSERT" | "ATTRIB" | "SEQEND") {
+                continue;
+            }
             let path = format!("objects.{}.payload", object.id);
             if object.kind == "entity" && object.object_type == "INSERT" {
                 let ids = match object.payload.get("attributeIds") {
@@ -949,6 +1051,12 @@ impl CadDocument {
         }
 
         for object in self.objects.values() {
+            if !matches!(
+                object.kind.as_str(),
+                "block-record" | "layout" | "dictionary" | "group"
+            ) {
+                continue;
+            }
             let path = format!("objects.{}.payload", object.id);
             if object.kind == "block-record" {
                 for entity_id in value_string_array(object.payload.get("entityIds")) {
@@ -1046,20 +1154,13 @@ impl CadDocument {
     }
 
     pub fn fingerprint(&self) -> Result<String, CadModelError> {
-        let mut value = self.to_value();
-        if let Some(root) = value.as_object_mut() {
-            root.insert("revision".to_owned(), 0u64.into());
-            root.insert("revisions".to_owned(), CadValue::array());
-            if let Some(metadata) = root.get_mut("metadata").and_then(CadValue::as_object_mut) {
-                metadata.insert("modifiedAt".to_owned(), CadValue::Null);
-            }
-        }
-        let json = value.to_json()?;
         let mut hash = 0xcbf2_9ce4_8422_2325u64;
-        for byte in json.as_bytes() {
-            hash ^= u64::from(*byte);
-            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-        }
+        self.write_canonical(true, |chunk| {
+            for byte in chunk.as_bytes() {
+                hash ^= u64::from(*byte);
+                hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        })?;
         Ok(format!("{hash:016x}"))
     }
 
@@ -1070,6 +1171,17 @@ impl CadDocument {
         &mut self,
         expected_revision: u64,
         candidate: CadDocument,
+    ) -> Result<(), CadModelError> {
+        self.check_successor(expected_revision, &candidate)?;
+        candidate.validate()?;
+        *self = candidate;
+        Ok(())
+    }
+
+    fn check_successor(
+        &self,
+        expected_revision: u64,
+        candidate: &CadDocument,
     ) -> Result<(), CadModelError> {
         if expected_revision != self.revision {
             return Err(CadModelError::RevisionConflict {
@@ -1107,8 +1219,6 @@ impl CadDocument {
                 "candidate history revision does not match document revision".to_owned(),
             ));
         }
-        candidate.validate()?;
-        *self = candidate;
         Ok(())
     }
 
@@ -1484,6 +1594,14 @@ fn write_json(value: &CadValue, output: &mut String) -> Result<(), CadModelError
         }
     }
     Ok(())
+}
+
+fn write_optional_string(value: Option<&str>, output: &mut String) {
+    if let Some(value) = value {
+        write_json_string(value, output);
+    } else {
+        output.push_str("null");
+    }
 }
 
 fn write_json_string(value: &str, output: &mut String) {
@@ -1895,6 +2013,199 @@ mod tests {
             Err(CadModelError::RevisionConflict { .. })
         ));
         assert_eq!(doc, committed);
+    }
+
+    #[test]
+    fn canonical_stream_preserves_sorted_extensions_escapes_pages_and_fingerprint() {
+        let mut doc = CadDocument::from_kjd_json(&fixture()).unwrap();
+        doc.extra.insert("before".into(), "a".into());
+        doc.extra.insert("zz-after".into(), "b".into());
+        doc.transact(0, "stream", "later", "test", |draft| {
+            for i in 0..640 {
+                let mut entity = CadObject::new(format!("edge-{i}"), "entity", "LINE");
+                entity.name = Some("图纸\"\n\\\t\u{01}".into());
+                entity.erased = i % 2 == 0;
+                entity.payload = CadValue::parse_json(r#"{"start":[-0.0,0.25],"end":[1e-6,4]}"#)?;
+                if i % 10 == 0 {
+                    entity.extra.insert("a-future".into(), true.into());
+                    entity.extra.insert("z-future".into(), "新".into());
+                }
+                draft.create_object(entity)?;
+            }
+            Ok(())
+        })
+        .unwrap();
+        let mut original = doc.to_value();
+        assert_eq!(doc.to_kjd_json().unwrap(), original.to_json().unwrap());
+        let root = original.as_object_mut().unwrap();
+        root.insert("revision".into(), 0u64.into());
+        root.insert("revisions".into(), CadValue::array());
+        root.get_mut("metadata")
+            .unwrap()
+            .as_object_mut()
+            .unwrap()
+            .insert("modifiedAt".into(), CadValue::Null);
+        let hash = original
+            .to_json()
+            .unwrap()
+            .bytes()
+            .fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+                (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+            });
+        assert_eq!(doc.fingerprint().unwrap(), format!("{hash:016x}"));
+        let first = CadValue::parse_json(&doc.export_page("null").unwrap()).unwrap();
+        assert_eq!(
+            first.get("metadata"),
+            Some(&CadValue::Object(doc.envelope()))
+        );
+        let mut records = first.get("records").unwrap().as_array().unwrap().to_vec();
+        assert_eq!(records.len(), 512);
+        let cursor = records
+            .last()
+            .unwrap()
+            .get("id")
+            .unwrap()
+            .to_json()
+            .unwrap();
+        let second = CadValue::parse_json(&doc.export_page(&cursor).unwrap()).unwrap();
+        assert!(second.get("metadata").is_none());
+        records.extend_from_slice(second.get("records").unwrap().as_array().unwrap());
+        assert_eq!(
+            records,
+            doc.objects
+                .values()
+                .map(CadObject::to_value)
+                .collect::<Vec<_>>()
+        );
+    }
+
+    fn line_document() -> CadDocument {
+        let mut doc = CadDocument::from_kjd_json(&fixture()).unwrap();
+        doc.transact(0, "line", "now", "test", |draft| {
+            let mut line = CadObject::new("edge", "entity", "LINE");
+            line.payload =
+                CadValue::parse_json(r#"{"layerId":"layer:0","start":[0,0],"end":[1,1]}"#)?;
+            draft.create_object(line)
+        })
+        .unwrap();
+        doc
+    }
+
+    fn line_delta(doc: &CadDocument, y: u64) -> CadValue {
+        let mut line = doc.objects["edge"].clone();
+        line.payload
+            .as_object_mut()
+            .unwrap()
+            .insert("end".into(), CadValue::Array(vec![1u64.into(), y.into()]));
+        let next = doc.revision + 1;
+        CadValue::Object(BTreeMap::from([
+            ("documentId".into(), doc.document_id.clone().into()),
+            ("revision".into(), next.into()),
+            (
+                "record".into(),
+                CadValue::Object(BTreeMap::from([("revision".into(), next.into())])),
+            ),
+            ("metadata".into(), doc.metadata.clone()),
+            (
+                "objects".into(),
+                CadValue::Object(BTreeMap::from([("edge".into(), line.to_value())])),
+            ),
+        ]))
+    }
+
+    #[test]
+    fn validated_session_matches_full_validation_across_moves_undo_redo_and_history() {
+        let mut full = line_document();
+        let mut session = CadDocumentSession::from_kjd_json(&full.to_kjd_json().unwrap()).unwrap();
+        let original = session.fingerprint().unwrap();
+        for step in 0..96 {
+            let input = line_delta(&full, if step % 2 == 0 { 7 } else { 1 })
+                .to_json()
+                .unwrap();
+            let rev = full.revision;
+            assert_eq!(
+                session.commit_object_delta(rev, &input).unwrap(),
+                full.commit_object_delta(rev, &input).unwrap()
+            );
+            assert_eq!(session.document(), &full);
+            assert_eq!(session.fingerprint().unwrap(), full.fingerprint().unwrap());
+            assert_eq!(session.fingerprint().unwrap() == original, step % 2 == 1);
+        }
+        assert_eq!(
+            session.serialize().unwrap(),
+            full.to_value().to_json().unwrap()
+        );
+        assert_eq!(session.document().revisions.len(), 97);
+
+        let mut next = full.clone();
+        next.commit_object_delta(full.revision, &line_delta(&full, 4).to_json().unwrap())
+            .unwrap();
+        let valid = CadDocumentSession::from_kjd_json(&next.to_kjd_json().unwrap()).unwrap();
+        next.revisions[0] = CadValue::Null;
+        let rewritten = CadDocumentSession::from_kjd_json(&next.to_kjd_json().unwrap()).unwrap();
+        assert!(session.accept_candidate(full.revision, rewritten).is_err());
+        assert_eq!(session.fingerprint().unwrap(), original);
+        session.accept_candidate(full.revision, valid).unwrap();
+        assert_ne!(session.fingerprint().unwrap(), original);
+    }
+
+    #[test]
+    fn graph_changes_cannot_bypass_validation_or_poison_cached_fingerprint() {
+        let doc = line_document();
+        let mut session = CadDocumentSession::from_kjd_json(&doc.to_kjd_json().unwrap()).unwrap();
+        let hash = session.fingerprint().unwrap();
+        for (key, value) in [
+            ("ownerId", "edge".into()),
+            ("ownerId", "missing".into()),
+            ("ownerId", "block:paper".into()),
+            ("handle", "1".into()),
+            ("kind", "group".into()),
+            ("type", "SOLID3D".into()),
+            (
+                "payload",
+                CadValue::parse_json(r#"{"layerId":"unknown"}"#).unwrap(),
+            ),
+            (
+                "header",
+                CadValue::parse_json(r#"{"handseed":"1"}"#).unwrap(),
+            ),
+            ("metadata", CadValue::Null),
+        ] {
+            let mut input = line_delta(&doc, 5);
+            let mut target = input.as_object_mut().unwrap();
+            if key != "header" && key != "metadata" {
+                target = target
+                    .get_mut("objects")
+                    .unwrap()
+                    .as_object_mut()
+                    .unwrap()
+                    .get_mut("edge")
+                    .unwrap()
+                    .as_object_mut()
+                    .unwrap();
+            }
+            target.insert(key.into(), value);
+            let json = input.to_json().unwrap();
+            let expected = doc
+                .clone()
+                .commit_object_delta(doc.revision, &json)
+                .unwrap_err();
+            assert_eq!(
+                session
+                    .commit_object_delta(doc.revision, &json)
+                    .unwrap_err(),
+                expected
+            );
+            assert_eq!(session.document(), &doc);
+            assert_eq!(session.fingerprint().unwrap(), hash);
+        }
+        let mut untrusted = doc.clone();
+        untrusted.objects.get_mut("layer:0").unwrap().handle = "1".into();
+        let change = line_delta(&doc, 3).to_json().unwrap();
+        assert!(untrusted
+            .commit_object_delta(doc.revision, &change)
+            .is_err());
+        assert_eq!(untrusted.revision, doc.revision);
     }
 
     #[test]
