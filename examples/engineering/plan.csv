@@ -1,0 +1,6 @@
+kind,x,y,width,height,z,label,textHeight
+room,0,0,9000,6000,,Workshop,180
+equipment,1200,1300,1800,900,,A-01,100
+equipment,4400,1300,1800,900,,A-02,100
+point,850,4700,,,121.25,S1,120
+point,5650,4700,,,121.51,S2,120

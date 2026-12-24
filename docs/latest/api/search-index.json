@@ -2,7 +2,7 @@
   "schema": "com.kanjie.kjdraw.api-search-index@1",
   "package": "@kanjieteam/kjdraw",
   "version": "1.1.0",
-  "sourceDigest": "sha256:822bc60febed80e613161f7acd5f43a626f0f7768dbfc857871e1f786165aab9",
+  "sourceDigest": "sha256:2f458792ec72773b54c76fb26f627d89626f3f32acf1665f3676c0f660d06d83",
   "entries": [
     {
       "name": "KJPlanarBoundary",
@@ -1163,6 +1163,14 @@
       "href": "./api/reference/#agent-tools-const-kjdraw-road-input-asset-schema",
       "anchor": "agent-tools-const-kjdraw-road-input-asset-schema",
       "summary": "export declare const KJDRAW_ROAD_INPUT_ASSET_SCHEMA: 'com.kanjie.kjdraw.road-design-input@1';"
+    },
+    {
+      "name": "registerPlateAgent",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/agent-tools",
+      "href": "./api/reference/#agent-tools-function-registerplateagent",
+      "anchor": "agent-tools-function-registerplateagent",
+      "summary": "export declare function registerPlateAgent(sdk: KJDrawSDK): () => boolean;"
     },
     {
       "name": "buildAgentManufacturingSheet",
@@ -7053,6 +7061,22 @@
       "summary": "export declare function angle2(value: Point2Input): number;"
     },
     {
+      "name": "applyDrawingData",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-applydrawingdata",
+      "anchor": "root-function-applydrawingdata",
+      "summary": "export declare function applyDrawingData(document: KJDocument, input: readonly DrawingRow[], options?: DrawingDataOptions): Promise<number>;"
+    },
+    {
+      "name": "applyDrawingRepairs",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-applydrawingrepairs",
+      "anchor": "root-function-applydrawingrepairs",
+      "summary": "export declare function applyDrawingRepairs(doc: KJDocument, plan: DrawingRepairPlan, options: { approved: boolean; }): Promise<string[]>;"
+    },
+    {
       "name": "applyGeologyDrawingRevision",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -7083,6 +7107,22 @@
       "href": "./api/reference/#root-function-applyplanarcontouredit",
       "anchor": "root-function-applyplanarcontouredit",
       "summary": "export declare function applyPlanarContourEdit(document: KJDocument, input: KJPlanarContourEditRequest, options?: KJPlanarContourApplyOptions): Promise<KJPlanarContourEditResult>;"
+    },
+    {
+      "name": "applyPlateInTransaction",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-applyplateintransaction",
+      "anchor": "root-function-applyplateintransaction",
+      "summary": "export declare function applyPlateInTransaction(tx: KJTransaction, op: PlateOperation): PlateState;"
+    },
+    {
+      "name": "applyPlateOperation",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-applyplateoperation",
+      "anchor": "root-function-applyplateoperation",
+      "summary": "export declare function applyPlateOperation(doc: KJDocument, op: PlateOperation, expectedRevision?: number): Promise<PlateState>;"
     },
     {
       "name": "ArcDefinition",
@@ -7155,6 +7195,14 @@
       "href": "./api/reference/#root-function-auditcommandbindings",
       "anchor": "root-function-auditcommandbindings",
       "summary": "export declare function auditCommandBindings(sdk: KJCapabilitySDK, bindings?: readonly KJCommandBinding[]): Readonly<{ passed: boolean; findings: readonly KJCommandBindingFinding[]; }>;"
+    },
+    {
+      "name": "auditDrawing",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-auditdrawing",
+      "anchor": "root-function-auditdrawing",
+      "summary": "export declare function auditDrawing(doc: KJDocument, options?: DrawingAuditOptions): DrawingIssue[];"
     },
     {
       "name": "auditMechanicalDimensionPictures",
@@ -7901,6 +7949,14 @@
       "summary": "export declare function determinant3(value: AffineMatrix3Input): number;"
     },
     {
+      "name": "diffDrawings",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-diffdrawings",
+      "anchor": "root-function-diffdrawings",
+      "summary": "export declare function diffDrawings(before: KJDocument, after: KJDocument): DrawingDiff;"
+    },
+    {
       "name": "distance2",
       "kind": "const",
       "module": "@kanjieteam/kjdraw",
@@ -7923,6 +7979,94 @@
       "href": "./api/reference/#root-function-dot2",
       "anchor": "root-function-dot2",
       "summary": "export declare function dot2(a: Point2Input, b: Point2Input): number;"
+    },
+    {
+      "name": "DRAWING_DIFF_COLORS",
+      "kind": "const",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-const-drawing-diff-colors",
+      "anchor": "root-const-drawing-diff-colors",
+      "summary": "export declare const DRAWING_DIFF_COLORS: Readonly<{ added: \"#16c784\"; removed: \"#f44d58\"; modified: \"#facc15\"; unchanged: \"#8994a3\"; }>;"
+    },
+    {
+      "name": "DrawingAuditOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-drawingauditoptions",
+      "anchor": "root-interface-drawingauditoptions",
+      "summary": "export interface DrawingAuditOptions { /** Minimum positive separation in drawing units. Zero disables clearance checks. */ minSpacing?: number; /** Disable pairwise checks for structural-only validation. */ spatial?: bo"
+    },
+    {
+      "name": "DrawingDataOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-drawingdataoptions",
+      "anchor": "root-interface-drawingdataoptions",
+      "summary": "export interface DrawingDataOptions { /** Trusted host callbacks only. Recipes cannot be embedded in a file. */ recipes?: Readonly<Record<string, DrawingRecipe>>; expectedRevision?: number; signal?: AbortSignal; }"
+    },
+    {
+      "name": "DrawingDiff",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-drawingdiff",
+      "anchor": "root-interface-drawingdiff",
+      "summary": "export interface DrawingDiff { added: string[]; removed: string[]; modified: string[]; unchanged: string[]; }"
+    },
+    {
+      "name": "DrawingDXFVerification",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-drawingdxfverification",
+      "anchor": "root-interface-drawingdxfverification",
+      "summary": "export interface DrawingDXFVerification { ok: boolean; sourceCount: number; reopenedCount: number; generatedPictureEntities?: number; issues: string[]; }"
+    },
+    {
+      "name": "DrawingIssue",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-drawingissue",
+      "anchor": "root-interface-drawingissue",
+      "summary": "export interface DrawingIssue { code: string; severity: 'error' | 'warning'; entityIds: string[]; message: string; }"
+    },
+    {
+      "name": "DrawingRecipe",
+      "kind": "type",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-type-drawingrecipe",
+      "anchor": "root-type-drawingrecipe",
+      "summary": "export type DrawingRecipe = (transaction: KJTransaction, row: DrawingRow) => void;"
+    },
+    {
+      "name": "DrawingRepair",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-drawingrepair",
+      "anchor": "root-interface-drawingrepair",
+      "summary": "export interface DrawingRepair { readonly code: 'duplicate' | 'zero-length'; readonly entityId: string; readonly keepId?: string; }"
+    },
+    {
+      "name": "DrawingRepairPlan",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-drawingrepairplan",
+      "anchor": "root-interface-drawingrepairplan",
+      "summary": "export interface DrawingRepairPlan { readonly documentId: string; readonly revision: number; readonly entityIds: readonly string[]; readonly repairs: readonly DrawingRepair[]; }"
+    },
+    {
+      "name": "DrawingRow",
+      "kind": "type",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-type-drawingrow",
+      "anchor": "root-type-drawingrow",
+      "summary": "export type DrawingRow = Readonly<Record<string, string | number>>;"
+    },
+    {
+      "name": "DrawingRule",
+      "kind": "type",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-type-drawingrule",
+      "anchor": "root-type-drawingrule",
+      "summary": "export type DrawingRule = (entities: readonly Entity[]) => Iterable<DrawingIssue>;"
     },
     {
       "name": "DXF_DEFAULT_READ_LIMITS",
@@ -14341,6 +14485,14 @@
       "summary": "export declare function parseDraftPointInput(input: string, relativeBase?: KJDraftPoint, directionPoint?: KJDraftPoint): KJDraftPoint;"
     },
     {
+      "name": "parseDrawingData",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-parsedrawingdata",
+      "anchor": "root-function-parsedrawingdata",
+      "summary": "export declare function parseDrawingData(source: string, format: 'json' | 'csv' | 'tsv'): DrawingRow[];"
+    },
+    {
       "name": "parseKJModificationCommandValues",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -14355,6 +14507,30 @@
       "href": "./api/reference/#root-const-perpendicular2",
       "anchor": "root-const-perpendicular2",
       "summary": "export declare const perpendicular2: (value: Point2Input) => Point2;"
+    },
+    {
+      "name": "planDrawingRepairs",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-plandrawingrepairs",
+      "anchor": "root-function-plandrawingrepairs",
+      "summary": "export declare function planDrawingRepairs(doc: KJDocument): DrawingRepairPlan;"
+    },
+    {
+      "name": "PlateOperation",
+      "kind": "type",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-type-plateoperation",
+      "anchor": "root-type-plateoperation",
+      "summary": "export type PlateOperation = { kind: 'create'; id: string; width: number; height: number; rows: number; columns: number; diameter: number; margin?: number; origin?: [number, number]; } | { kind: 'update'; id: string; wid"
+    },
+    {
+      "name": "PlateState",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-platestate",
+      "anchor": "root-interface-platestate",
+      "summary": "export interface PlateState extends Dimensions { outlineId: string; dimensionIds: [string, string]; holes: Array<Bore & { hole: number; entityId: string; labelId: string; /** Hole number, absolute X, absolute Y and diame"
     },
     {
       "name": "Point2",
@@ -14501,6 +14677,14 @@
       "summary": "export type ReadonlyDeep<T> = T extends (...arguments_: never[]) => unknown ? T : T extends readonly unknown[] ? { readonly [Key in keyof T]: ReadonlyDeep<T[Key]>; } : T extends object ? { readonly [Key in keyof T]: Read"
     },
     {
+      "name": "readPlate",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-readplate",
+      "anchor": "root-function-readplate",
+      "summary": "export declare function readPlate(doc: KJDocument, id: string): PlateState | null;"
+    },
+    {
       "name": "rebaseAgentTask",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -14563,6 +14747,22 @@
       "href": "./api/reference/#root-function-registergeometrybackend",
       "anchor": "root-function-registergeometrybackend",
       "summary": "export declare function registerGeometryBackend(backend: KJGeometryBackend): KJGeometryBackendIdentity;"
+    },
+    {
+      "name": "registerPlateAgent",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-registerplateagent",
+      "anchor": "root-function-registerplateagent",
+      "summary": "export declare function registerPlateAgent(sdk: KJDrawSDK): () => boolean;"
+    },
+    {
+      "name": "renderDrawingDiff",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-renderdrawingdiff",
+      "anchor": "root-function-renderdrawingdiff",
+      "summary": "export declare function renderDrawingDiff(canvas: HTMLCanvasElement, before: KJDocument, after: KJDocument): DrawingDiff;"
     },
     {
       "name": "requireAuthoritativeGeometryBackend",
@@ -14979,6 +15179,14 @@
       "href": "./api/reference/#root-function-vec2",
       "anchor": "root-function-vec2",
       "summary": "export declare function vec2(value: Point2Input, label?: string): Point2;"
+    },
+    {
+      "name": "verifyDrawingDXF",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-verifydrawingdxf",
+      "anchor": "root-function-verifydrawingdxf",
+      "summary": "export declare function verifyDrawingDXF(doc: KJDocument): Promise<DrawingDXFVerification>;"
     },
     {
       "name": "WasmToleranceOptions",

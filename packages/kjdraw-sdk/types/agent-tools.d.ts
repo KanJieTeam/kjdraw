@@ -1,5 +1,6 @@
 import { type KJDrawSDK } from './sdk.js';
 import type { KJDocument } from './document.js';
+export { registerPlateAgent } from './agent-plate.js';
 import { type KJDrawingContextOptions } from './drawing-context.js';
 import type { KJHatchPatternCatalog } from './hatch-pattern-catalog.js';
 export type { KJNativeCurveQueryOptions, KJNativeCurveNeighborhoodOptions, KJNativeCurveBoundsPage, KJNativeCurveNeighborhoodPage } from './agent-native-geometry-query.js';

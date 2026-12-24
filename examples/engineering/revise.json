@@ -1,0 +1,5 @@
+[
+  { "kind": "update", "id": "P1", "width": 1500 },
+  { "kind": "setDiameter", "id": "P1", "holes": "3|6|9|12", "diameter": 32 },
+  { "kind": "editRow", "id": "P1", "hole": 1, "x": 120, "y": 135 }
+]

@@ -1,5 +1,8 @@
 import { mergeHatchPatternCatalogs, type KJDrawSDK } from './sdk.js'
 import type { KJDocument } from './document.js'
+import { plateCommandFor, plateTools, previewPlate, validatePlateInput, verifyPlateApproval } from './agent-plate.js'
+import { readPlate, type PlateOperation } from './engineering.js'
+export { registerPlateAgent } from './agent-plate.js'
 import { createCommandReceipt, type KJCommandEnvelope } from './product-contract.js'
 import { createDrawingContext, createLayoutContext, type KJDrawingContextOptions, type KJLayoutContextOptions } from './drawing-context.js'
 import { findDrawingText, type KJDrawingTextQuery } from './drawing-text-search.js'
@@ -1197,7 +1200,9 @@ export class KJAgentToolSession {
     const millimeterTools = ['cad_read_geology_source', 'cad_propose_geology_revision', 'cad_propose_geology_scalar_revision', 'cad_propose_manufacturing_sheet', 'cad_propose_architecture_plan', 'cad_propose_cartesian_chart', 'cad_propose_geology_column', 'cad_propose_geology_section', 'cad_propose_geology_section_example', 'cad_propose_geology_plan_example']
     const sectionPack = this.#geologySectionKnowledge?.pack ?? KJDRAW_GEOLOGY_KNOWLEDGE_PACK
     const sectionRule = sectionPack.rules?.['geology-section-layout'] as Record<string, unknown> | undefined
-    return deepFreeze(KJDRAW_AGENT_TOOLS.filter(tool => this.#options.toolProfile === 'full' || KJDRAW_GEOLOGY_SCALAR_TOOL_NAMES.includes(tool.name)).filter(tool => !millimeterTools.includes(tool.name) || units === 'millimeter').filter(tool => tool.name !== 'cad_propose_site_plan' || units === 'meter').map(tool => {
+    const tools = this.#plateCommand && units === 'millimeter' && this.#plateCommand === plateCommandFor(this.#sdk)
+      ? [...KJDRAW_AGENT_TOOLS, ...plateTools] : KJDRAW_AGENT_TOOLS
+    return deepFreeze(tools.filter(tool => this.#options.toolProfile === 'full' || KJDRAW_GEOLOGY_SCALAR_TOOL_NAMES.includes(tool.name)).filter(tool => !millimeterTools.includes(tool.name) || units === 'millimeter').filter(tool => tool.name !== 'cad_propose_site_plan' || units === 'meter').map(tool => {
       // The published unbound and scalar-v1 tables remain byte-for-byte stable.
       // Only a full bound session advertises this additive read-only capability.
       if (tool.name === 'cad_read_geology_source' && this.#options.toolProfile === 'full') return {
@@ -1254,6 +1259,8 @@ export class KJAgentToolSession {
   #geologyColumnKnowledge?: { pack: ReadonlyDeep<KJKnowledgePack>; sha256: string }
   #geologySectionKnowledge?: { pack: ReadonlyDeep<KJKnowledgePack>; sha256: string }
   #busy = false
+  readonly #plateCommand: KJRegisteredCommand | undefined
+  #plateRead: { id: string; revision: number } | undefined
   #proposals = 0
 
   constructor(sdk: KJDrawSDK, document: KJDocument, options: KJAgentToolSessionOptions = {}) {
@@ -1270,6 +1277,7 @@ export class KJAgentToolSession {
     if (toolProfile !== 'full' && toolProfile !== 'geology-scalars-v1') throw new KJValidationError('Unknown agent tool profile; use full or geology-scalars-v1')
     this.#sdk = sdk
     this.#document = document
+    this.#plateCommand = toolProfile === 'full' ? plateCommandFor(sdk) : undefined
     if (copied.geologyColumnKnowledge) {
       const { sha256, pack: source } = copied.geologyColumnKnowledge
       if (typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(sha256)) throw new KJValidationError('Host geology column knowledge requires an exact lowercase SHA-256')
@@ -1348,6 +1356,7 @@ export class KJAgentToolSession {
       const definition = this.definitions.find(tool => tool.name === name)
       if (!definition) throw new KJValidationError('Unknown CAD tool; use a tool from this session definitions')
       validate(definition.inputSchema, input)
+      if (name === 'cad_read_plate' || name === 'cad_propose_plate') validatePlateInput(input as Record<string, unknown>)
       if (this.#options.toolProfile === 'full' && ['cad_propose_geology_column', 'cad_propose_geology_section',
         'cad_propose_geology_plan', 'cad_propose_geology_revision'].includes(name)) validateAgentSourceText(input)
       if (name === 'cad_propose_geology_scalar_revision') {
@@ -1382,6 +1391,12 @@ export class KJAgentToolSession {
         else if (name === 'cad_read_layouts') value = createLayoutContext(document, args as unknown as KJLayoutContextOptions)
         else if (name === 'cad_read_hatch_patterns') value = readAgentHatchPatterns(document, args, this.#options.hatchPatternCatalogs as KJHatchPatternCatalog[] | undefined)
         else if (name === 'cad_read_designs') value = createAgentDesignContext(document, args.offset as number, args.limit as number, args.maxBytes as number)
+        else if (name === 'cad_read_plate') {
+          const id = String(args.id)
+          const plate = readPlate(document, id)
+          value = { documentId: document.id, revision: document.revision, units: this.units, plate }
+          this.#plateRead = { id, revision: document.revision }
+        }
         else if (name === 'cad_read_components') value = { documentId: document.id, revision: document.revision, ...searchComponentCatalog({ query: args.query, category: args.category, locale: args.locale, limit: args.limit, cursor: args.cursor }) }
         else if (name === 'cad_read_selection_sets') value = createSelectionSetContext(document, args.offset as number, args.limit as number, args.maxBytes as number)
         else if (name === 'cad_query_curve_bounds') value = queryNativeCurveBounds(document, input as KJNativeCurveQueryOptions)
@@ -1425,7 +1440,24 @@ export class KJAgentToolSession {
           const metrePointPlan = name === 'cad_propose_geology_plan' && args.units === 'meter' &&
             (drawingUnits === 'meter' || drawingUnits === 'millimeter')
           if (!metrePointPlan && args.units !== drawingUnits) throw new KJValidationError('Unit mismatch; read the drawing units before calling this tool')
-          if (name === 'cad_propose_undo' || name === 'cad_propose_redo') {
+          if (name === 'cad_propose_plate') {
+            if (this.#proposals >= 128) throw new KJValidationError('Session proposal limit reached; ask the host to open a new session')
+            const operation = args.operation as PlateOperation
+            if (this.#plateRead?.id !== operation.id || this.#plateRead.revision !== document.revision) {
+              throw new KJValidationError('Call cad_read_plate for this exact plate ID and revision first')
+            }
+            const { preview, evidence, args: commandArgs } = await previewPlate(document, operation, document.revision)
+            const definition = plateCommandFor(this.#sdk)
+            this.#assertAttached()
+            if (!definition || definition !== this.#plateCommand) throw new KJValidationError('Plate registration changed during preview')
+            const envelope = this.#sdk.createCommandEnvelope(preview.command, commandArgs, { document, mode: 'plan', origin: 'ai', expectedRevision: preview.revision })
+            value = { planId: envelope.id, documentId: document.id, expectedRevision: preview.revision, units: this.units, command: preview.command, arguments: commandArgs, status: 'awaiting-host-approval', previewKind: 'geometry', preview, engineeringEvidence: evidence }
+            if (new TextEncoder().encode(JSON.stringify({ ok: true, value })).length > 4194304) throw new KJValidationError('Plate preview exceeds the 4 MiB review budget')
+            await this.#sdk.executeCommandEnvelope(envelope, { document })
+            this.#pending.set(envelope.id, { envelope, preview, definition, sourceToolName: name })
+            this.#proposals++
+          }
+          else if (name === 'cad_propose_undo' || name === 'cad_propose_redo') {
             if (this.#proposals >= 128) throw new KJValidationError('Session proposal limit reached; ask the host to open a new session')
             const command = name === 'cad_propose_undo' ? 'UNDO' : 'REDO'
             const preview = createAgentHistoryPreview(document, command, String(args.targetHistoryId), Number(args.expectedRevision))
@@ -2102,9 +2134,12 @@ export class KJAgentToolSession {
       })
       // Never automatically replay an attempted mutation after an uncertain outcome.
       this.#pending.delete(planId)
+      const plateBefore = pending.sourceToolName === 'cad_propose_plate' ? this.#document.fork() : null
       const receipt = await this.#sdk.executeCommandEnvelope(envelope, { document: this.#document, expectedCommandDefinition: pending.definition })
       if (!agentPreviewMatchesDocument(this.#document, pending.preview)) throw new KJValidationError('Committed geometry differs from the reviewed preview; inspect the drawing before any retry')
-      return deepFreeze({ ok: true, value: { command: receipt.command, beforeRevision: receipt.beforeRevision, afterRevision: receipt.afterRevision, status: receipt.status, ...(pending.sourceAsset ? { sourceAsset: pending.sourceAsset } : {}) } }) as KJAgentToolResult
+      return deepFreeze({ ok: true, value: { command: receipt.command, beforeRevision: receipt.beforeRevision, afterRevision: receipt.afterRevision, status: receipt.status,
+        ...(plateBefore ? { engineeringEvidence: verifyPlateApproval(plateBefore, this.#document, plan.arguments) } : {}),
+        ...(pending.sourceAsset ? { sourceAsset: pending.sourceAsset } : {}) } }) as KJAgentToolResult
     } catch (error) { return failure(error) } finally { this.#busy = false }
   }
 

@@ -151,6 +151,10 @@ export declare class KJDocument {
     get header(): ReadonlyDeep<KJDocumentState['header']>;
     /** Lightweight immutable document metadata without cloning the object graph. */
     get metadata(): ReadonlyDeep<KJDocumentMetadata>;
+    /** Object ID of the root dictionary. */
+    get namedObjectsDictionaryId(): string;
+    /** Return a detached copy of one opaque payload if present. */
+    getOpaquePayload(id: string): unknown;
     /** Lightweight immutable layout/space registry without cloning the object graph. */
     get spaces(): ReadonlyDeep<KJDocumentSpaces>;
     toJSON({ includeRevisions }?: {

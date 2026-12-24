@@ -2,6 +2,9 @@
 // `.js` extension so the same graph works in Node ESM and in TypeScript's
 // NodeNext resolver without a package-root self reference.
 export * from './editor.js'
+export { applyPlateInTransaction, applyPlateOperation, readPlate, type PlateOperation, type PlateState } from './engineering.js'
+export * from './drawing-data.js'
+export * from './drawing-review.js'
 export * from './commands.js'
 export * from './component-library.js'
 export * from './agent-plans.js'

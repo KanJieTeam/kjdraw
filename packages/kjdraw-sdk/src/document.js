@@ -4,6 +4,7 @@ import { KJEventBus } from './events.js';
 import { KJRevisionConflictError, KJTransactionError, KJValidationError } from './errors.js';
 import { createEmptyDocumentState, migrateDocumentState, validateDocumentState, validateDocumentStateAsync } from './schema.js';
 import { yieldImportTask } from './import-scheduler.js';
+import { syncPlateAssociations } from './engineering.js';
 import { KJTransaction } from './transaction.js';
 import { envelope, forkRegistry, lookupRecord, publishRegistry, registryKeys, replaceRecord, replacementIds } from './object-registry.js';
 import { normalizeStandardEntityPayload } from './standard-entities.js';
@@ -426,6 +427,13 @@ export class KJDocument {
     get metadata() {
         return deepFreeze(clone(this.#state.metadata));
     }
+    get namedObjectsDictionaryId() {
+        return this.#state.namedObjectsDictionaryId;
+    }
+    getOpaquePayload(id) {
+        const data = this.#state.opaquePayloads;
+        return data && Object.hasOwn(data, id) ? clone(data[id]) : undefined;
+    }
     get spaces() {
         return deepFreeze(clone(this.#state.spaces));
     }
@@ -647,6 +655,7 @@ export class KJDocument {
         });
         try {
             const result = await work(transaction);
+            syncPlateAssociations(transaction, before);
             const changes = validateChange(before, draft);
             const revision = this.#state.revision + 1;
             draft.revision = revision;

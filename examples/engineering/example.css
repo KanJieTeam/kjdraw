@@ -1,0 +1,49 @@
+* { box-sizing: border-box }
+body { margin: 0; background: var(--kj-chrome) }
+header, .tools, footer, .brand, #key { display: flex; align-items: center; gap: 9px; flex-wrap: wrap }
+header, .tools, footer { padding: 10px 16px; border-bottom: 1px solid var(--kj-border) }
+header, aside { background: var(--kj-surface) }
+.brand { font-weight: 750; font-size: 17px; text-decoration: none; color: inherit; margin-right: 12px }
+.spacer { flex: 1 }
+button, input { font: inherit; color: inherit; background: var(--kj-surface); border: 1px solid var(--kj-border); border-radius: var(--kj-radius); padding: 7px 11px }
+button { cursor: pointer; font-weight: 600 }
+button:hover:not(:disabled) { border-color: var(--kj-action) }
+button:disabled { cursor: default; opacity: .55 }
+.primary { background: var(--kj-action); border-color: var(--kj-action); color: white }
+main { display: grid; grid-template-columns: minmax(0,1fr) 340px; flex: 1; min-height: 0 }
+body, section { display: flex; flex-direction: column; height: 100dvh }
+section { min-width: 0; height: auto; min-height: 0 }
+#view { position: relative; flex: 1; background: var(--kj-canvas) }
+canvas { display: block; width: 100%; height: 100%; position: absolute; inset: 0; touch-action: none }
+#key { position: absolute; bottom: 14px; left: 16px; background: var(--kj-canvas); padding: 6px; border-radius: var(--kj-radius) }
+#key b::before { content: "●"; margin-right: 4px }
+#key b:nth-child(1) { color: #16c784 }
+#key b:nth-child(2) { color: #f44d58 }
+#key b:nth-child(3) { color: #facc15 }
+#key b:nth-child(4) { color: #8994a3 }
+aside { padding: 18px; border-left: 1px solid var(--kj-border); overflow: auto }
+h1 { font-size: 19px; margin: 0 }
+h2 { font-size: 14px; margin: 18px 0 9px }
+p, label, .tools span { color: var(--kj-muted); line-height: 1.55 }
+p { margin: 8px 0 14px }
+.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
+input { color: var(--kj-text); font-family: var(--kj-mono); width: 100%; min-width: 0; font-variant-numeric: tabular-nums }
+.wide { width: 100%; margin-top: 10px }
+.scroll { max-height: 290px; overflow: auto }
+table { border-collapse: collapse; width: 100%; text-align: center; font-variant-numeric: tabular-nums }
+td { padding: 3px }
+th { background: var(--kj-chrome); position: sticky; top: 0; padding: 6px 2px }
+td button, td input { padding: 5px }
+#review { margin-top: 12px; padding: 12px; background: var(--kj-action-soft); border-radius: var(--kj-radius) }
+#status { min-height: 40px; overflow-wrap: anywhere }
+[hidden] { display: none !important }
+@media(max-width: 800px) {
+  body { height: auto }
+  main { display: block }
+  #view { flex: auto; height: 47vh; min-height: 280px }
+  header, .tools { padding: 8px; gap: 5px }
+  button { padding: 6px }
+  header span:not(.spacer) { display: none }
+  aside { padding: 14px }
+  .fields { grid-template-columns: repeat(4,minmax(0,1fr)) }
+}

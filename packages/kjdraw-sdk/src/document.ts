@@ -9,6 +9,7 @@ import {
   validateDocumentStateAsync,
 } from './schema.js'
 import { yieldImportTask } from './import-scheduler.js'
+import { syncPlateAssociations } from './engineering.js'
 import { KJTransaction } from './transaction.js'
 import { envelope, forkRegistry, lookupRecord, publishRegistry, registryKeys, replaceRecord, replacementIds } from './object-registry.js'
 import { normalizeStandardEntityPayload } from './standard-entities.js'
@@ -541,6 +542,13 @@ export class KJDocument {
   get header(): ReadonlyDeep<KJDocumentState['header']> { return this.#headerCache ??= deepFreeze(clone(this.#state.header)) }
   /** Lightweight immutable document metadata without cloning the object graph. */
   get metadata(): ReadonlyDeep<KJDocumentMetadata> { return deepFreeze(clone(this.#state.metadata)) }
+  /** Object ID of the root dictionary. */
+  get namedObjectsDictionaryId(): string { return this.#state.namedObjectsDictionaryId }
+  /** Return a detached copy of one opaque payload if present. */
+  getOpaquePayload(id: string): unknown {
+    const data = this.#state.opaquePayloads
+    return data && Object.hasOwn(data, id) ? clone(data[id]) : undefined
+  }
   /** Lightweight immutable layout/space registry without cloning the object graph. */
   get spaces(): ReadonlyDeep<KJDocumentSpaces> { return deepFreeze(clone(this.#state.spaces)) }
   toJSON({ includeRevisions = true }: { includeRevisions?: boolean } = {}): KJDocumentState {
@@ -747,6 +755,7 @@ export class KJDocument {
     const transaction = new KJTransaction(draft, { label, metadata: options.metadata ?? {} })
     try {
       const result = await work(transaction)
+      syncPlateAssociations(transaction, before)
       const changes = validateChange(before, draft)
       const revision = this.#state.revision + 1
       draft.revision = revision

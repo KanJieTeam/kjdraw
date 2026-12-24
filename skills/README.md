@@ -7,6 +7,7 @@ Independent, cross-industry workflows built on the same KJDraw CAD runtime. Each
 | Skill | Purpose | Contract |
 | --- | --- | --- |
 | [kjdraw-text-audit](kjdraw-text-audit/README.md) | Read-only literal text inventory, duplicate strings and caller-required label checks. | [中文说明](kjdraw-text-audit/README.zh-CN.md), [acceptance](kjdraw-text-audit/references/acceptance.md). |
+| [kjdraw-mounting-plate](kjdraw-mounting-plate/README.md) | Edit a plate, hole schedule and diameter counts through reviewed SDK proposals. | [中文说明](kjdraw-mounting-plate/README.zh-CN.md), [operations](kjdraw-mounting-plate/assets/operations.json). |
 | [kjdraw-hole-pattern](kjdraw-hole-pattern/README.md) | Mechanical circular hole patterns from explicit dimensions, with a native proposal and authorized review. | [中文说明](kjdraw-hole-pattern/README.zh-CN.md), [acceptance](kjdraw-hole-pattern/references/acceptance.md). |
 | [kjdraw-sheet-template](kjdraw-sheet-template/README.md) | Original A4/parameterized frame and title-block resources with executable layer/symbol rules and native review. | [中文说明](kjdraw-sheet-template/README.zh-CN.md), [acceptance](kjdraw-sheet-template/references/acceptance.md); not a certified standard. |
 

@@ -1,0 +1,7 @@
+[
+  { "kind": "create", "id": "A1", "width": 200, "height": 120, "rows": 2, "columns": 3, "diameter": 10, "margin": 20, "origin": [0, 0] },
+  { "kind": "moveHole", "id": "A1", "hole": 2, "x": 110, "y": 28 },
+  { "kind": "update", "id": "A1", "width": 250 },
+  { "kind": "editRow", "id": "A1", "hole": 3, "x": 205, "y": 21 },
+  { "kind": "setDiameter", "id": "A1", "holes": [1, 4], "diameter": 14 }
+]

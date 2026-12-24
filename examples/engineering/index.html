@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KJDraw · Mounting plate</title>
+<link rel="icon" href="../../docs/assets/mark.svg">
+<link rel="stylesheet" href="../../apps/playground/theme-tokens.css">
+<link rel="stylesheet" href="example.css">
+</head>
+<body class="kjdraw-theme">
+<header>
+  <a class="brand" href="../../"><img src="../../docs/assets/mark.svg" alt="" width="26" height="26"> KJDraw</a>
+  <span data-zh="参数化安装板">Parametric mounting plate</span>
+  <span class="spacer"></span>
+  <button id="undo" data-zh="撤销">Undo</button><button id="redo" data-zh="重做">Redo</button>
+  <button id="kjd" data-zh="保存 KJD">Save KJD</button>
+  <button id="dxf" class="primary" data-zh="验证并导出 DXF">Verify &amp; export DXF</button>
+  <button id="language">中文</button>
+</header>
+<main>
+  <section>
+    <div class="tools"><strong id="revision"></strong><span data-zh="模型空间 · 毫米">Model space · mm</span><span class="spacer"></span><button id="fit" data-zh="全图">Fit</button><button id="compare" data-zh="对比上次修改">Compare last edit</button></div>
+    <div id="view">
+      <canvas id="drawing" aria-label="Plate drawing"></canvas>
+      <canvas id="diff" hidden aria-label="Revision comparison"></canvas>
+      <div id="key" hidden><b data-zh="新增">Added</b><b data-zh="删除">Removed</b><b data-zh="修改">Modified</b><b data-zh="未变">Unchanged</b></div>
+    </div>
+    <footer role="status" id="status"></footer>
+  </section>
+  <aside>
+    <h1 data-zh="安装板 P1">Plate P1</h1>
+    <p data-zh="在画布上拖动孔位，或修改下表的坐标。所有修改均须先预览再批准。">Drag a hole or edit its coordinates below. Review each change before applying it.</p>
+    <form id="parameters">
+      <div class="fields">
+        <label><span data-zh="宽度">Width</span><input type="number" name="width" min="1" required></label>
+        <label><span data-zh="高度">Height</span><input type="number" name="height" min="1" required></label>
+        <label><span data-zh="行数">Rows</span><input type="number" name="rows" min="1" max="64" required></label>
+        <label><span data-zh="列数">Columns</span><input type="number" name="columns" min="1" max="64" required></label>
+      </div>
+      <button class="wide" data-zh="预览参数修改">Preview parameters</button>
+    </form>
+    <button id="diameter" class="wide" data-zh="最右列孔径改为 32 mm">Set right column to Ø32</button>
+    <div id="review" hidden>
+      <strong data-zh="待批准的修改">Awaiting review</strong>
+      <p id="delta"></p>
+      <button class="primary" id="approve" data-zh="批准修改">Approve edit</button>
+      <button id="reject" data-zh="放弃">Reject</button>
+    </div>
+    <h2 data-zh="孔位坐标">Hole coordinates</h2>
+    <div class="scroll"><table><thead><tr><th>#</th><th>X</th><th>Y</th><th>Ø</th><th data-zh="预览">Review</th></tr></thead><tbody></tbody></table></div>
+    <p id="counts"></p>
+    <h2 data-zh="质量检查">Drawing checks</h2>
+    <button id="audit" data-zh="检查图纸">Run audit</button> <button id="verify" data-zh="DXF 回读">DXF round-trip</button>
+    <p id="checks"></p>
+    <p data-zh="使用本地 Agent 工具执行显式操作，无需模型或密钥。">Uses local agent tools with explicit inputs. No model or key required.</p>
+  </aside>
+</main>
+<script type="module" src="example.js"></script>
+</body>
+</html>

@@ -41,6 +41,7 @@ export declare class KJTransaction {
     get operationCount(): number;
     get closed(): boolean;
     _draft(): ReadonlyDeep<KJDocumentState>;
+    _editedObjectIds(): Iterable<string>;
     _close(): void;
     _revisionOperations(maxEmbeddedOperations?: number): KJTransactionOperation[];
     _associatedDimensionIds(): readonly string[];

@@ -101,6 +101,7 @@ export class KJTransaction {
   #closed = false
   #operations: KJTransactionOperation[] = []
   #ownedObjects = new Set<string>()
+  #editedIds?: Set<string>
   #handles: Set<string> | null = null
   #entityMembership = new WeakMap<string[], Set<string>>()
   #readonlyDraftCache = new WeakMap<object, object>()
@@ -119,6 +120,9 @@ export class KJTransaction {
   get closed(): boolean { return this.#closed }
 
   _draft(): ReadonlyDeep<KJDocumentState> { return readonlyDraftView(this.#state, this.#readonlyDraftCache) }
+  // Existing records edited, reparented or purged. Bulk entity creation
+  // leaves the set empty, so association checks don't scan import batches.
+  _editedObjectIds(): Iterable<string> { return this.#editedIds?.values() ?? [] }
   _close(): void { this.#closed = true }
 
   _revisionOperations(maxEmbeddedOperations = 1_000): KJTransactionOperation[] {
@@ -301,6 +305,7 @@ export class KJTransaction {
     }
     replaceRecord(this.#state, next)
     this.#ownedObjects.add(id)
+    ;(this.#editedIds ??= new Set()).add(id)
     this.#record('object.update', { id, before, after: next })
     return clone(next)
   }
@@ -326,6 +331,7 @@ export class KJTransaction {
       this.#appendEntity(next, id)
     }
     object.ownerId = ownerId
+    ;(this.#editedIds ??= new Set()).add(id)
     this.#record('object.reparent', { id, previousOwnerId, ownerId })
     return clone(object)
   }
@@ -354,6 +360,7 @@ export class KJTransaction {
     }
     delete this.#state.objects[id]
     this.#handles?.delete(object.handle)
+    ;(this.#editedIds ??= new Set()).add(id)
     this.#record('object.purge', { object })
     return clone(object)
   }

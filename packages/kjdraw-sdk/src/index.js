@@ -1,5 +1,8 @@
 // Generated from index.ts by scripts/build-typescript.mjs. Do not edit directly.
 export * from './editor.js';
+export { applyPlateInTransaction, applyPlateOperation, readPlate } from './engineering.js';
+export * from './drawing-data.js';
+export * from './drawing-review.js';
 export * from './commands.js';
 export * from './component-library.js';
 export * from './agent-plans.js';

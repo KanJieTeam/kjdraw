@@ -2,6 +2,10 @@
 
 ## 1.1.0
 
+- Keep mounting plate geometry, dimensions, hole coordinates and diameter counts in sync across edits and KJD reopen.
+- Add opt-in plate tools with preview and approval, a community Skill and a five-round live DeepSeek check.
+- Audit drawings, review suggested repairs, compare revisions visually and verify supported DXF output.
+- Generate drawings from CSV, TSV, JSON and single-sheet XLSX through the CLI. Extend the SDK with local recipes.
 - Open large ASCII DXF files in a module Worker with a cancellable wireframe preview, paged import and a single fitted paint.
 - Read KJCore pages through checked byte ranges and validate incoming graphs in steps with compatible WASM builds.
 - Update the spatial index and submit object deltas for eligible edits, undo and redo. Preserve full validation for structural changes.

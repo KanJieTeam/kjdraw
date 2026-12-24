@@ -59,6 +59,7 @@ export class KJTransaction {
     #closed = false;
     #operations = [];
     #ownedObjects = new Set();
+    #editedIds;
     #handles = null;
     #entityMembership = new WeakMap();
     #readonlyDraftCache = new WeakMap();
@@ -81,6 +82,9 @@ export class KJTransaction {
     }
     _draft() {
         return readonlyDraftView(this.#state, this.#readonlyDraftCache);
+    }
+    _editedObjectIds() {
+        return this.#editedIds?.values() ?? [];
     }
     _close() {
         this.#closed = true;
@@ -335,6 +339,7 @@ export class KJTransaction {
         };
         replaceRecord(this.#state, next);
         this.#ownedObjects.add(id);
+        (this.#editedIds ??= new Set()).add(id);
         this.#record('object.update', {
             id,
             before,
@@ -364,6 +369,7 @@ export class KJTransaction {
             this.#appendEntity(next, id);
         }
         object.ownerId = ownerId;
+        (this.#editedIds ??= new Set()).add(id);
         this.#record('object.reparent', {
             id,
             previousOwnerId,
@@ -401,6 +407,7 @@ export class KJTransaction {
         }
         delete this.#state.objects[id];
         this.#handles?.delete(object.handle);
+        (this.#editedIds ??= new Set()).add(id);
         this.#record('object.purge', {
             object
         });

@@ -19,6 +19,9 @@ Usage:
   kjdraw doctor                Inspect the current user's installation
   kjdraw inspect <drawing.kjd|drawing.dxf|project.kjp>
   kjdraw validate <drawing.kjd|drawing.dxf|project.kjp>
+  kjdraw batch <table.csv|table.tsv|table.json|table.xlsx> <new-directory> [--base drawing.kjd]
+  kjdraw audit <drawing.kjd|drawing.dxf>
+  kjdraw diff <before.kjd> <after.kjd>
   kjdraw convert <input> <output.kjd|output.dxf|output.kjp> [--dxf-version 2018]
   kjdraw agent tools [tool-name] [--units millimeter|meter]  List tools or inspect one input schema
   kjdraw agent call <tool-name> --input <drawing.kjd|drawing.dxf> [--args-file <request.json>] [--workspace <directory>] [--summary]
@@ -477,6 +480,25 @@ async function main() {
   if (command === 'inspect' || command === 'validate') {
     if (!input) throw new Error(`${command} requires an input file`)
     console.log(JSON.stringify(summary(await openInput(input)), null, 2))
+    return
+  }
+  if (command === 'batch') {
+    const { batch } = await import('./drawing-batch.mjs')
+    console.log(JSON.stringify(await batch(args.slice(1), openInput), null, 2))
+    return
+  }
+  if (command === 'audit' || command === 'diff') {
+    const { auditDrawing, diffDrawings } = await import('../src/drawing-review.js')
+    if (command === 'audit') {
+      if (args.length !== 2) throw Error('audit requires an input drawing')
+      const issues = auditDrawing((await openInput(input)).document)
+      console.log(JSON.stringify({ issues }, null, 2))
+      if (issues.some(issue => issue.severity === 'error')) process.exitCode = 1
+    } else {
+      if (args.length !== 3 || [input, output].some(path => extension(path) !== '.kjd')) throw Error('diff requires two KJD files')
+      const before = (await openInput(input)).document, after = (await openInput(output)).document
+      console.log(JSON.stringify(diffDrawings(before, after), null, 2))
+    }
     return
   }
   if (command === 'convert') {
