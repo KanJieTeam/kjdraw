@@ -402,6 +402,126 @@ impl Frame {
     }
 }
 
+// Conservative construction strictly before contact. For separated
+// rectangles, offsets act independently up to the first support collision.
+fn before_contact(
+    input: &[Polyline],
+    local: &[Polyline],
+    distance: f64,
+    eps: f64,
+    f: &Frame,
+) -> Option<Rings> {
+    let h = distance.abs().next_up();
+    let mut boxes = Vec::new();
+    for p in local {
+        if p.vertex_count() != 4 {
+            return None;
+        }
+        let bounds = |vertical: bool| {
+            let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+            for a in p.iter_vertexes() {
+                let x = if vertical { a.x } else { a.y };
+                lo = lo.min(x);
+                hi = hi.max(x);
+            }
+            (lo, hi)
+        };
+        let (x, y) = (bounds(true), bounds(false));
+        for xx in [x.0, x.1] {
+            for yy in [y.0, y.1] {
+                if !p.iter_vertexes().any(|a| a.x == xx && a.y == yy) {
+                    return None;
+                }
+            }
+        }
+        // Four axis-aligned sides of an already simple ring form a box.
+        // Exclude the separate event of a ring itself vanishing.
+        if exact_sum(x.1, -x.0)? <= 2. * h || exact_sum(y.1, -y.0)? <= 2. * h {
+            return None;
+        }
+        boxes.push([x, y]);
+    }
+    let clear = |a: f64, b: f64| exact_sum(a, -b).is_some_and(|d| d >= 2. * h);
+    for (i, a) in boxes.iter().enumerate() {
+        for b in &boxes[..i] {
+            let apart = |j: usize| clear(a[j].0, b[j].1) || clear(b[j].0, a[j].1);
+            let nested = |s: &[(f64, f64); 2], t: &[(f64, f64); 2]| {
+                (0..2).all(|j| clear(s[j].0, t[j].0) && clear(t[j].1, s[j].1))
+            };
+            if !apart(0) && !apart(1) && !nested(a, b) && !nested(b, a) {
+                return None;
+            }
+        }
+    }
+    // Rotate an unrounded displacement just once. Each candidate below is
+    // an exact common multiple of both axes. No per-vertex snapping.
+    let [u, v] = f.rotate(h, 0., -f.v)?;
+    let build = |scale: f64, charge: f64| -> Option<Rings> {
+        let ux = exact_product(u, scale)?;
+        let uy = exact_product(v, scale)?;
+        let mut output = Vec::with_capacity(input.len());
+        for (src, p) in input.iter().zip(local) {
+            let hole = super::stable_area(p) < 0.;
+            let grows = hole == (distance < 0.);
+            let normal = |i: usize| {
+                let a = p.at(i % 4);
+                let b = p.at((i + 1) % 4);
+                let sign = |x: f64| {
+                    if x == 0. {
+                        0.
+                    } else {
+                        x.signum() * distance.signum()
+                    }
+                };
+                (sign(b.y - a.y), sign(a.x - b.x))
+            };
+            let mut q = Polyline::new_closed();
+            for i in 0..4 {
+                let a = src.at(i);
+                let mut push = |x: f64, y: f64, k: f64| -> Option<()> {
+                    let dx = exact_sum(ux * x, -uy * y)?;
+                    let dy = exact_sum(uy * x, ux * y)?;
+                    q.add(exact_sum(a.x, dx)?, exact_sum(a.y, dy)?, k);
+                    Some(())
+                };
+                let (x, y) = normal(i + 3);
+                let (r, s) = normal(i);
+                if grows {
+                    push(
+                        x,
+                        y,
+                        if hole {
+                            -0.41421356237309503
+                        } else {
+                            0.41421356237309503
+                        },
+                    )?;
+                    push(r, s, 0.)?;
+                } else {
+                    push(x + r, y + s, 0.)?;
+                }
+            }
+            output.push((q, hole, charge));
+        }
+        Some(output)
+    };
+    // A sharp corner moves at most sqrt(2) times the radial displacement.
+    // A quarter arc's sagitta is chord * bulge / 2. Reserve an additional
+    // 8 epsilon times h for binary64 tan(pi/8). The directed gap exceeds
+    // this even at our smallest contraction (16 epsilon times h per side).
+    for k in (24..=48).rev() {
+        let drop = h * 2_f64.powi(-k);
+        let charge = (2. * drop + 8. * f64::EPSILON * h).next_up();
+        if charge > eps {
+            break;
+        }
+        if let Some(result) = build(1. - 2_f64.powi(-k), charge) {
+            return Some(result);
+        }
+    }
+    None
+}
+
 // Limit the alternate frame to orthogonal line work with exactly shared
 // offset supports. A near miss cannot qualify through coordinate rounding.
 pub(super) fn reframe(
@@ -409,6 +529,7 @@ pub(super) fn reframe(
     distance: f64,
     level: &mut u8,
     eps: f64,
+    origin: [f64; 2],
     compute: impl FnOnce(&[Polyline], f64, f64, &mut u8) -> Result<Rings, String>,
 ) -> Option<Result<Rings, String>> {
     let f = Frame::new(input.first()?)?;
@@ -459,6 +580,15 @@ pub(super) fn reframe(
             } else if id != other
                 && (half == distance.abs().next_up() || half == distance.abs().next_down())
             {
+                if half < distance.abs() {
+                    if let Some(out) = after_contact(&local, distance, eps, &f, origin) {
+                        *level = 4;
+                        return Some(Ok(out));
+                    }
+                } else if let Some(out) = before_contact(input, &local, distance, eps, &f) {
+                    *level = 4;
+                    return Some(Ok(out));
+                }
                 return Some(Err(
                     "Offset cannot preserve distinct parallel supports at critical distance".into(),
                 ));
@@ -516,6 +646,218 @@ pub(super) fn reframe(
     }
     Some(Ok(out))
 }
+// Once a rectangular band splits, recover the remaining corners by
+// intersecting each inset side with the round offset of the inner box.
+// Compute the transverse displacement from w*(2r-w), avoiding subtraction
+// of two squared lengths near tangency. No change to the requested distance.
+fn after_contact(
+    local: &[Polyline],
+    distance: f64,
+    eps: f64,
+    f: &Frame,
+    origin: [f64; 2],
+) -> Option<Rings> {
+    type Pt = [f64; 2];
+    const NORMAL: [Pt; 4] = [[0., -1.], [1., 0.], [0., 1.], [-1., 0.]];
+    let r = distance.abs();
+    let mut boxes = Vec::new();
+    let mut scale = r;
+    for p in local {
+        if p.vertex_count() != 4 {
+            return None;
+        }
+        let mut lo = [f64::INFINITY; 2];
+        let mut hi = [f64::NEG_INFINITY; 2];
+        for a in p.iter_vertexes() {
+            lo = [lo[0].min(a.x), lo[1].min(a.y)];
+            hi = [hi[0].max(a.x), hi[1].max(a.y)];
+            scale = scale.max(a.x.abs()).max(a.y.abs());
+        }
+        let corners = [lo, [hi[0], lo[1]], hi, [lo[0], hi[1]]];
+        if corners
+            .iter()
+            .any(|&c| !p.iter_vertexes().any(|a| [a.x, a.y] == c))
+        {
+            return None;
+        }
+        boxes.push((corners, super::stable_area(p) < 0.));
+    }
+    boxes.sort_by(|a, b| a.0[0][0].total_cmp(&b.0[0][0]));
+    for (i, (c, hole)) in boxes.iter().enumerate() {
+        if *hole != (i % 2 == 1) {
+            return None;
+        }
+        for axis in 0..2 {
+            if c[2][axis] - c[0][axis] <= 2.5 * r {
+                return None;
+            }
+            if i > 0 {
+                let prev = &boxes[i - 1].0;
+                if !(prev[0][axis] < c[0][axis] && c[2][axis] < prev[2][axis]) {
+                    return None;
+                }
+            }
+        }
+    }
+    let cost =
+        (512. * f64::EPSILON * scale.max(f.anchor[0].abs()).max(f.anchor[1].abs())).next_up();
+    if cost > eps / 4. || cost > r * 1e-8 {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut emit = |verts: Vec<(Pt, f64)>, hole: bool| {
+        let mut p = Polyline::new_closed();
+        for ([x, y], k) in verts {
+            let a = (x * f.u - y * f.v) / f.length + f.anchor[0];
+            let b = (y * f.u + x * f.v) / f.length + f.anchor[1];
+            p.add(a, b, k);
+        }
+        if hole {
+            p.invert_direction_mut();
+        }
+        out.push((p, hole, cost));
+    };
+    let shift = |p: Pt, i: usize, d: f64| [p[0] + NORMAL[i][0] * d, p[1] + NORMAL[i][1] * d];
+    let inset = |c: [Pt; 4]| {
+        std::array::from_fn::<Pt, 4, _>(|i| shift(shift(c[i], (i + 3) % 4, -r), i, -r))
+    };
+    let growth = distance > 0.;
+    if growth {
+        let mut shell = Vec::new();
+        for (i, p) in boxes[0].0.into_iter().enumerate() {
+            shell.push((shift(p, (i + 3) % 4, r), std::f64::consts::SQRT_2 - 1.));
+            shell.push((shift(p, i, r), 0.));
+        }
+        emit(shell, false);
+    }
+    let mut index = usize::from(growth);
+    let mut changed = false;
+    while index < boxes.len() {
+        let outer = boxes[index].0;
+        let sharp = inset(outer);
+        index += 1;
+        if index == boxes.len() {
+            emit(sharp.into_iter().map(|p| (p, 0.)).collect(), growth);
+            break;
+        }
+        let inner = boxes[index].0;
+        index += 1;
+        let mut widths = [0.; 4];
+        let mut closed = [false; 4];
+        for i in 0..4 {
+            let axis = (i + 1) % 2;
+            let w = exact_sum(outer[i][axis], -inner[i][axis])?.abs();
+            // Keep both limiting angles well conditioned. The inset corner
+            // lies strictly outside the cutter even when both strips close.
+            if w < 1.9 * r {
+                return None;
+            }
+            widths[i] = w;
+            closed[i] = w <= 2. * r;
+            changed |= w < 2. * r;
+        }
+        if !closed.iter().any(|v| *v) {
+            return None;
+        }
+        let contact = |i: usize, side: usize, other: usize| {
+            let w = widths[side];
+            let transverse = (w * (2. * r - w).max(0.)).sqrt();
+            let along = (w - r).min(r);
+            shift(shift(inner[i], side, along), other, transverse)
+        };
+        for start in 0..4 {
+            if !closed[(start + 3) % 4] {
+                continue;
+            }
+            let mut path = Vec::new();
+            let mut end = start;
+            loop {
+                path.push((sharp[end % 4], 0.));
+                if closed[end % 4] {
+                    break;
+                }
+                end += 1;
+            }
+            for k in (start..=end).rev() {
+                let i = k % 4;
+                let prev = (i + 3) % 4;
+                let a = contact(i, i, prev);
+                let b = contact(i, prev, i);
+                let [x, y] = [a[0] - inner[i][0], a[1] - inner[i][1]];
+                let [u, v] = [b[0] - inner[i][0], b[1] - inner[i][1]];
+                let angle = (x * v - y * u).atan2(x * u + y * v);
+                if !(angle < 0. && angle > -2.) {
+                    return None;
+                }
+                path.push((a, (angle * 0.25).tan()));
+                path.push((b, 0.));
+            }
+            emit(path, growth);
+        }
+    }
+    for (p, _, used) in &mut out {
+        *used = (*used + compensate_projection(p, origin, eps - *used)?).next_up();
+    }
+    changed.then_some(out)
+}
+
+// Keep the independently integrated local ring area when projecting a
+// separated corner into a distant frame. For a fixed chord the signed
+// circular segment area increases strictly with its bulge. Bound the
+// displacement for every arc parameter, then re-run all distance guards.
+// In the rational parameterization the derivative norm w.r.t. bulge k is
+// |chord| 2t(1-t)/(1+k²(2t-1)²), at most half the chord length.
+fn compensate_projection(p: &mut Polyline, origin: [f64; 2], eps: f64) -> Option<f64> {
+    let target = super::stable_area(p);
+    let mut world = p.clone();
+    let error = super::translate(&mut world, origin[0], origin[1]);
+    if error == 0. || super::stable_area(&world) == target {
+        return Some(0.);
+    }
+    let mut best = None;
+    for (i, (a, b)) in world.iter_segments().enumerate() {
+        if !(0.2..0.6).contains(&a.bulge.abs()) {
+            continue;
+        }
+        let chord = ((a.x - b.x).abs().next_up() + (a.y - b.y).abs().next_up()).next_up();
+        if best.is_none_or(|(_, len)| chord > len) {
+            best = Some((i, chord));
+        }
+    }
+    let Some((i, chord)) = best else {
+        return Some(0.);
+    };
+    let a = world.at(i);
+    let radius = (eps / chord).min(0.01);
+    let (mut lo, mut hi) = (a.bulge - radius, a.bulge + radius);
+    let mut k = a.bulge;
+    let mut residual = (super::stable_area(&world) - target).abs();
+    for _ in 0..48 {
+        let m = (lo + hi) * 0.5;
+        if m == lo || m == hi {
+            break;
+        }
+        world.set(i, a.x, a.y, m);
+        let delta = super::stable_area(&world) - target;
+        if delta.abs() < residual {
+            residual = delta.abs();
+            k = m;
+        }
+        if delta < 0. {
+            lo = m;
+        } else {
+            hi = m;
+        }
+    }
+    let charge = (0.5 * chord * (k - a.bulge).abs()).next_up();
+    if (charge + error).next_up() > eps {
+        return None;
+    }
+    let v = p.at(i);
+    p.set(i, v.x, v.y, k);
+    Some(charge)
+}
+
 #[cfg(test)]
 mod tests {
     use crate::{run_geometry, Request, ResultGeometry};
@@ -595,6 +937,55 @@ mod tests {
         }
     }
 
+    #[test]
+    fn positive_precontact_bands_must_remain_open() {
+        let shapes = [
+            [[-6., -6., 6., 6.], [-4., -4., 4., 4.], [-2., -2., 2., 2.]],
+            [[-8., -6., 8., 6.], [-6., -4., 5., 4.], [-2., -2., 1., 1.]],
+        ];
+        for (u, v, h) in [
+            (3., 4., 5_f64),
+            (-4., 3., 5.),
+            (5., -12., 13.),
+            (-8., -15., 17.),
+            (7., 24., 25.),
+            (20., 21., 29.),
+        ] {
+            for (shape, expected) in shapes.iter().zip([8., 15.]) {
+                let result = offset(angled(shape, u, v, 0.), -h.next_down()).unwrap();
+                assert_eq!(result.contours.len(), 3);
+                assert_eq!(result.contours.iter().filter(|r| r.hole).count(), 1);
+                assert!((result.area - (expected - std::f64::consts::PI) * h * h).abs() < 1e-7);
+                let report = result.validation.unwrap();
+                assert_eq!(report.escalation_level, 4);
+                assert!(report.max_translation_error > 0. && report.max_translation_error <= 1e-7);
+            }
+        }
+    }
+
+    #[test]
+    fn after_contact_preserves_four_corners_and_a_separate_island() {
+        let boxes = [[-6., -6., 6., 6.], [-4., -4., 4., 4.], [-2., -2., 2., 2.]];
+        for origin in [0., 99_000_000.] {
+            for (u, v, h) in [(3., 4., 5_f64), (5., -12., 13.), (20., 21., 29.)] {
+                let result = offset(angled(&boxes, u, v, origin), -h.next_up()).unwrap();
+                assert_eq!(result.contours.len(), 5);
+                assert!(result.contours.iter().all(|p| !p.hole));
+                assert_eq!(
+                    result
+                        .contours
+                        .iter()
+                        .filter(|c| c.vertices.len() == 3)
+                        .count(),
+                    4
+                );
+                assert!((result.area - (8. - std::f64::consts::PI) * h * h).abs() < 1e-7);
+                let report = result.validation.unwrap();
+                assert_eq!(report.escalation_level, 4);
+                assert!(report.max_translation_error > 0. && report.max_translation_error <= 1e-7);
+            }
+        }
+    }
     #[test]
     fn no_angle_snapping_or_inexact_inverse() {
         use super::*;

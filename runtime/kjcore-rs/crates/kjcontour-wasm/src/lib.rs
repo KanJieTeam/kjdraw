@@ -691,7 +691,7 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
                 })
                 .collect::<Vec<_>>()
         } else {
-            offset_guard::compute(&plines, distance, eps, &mut level)?
+            offset_guard::compute(&plines, distance, eps, &mut level, origin)?
         }
     } else {
         if plines.len() != 2 {

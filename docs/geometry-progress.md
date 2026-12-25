@@ -154,3 +154,46 @@ The area comparison uses the limiting formula only as a numerical reference
 for the neighbors. Their topology expectations differ. General rotations
 and these near-critical cases remain open. All five tracks, the 1,128
 nested offset operations, 90 Rust and 118 targeted Node tests passed.
+
+## One representable step before and after contact
+
+Predecessor `b17e0266`. WASM
+`ebdda720947bbc645a9dc3ef90134bc7a443cbc342affc32b9b5b41cc785dffb`.
+
+| Rotated box cases | Checked | Refused | Detected silent errors |
+| --- | ---: | ---: | ---: |
+| One step below | 264 | 216 | 0 |
+| At contact | 480 | 0 | 0 |
+| One step above | 480 | 0 | 0 |
+
+Reproduce with `node scripts/benchmarks/planar/offset-directions.mjs ../directions.json`.
+Then set `KJDRAW_CGAL` to the [offline adapter](../scripts/benchmarks/planar/cgal/README.md)
+and run `node scripts/benchmarks/planar/offset-topology.mjs ../directions.json ../relations.json`.
+For 744 successful off-threshold operations, all 8,520 ring pairs had
+the expected containment or empty regularized intersection. This comparison
+cannot exclude every isolated point contact. The 216 remaining refusals
+are at world coordinates of magnitude 99 million, where projection would
+change the relationship between two boundaries.
+
+For rectangles strictly before first contact, the kernel checks separation
+and looks for a common directed displacement with exact endpoint sums.
+After a band splits, an inset side cuts the adjacent corner circle at a
+transverse distance √(w(2r − w)), with w the original strip width and r
+the absolute offset. Evaluating the product avoids cancellation between
+squared lengths near tangency. This path requires nested rectangles in a
+lossless orthogonal frame, adequate corner clearance and at least one
+closed side for each affected band.
+
+For a separated corner, rounding can change ring area. A bounded bulge
+adjustment can reduce this residual before distance and contact checks.
+At fixed chord length L the rational arc at parameter t has derivative
+magnitude 2Lt(1−t)/(1+k²(2t−1)²) with respect to bulge k. Thus L/2
+times the bulge change bounds this adjustment. This bound alone does
+not certify total offset error. It is charged separately from translation.
+
+The five tracks ran with all gates passing. The 1,128 nested offset
+operations, 3,456 writeback cases, 224 interchange cases, 6,300 exact
+checks with negative controls, 92 Rust and 118 targeted Node tests passed.
+The wider clean build and test run on `35c88d5f` had 5,722 passes, no
+failures and 21 skips. The later offset changes received focused regression
+runs. Skipped cases do not count as passes.

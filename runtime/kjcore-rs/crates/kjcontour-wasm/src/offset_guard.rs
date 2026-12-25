@@ -228,9 +228,15 @@ pub(super) fn compute(
     distance: f64,
     eps: f64,
     level: &mut u8,
+    origin: [f64; 2],
 ) -> Result<Rings, String> {
-    if let Some(output) = super::offset_depth::reframe(input, distance, level, eps, aligned) {
+    if let Some(output) = super::offset_depth::reframe(input, distance, level, eps, origin, aligned)
+    {
         let output = output?;
+        if output.iter().any(|item| item.2 > 0.) {
+            verify(input, &output, distance, eps)?;
+            return Ok(output);
+        }
         if verify(input, &output, distance, eps).is_ok() {
             return Ok(output);
         }
@@ -555,7 +561,7 @@ mod tests {
     use super::*;
 
     fn compute(input: &[Polyline], distance: f64, eps: f64) -> Result<Rings, String> {
-        super::compute(input, distance, eps, &mut 2)
+        super::compute(input, distance, eps, &mut 2, [0., 0.])
     }
 
     fn ring(rows: &[[f64; 3]]) -> Polyline {
@@ -612,7 +618,7 @@ mod tests {
             let islands = [disk(-x, 1., 1.), disk(x, 1., 1.)];
             let holes = [disk(0., 8., 1.), disk(-x, 1., -1.), disk(x, 1., -1.)];
             let mut level = 2;
-            let a = super::compute(&islands, 1., eps, &mut level).unwrap();
+            let a = super::compute(&islands, 1., eps, &mut level, [0., 0.]).unwrap();
             let b = compute(&holes, -1., eps).unwrap();
             let count = if offset < 0. { 1 } else { 2 };
             assert_eq!(a.len(), count);
