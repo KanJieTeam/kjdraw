@@ -195,8 +195,37 @@ def world_frames():
                         yield dict(origin=origin, u=u, v=v, request=req)
 
 
+def eccentric_frames():
+    """Deep asymmetric nests with independent corner room on each side."""
+    import math
+    import random
+
+    rng = random.Random(13790021)
+    for h in (1, 5, 13, 29):
+        for n, sign, width in [(6, -1, 0), (6, -1, 1), (7, -1, 0), (7, -1, 1), (7, 1, 1)]:
+            for origin in (77000000, -99000000):
+                for _ in range(3):
+                    loops, extra = [], [0.] * 4
+                    for i in range(n):
+                        size = 2*(i+1)
+                        if i:
+                            extra[rng.randrange(4)] += rng.choice([.125, .25, .375])
+                        a, b = -size-extra[0], -size-extra[1]
+                        c, d = size+width+extra[2], size+extra[3]
+                        p = [(a, b), (c, b), (c, d), (a, d)]
+                        if (n-i-1) % 2:
+                            p.reverse()
+                        k = rng.randrange(4)
+                        loops.insert(0, [[origin+x*h, -origin+y*h, 0] for x, y in p[k:]+p[:k]])
+                    req = dict(operation="offset", distance=sign*math.nextafter(h, 0),
+                               contours=loops, tolerance=1e-7)
+                    yield dict(origin=origin, u=h, v=0, request=req)
+
+
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--world"]:
+    if sys.argv[1:] == ["--eccentric"]:
+        print(json.dumps(list(eccentric_frames())))
+    elif sys.argv[1:] == ["--world"]:
         print(json.dumps(list(world_frames())))
     else:
         print(json.dumps(verify(json.load(sys.stdin))))

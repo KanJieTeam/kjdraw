@@ -117,7 +117,12 @@ One binary64 step before a rectangular band closes, rounding to world
 coordinates can erase the gap. In a lossless orthogonal frame the kernel
 can search for representable inward shifts of the straight supports and
 move the fillet endpoints along those supports. Axis-aligned boxes may
-use three circular pieces per corner. The optimization targets filled
+use three circular pieces per corner. When the innermost free side
+cannot absorb the area residual, the solver can trim the sharp corners
+of paired boxes along two short straight segments. This can change
+individual ring areas and give a sharp box 12 vertices. It is limited
+to nested frames with enough room on both adjoining sides.
+The optimization targets filled
 area subject to the original absolute boundary budget. A tangentially
 moved vertex may move farther than that budget. The reported contribution
 is for the boundary as a set. A new vertex count or a small tangent

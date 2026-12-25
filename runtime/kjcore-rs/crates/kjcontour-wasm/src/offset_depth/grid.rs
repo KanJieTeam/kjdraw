@@ -316,6 +316,7 @@ fn grid_transitions(
     let mut lost = 0.;
     let mut count = 0.;
     let mut free = None;
+    let mut paired = 0.;
     let mut mass = 0.;
     let target: f64 = base.iter().map(|r| stable_area(&r.0)).sum();
     let mut shift = vec![0.; input.len()];
@@ -329,6 +330,8 @@ fn grid_transitions(
             count += 1.;
         } else if Some(&i) == order.last() {
             free = Some(i);
+        } else {
+            paired += 1.;
         }
     }
     if count == 0. || lost == 0. {
@@ -338,20 +341,30 @@ fn grid_transitions(
     // normal-direction bounds on the constructed geometry afterwards.
     let psi = 1. / 16.;
     let mut shrink = 0.;
+    let mut taper = 0.;
+    let arm = h - 8. * step;
+
     let uplift = loop {
         let correction = free.map_or(0., |i| {
             base[i].0.path_length() * shrink - 4. * shrink * shrink
         });
-        let estimate = ((lost - correction) / h + (8. / 3.) * psi * mass)
+        let estimate = ((lost - correction - 4. * paired * arm * taper) / h
+            + (8. / 3.) * psi * mass)
             / (count * (2. * std::f64::consts::PI - (8. / 3.) * psi));
-        if estimate < eps * 0.90 {
+        // Preserve the original fit when it works. After the free surface
+        // reaches its limit we can trim paired corners. The last seed is
+        // only a proposal; the final support test still uses eps.
+        if estimate < eps * 0.90 || (taper == 4. * step && estimate < eps) {
             break estimate;
         }
-        if free.is_none() || shrink >= 4. * step {
+        if free.is_some() && shrink < 4. * step && (shrink + step) * 1.415 + pad <= eps {
+            shrink += step;
+        } else if paired > 0. && taper < 4. * step {
+            taper += step;
+        } else {
             return None;
         }
-        shrink += step;
-        if shrink * 1.415 > eps {
+        if taper * 1.415 + pad > eps {
             return None;
         }
     };
@@ -379,21 +392,56 @@ fn grid_transitions(
     let mut sides = Vec::new();
     for (i, (p, hole, _)) in base.iter().enumerate() {
         let mut q = Polyline::new_closed();
-        let (l, r) = boxes[i];
+        let (l, _) = boxes[i];
         if p.vertex_count() == 4 {
-            let e = if free == Some(i) { shrink } else { 0. };
+            let paired_ring = free != Some(i) && taper > 0.;
+            let e = if free == Some(i) { shrink } else { taper };
             let (lo, hi) = bounds(p);
             for j in 0..2 {
-                if exact_sum(hi[j], -lo[j])? <= (2. * e + eps).next_up() {
+                let reach = if paired_ring { arm } else { e };
+                if exact_sum(hi[j], -lo[j])? <= (2. * reach + eps).next_up() {
                     return None;
                 }
             }
-            for a in p.iter_vertexes() {
+            // The two arm endpoints stay on the original rectangle. Move the
+            // corner inward along both axes. For arm > 2*e the turns are
+            // convex and the removed area at each corner equals arm*e.
+            // All old vertices move by at most sqrt(2)*e. Taking convex
+            // hulls cannot increase the maximum support displacement.
+            // For an approaching inner fillet, its source corner is at
+            // least h inside both limiting sides. Within h/8 of tangency
+            // the taper cuts less than step (e <= 4*step, arm ~ h).
+            // Farther into the corner, radius <= h+eps leaves over
+            // 0.007*h of clearance. The straight sides stay untrimmed.
+            for j in 0..4 {
+                let a = p.at(j);
+                let trim = |k: usize| -> Option<(f64, f64)> {
+                    let b = p.at(k % 4);
+                    let forward = |x: f64, y: f64| {
+                        if x == y {
+                            Some(x)
+                        } else {
+                            exact_sum(x, arm.copysign(y - x))
+                        }
+                    };
+                    Some((forward(a.x, b.x)?, forward(a.y, b.y)?))
+                };
+                if paired_ring {
+                    if arm <= (2. * e + eps).next_up() {
+                        return None;
+                    }
+                    let (x, y) = trim(j + 3)?;
+                    q.add(x, y, 0.);
+                }
                 q.add(
-                    exact_sum(a.x, if a.x < 0.5 * (l[0] + r[0]) { e } else { -e })?,
-                    exact_sum(a.y, if a.y < 0.5 * (l[1] + r[1]) { e } else { -e })?,
+                    exact_sum(a.x, if a.x == lo[0] { e } else { -e })?,
+                    exact_sum(a.y, if a.y == lo[1] { e } else { -e })?,
                     0.,
                 );
+                if paired_ring {
+                    let (x, y) = trim(j + 1)?;
+                    q.add(x, y, 0.);
+                }
             }
             if stable_area(&q).abs() >= stable_area(p).abs() && e > 0. {
                 return None;
@@ -457,7 +505,17 @@ fn grid_transitions(
             hi = k;
         }
     }
-    if err > 128. * f64::EPSILON * base.iter().map(|r| stable_area(&r.0).abs()).sum::<f64>() {
+    let numerical = 128. * f64::EPSILON * base.iter().map(|r| stable_area(&r.0).abs()).sum::<f64>();
+    if taper > 0. {
+        // The target uses the limiting distance h, one ULP above the
+        // request. Account for this difference in every parallel body.
+        let rate = input.iter().map(|p| p.path_length() + 8. * h).sum::<f64>();
+        let residual = err + numerical + rate * (h - distance.abs());
+        if !residual.is_finite() || residual > eps * h / 8. {
+            return None;
+        }
+    }
+    if err > numerical {
         return None;
     }
     set(&mut rings, b);

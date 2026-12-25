@@ -40,14 +40,18 @@ const wasmSha256=digest(), rows=[], critical=[]
 const summary={checked:0,refused:0,unproven:0}
 const point=([x,y,bulge])=>({point:[x,y,0],bulge})
 const world=process.argv[3]==='--world'
-const fixtures=world ? JSON.parse(execFileSync(process.env.KJDRAW_PYTHON || 'python',
-  ['-B',fileURLToPath(new URL('./offset-grid.py',import.meta.url)),'--world'],
+const eccentric=process.argv[3]==='--eccentric'
+const strict=world || eccentric
+const fixtures=strict ? JSON.parse(execFileSync(process.env.KJDRAW_PYTHON || 'python',
+  ['-B',fileURLToPath(new URL('./offset-grid.py',import.meta.url)),process.argv[3]],
   {encoding:'utf8',windowsHide:true,maxBuffer:8*1024*1024})).map((r,id)=>({...r,id})) : nested()
 for(const row of fixtures){
   const {request}=row
   rows.push(row)
   try{
-    const out=await runContourWasm(request)
+    // Keep the reference order for integration and shuffle the engine input.
+    const contours=eccentric ? [...request.contours.slice(2).reverse(),...request.contours.slice(0,2)] : request.contours
+    const out=await runContourWasm({...request,contours})
     const rings=out.contours.map(p=>({...p,closed:true,vertices:p.vertices.map(point)}))
     assert.equal(rings.length,request.contours.length)
     row.pairs=certifyNested(rings)
@@ -80,12 +84,12 @@ for(const row of fixtures){
   }
   summary[row.status]++
 }
-assert.equal(rows.length,world ? 1100 : 2520)
+assert.equal(rows.length,world ? 1100 : eccentric ? 120 : 2520)
 assert.equal(digest(),wasmSha256)
 const measured=rows.filter(r=>r.status==='checked')
 const area={aboveAbsoluteAreaTarget:measured.filter(r=>r.areaError>1e-7).length,
   maxError:Math.max(0,...measured.map(r=>r.areaError)),maxBudgetFraction:Math.max(0,...measured.map(r=>r.areaError/r.areaBudget))}
-if(world){
+if(strict){
   summary.areaMismatch=area.aboveAbsoluteAreaTarget
   summary.checked-=summary.areaMismatch
   for(const row of measured) if(row.areaError>1e-7)row.status='areaMismatch'
@@ -98,6 +102,6 @@ assert.equal(geometry.checked,critical.length)
 assert.equal(digest(),wasmSha256)
 console.log(geometry)
 if(process.argv[2])writeFileSync(process.argv[2],JSON.stringify({
-  schema:'kjdraw.rectangular-clearance.v1',world,wasmSha256,summary,geometry,area,rows,
+  schema:'kjdraw.rectangular-clearance.v1',world,eccentric,wasmSha256,summary,geometry,area,rows,
 })+'\n',{flag:'wx'})
-if(summary.refused || summary.unproven || (world && area.aboveAbsoluteAreaTarget))process.exitCode=1
+if(summary.refused || summary.unproven || (strict && area.aboveAbsoluteAreaTarget))process.exitCode=1

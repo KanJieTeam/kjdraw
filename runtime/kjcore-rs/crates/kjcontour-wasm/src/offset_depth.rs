@@ -937,6 +937,51 @@ mod tests {
     }
 
     #[test]
+    fn deep_grid_contacts_keep_filled_area_and_sharp_corner_turns() {
+        for origin in [77_000_000., 99_000_000.] {
+            for (n, sign, extra) in [
+                (6, -1., 0.),
+                (6, -1., 1.),
+                (7, -1., 0.),
+                (7, -1., 1.),
+                (7, 1., 1.),
+            ] {
+                let d = sign * 5_f64.next_down();
+                let mut target = 0.;
+                let rects: Vec<_> = (0..n)
+                    .map(|i| {
+                        let r = 2. * (n - i) as f64;
+                        let (w, h) = (5. * (2. * r + extra), 10. * r);
+                        let winding = if i % 2 == 0 { 1. } else { -1. };
+                        let s = winding * d;
+                        let c = if s > 0. { std::f64::consts::PI } else { 4. };
+                        target += winding * (w * h + 2. * s * (w + h) + c * s * s);
+                        [-r, -r, r + extra, r]
+                    })
+                    .collect();
+                let mut input = angled(&rects, 5., 0., origin);
+                for (j, p) in input.iter_mut().enumerate() {
+                    p.rotate_left(j % 4);
+                }
+                input.rotate_left(2);
+                let result = offset(input, d).unwrap();
+                assert_eq!(result.contours.len(), n);
+                assert_eq!(result.contours.iter().filter(|c| c.hole).count(), n / 2);
+                assert!((result.area - target).abs() < 1e-7);
+                assert!(result.validation.unwrap().max_translation_error < 1e-7);
+                for p in result.contours.iter().filter(|p| p.vertices.len() == 12) {
+                    let v = &p.vertices;
+                    for j in 0..12 {
+                        let (a, b, c) = (v[j], v[(j + 1) % 12], v[(j + 2) % 12]);
+                        let turn = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+                        assert!(if p.hole { turn < 0. } else { turn > 0. });
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn near_contact_is_not_an_exact_carrier() {
         let rects = [[-6., -6., 6., 6.], [-4., -4., 4., 4.], [-2., -2., 2., 2.]];
         for (u, v, d) in [(3., 4., 5_f64), (-4., 3., 5.), (7., 24., 25.)] {

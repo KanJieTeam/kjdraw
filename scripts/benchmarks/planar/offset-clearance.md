@@ -104,3 +104,9 @@ and square drawing units respectively. The Python support count includes
 all emitted boundaries. The summary excludes area mismatches from the
 pass count. Any refusal, area mismatch or missing proof fails the run.
 The file is written before the nonzero exit, so failures can be replayed.
+
+Run `node scripts/benchmarks/planar/offset-rectangles.mjs ../eccentric.json --eccentric`
+for 120 additional asymmetric nests with six or seven rings. These
+use the same two strict limits as the world corpus. The engine gets a
+permutation of the request rings. The independent checks retain their
+original nesting order. The four scales are 1, 5, 13 and 29.

@@ -362,3 +362,22 @@ None of 512 translated controls passed. Missing edges can escape this
 directed check. The 512 results still count as unverified for exact set
 equality. See [reproduction](../scripts/benchmarks/planar/arrangement.md)
 and the one-ULP circular cap in `tests/planar-difference-bounds.spec.mjs`.
+
+## Area compensation at nested box corners
+
+At origin 77 million, shrink six alternating concentric squares of
+side lengths 120 through 20 in steps of 20 by the predecessor of 5.
+A straight support can lose a full world grid step. With no free
+inner side, trimming the paired sharp corners supplies an additional
+degree of freedom. Each new corner removes the product of the arm
+length and the inward step. The fit targets net filled area only.
+Each corner still has to fit its own displacement and clearance limits.
+
+On WASM `90311c9d` all 10 previous world area failures passed, with
+1,034 checked, 66 refused, and 3,824 strict pairs. The world run still
+exits 1. All 120 eccentric cases passed, including 672 strict pairs.
+The 2,520 extended rectangles passed the perimeter-scaled checks.
+The separate count exceeding the fixed absolute area target dropped
+from 547 to 508. All 1,440 direction cases, 1,128 nested operations
+and 98 Rust tests passed. Reproduce with the
+[clearance checks](../scripts/benchmarks/planar/offset-clearance.md).
