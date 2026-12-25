@@ -1,6 +1,7 @@
 //! Directed world lattice construction for near-critical rectangular offsets.
 use super::{exact_product, exact_sum, PlineSource, PlineSourceMut, Polyline, Rings};
 use crate::stable_area;
+mod slide;
 
 // For a primitive lattice normal (a,b), all points at the smallest
 // inward projection satisfy a*i + b*j = -1. A Bezout pair gives one
@@ -142,6 +143,7 @@ pub(super) fn grid_fillets(
     }
     let (m, [left, right]) = lattice_pair(u, v, h, step, eps, pad)?;
     let a = h - m;
+    let base = rings.clone();
     for (src, (ring, hole, cost)) in input.iter().zip(&mut rings) {
         if ring.vertex_count() == 4 {
             *cost = 2. * (h - distance.abs());
@@ -248,6 +250,19 @@ pub(super) fn grid_fillets(
     }
     if !straight_runs(input, &rings, eps) {
         return None;
+    }
+    let area = |rows: &Rings| rows.iter().map(|r| stable_area(&r.0)).sum::<f64>();
+    let target = area(&base);
+    let diff = (area(&rings) - target).abs();
+    if diff.is_finite() && diff > eps * h / 32. && step < eps {
+        let mut adjusted = rings.clone();
+        if slide::improve(&base, &mut adjusted, origin, [h, u, v], step, eps, pad).is_some() {
+            let rate = input.iter().map(|p| p.path_length() + 8. * h).sum::<f64>();
+            let residual = (area(&adjusted) - target).abs();
+            if residual < diff && residual + rate * (h - distance.abs()) <= eps * h / 16. {
+                return Some(adjusted);
+            }
+        }
     }
     Some(rings)
 }

@@ -982,6 +982,56 @@ mod tests {
     }
 
     #[test]
+    fn asymmetric_contacts_keep_the_parallel_body_area() {
+        for (u, v, d, boxes) in [
+            (
+                4.,
+                -3.,
+                -5_f64.next_down(),
+                vec![
+                    [-6., -9., 15., 30.],
+                    [-4., -7., 11., 28.],
+                    [-2., -3., 8., 22.],
+                    [0., 0., 6., 17.],
+                ],
+            ),
+            (
+                5.,
+                0.,
+                5_f64.next_down(),
+                vec![
+                    [-8., -12., 18., 37.],
+                    [-6., -9., 15., 34.],
+                    [-4., -7., 13., 32.],
+                    [-2., -3., 8., 26.],
+                    [0., 0., 4., 21.],
+                ],
+            ),
+        ] {
+            let mut target = 0.;
+            for (i, &[x, y, a, b]) in boxes.iter().enumerate() {
+                let s = if i % 2 == 0 { 1. } else { -1. };
+                let (w, h, r) = ((a - x) * 5., (b - y) * 5., s * d);
+                let c = if r > 0. { std::f64::consts::PI } else { 4. };
+                target += s * (w * h + 2. * r * (w + h) + c * r * r);
+            }
+            let mut input = angled(&boxes, u, v, 181_000_000.);
+            for (i, r) in input.iter_mut().enumerate() {
+                r.rotate_left((i + 1) % 4);
+            }
+            input.reverse();
+            let out = offset(input, d).unwrap();
+            assert_eq!(out.contours.len(), boxes.len());
+            assert_eq!(
+                out.contours.iter().filter(|r| r.hole).count(),
+                boxes.len() / 2
+            );
+            assert!((out.area - target).abs() < 1e-7);
+            assert!(out.validation.unwrap().max_translation_error <= 1e-7);
+        }
+    }
+
+    #[test]
     fn near_contact_is_not_an_exact_carrier() {
         let rects = [[-6., -6., 6., 6.], [-4., -4., 4., 4.], [-2., -2., 2., 2.]];
         for (u, v, d) in [(3., 4., 5_f64), (-4., 3., 5.), (7., 24., 25.)] {

@@ -428,3 +428,19 @@ the previously non-exact 42. The 88 major cases and 1,056 transformed
 major comparisons also passed. The independent reference here checks
 binary64 regularized sets and ring roles, without guaranteeing measured
 area or arbitrary input equivalence.
+
+## Conserve net area by moving fillets together
+
+The [extended rectangle run](../scripts/benchmarks/planar/offset-clearance.md)
+on WASM `78c75d8d` passed all 2,520 cases. The additional fixed
+1e-7 square-unit target had 508 misses on the prior build and zero
+here. The maximum net area residual was below 1.274e-9 square units.
+The independent support check covered the 2,310 critical cases.
+It excludes 210 widening pairs. Individual ring areas do not have
+the fixed absolute bound. This change only accepts improvements within
+the original displacement tolerance. See the regression for long
+asymmetric boxes in `offset_depth.rs`.
+
+All 120 eccentric cases, 1,440 direction cases, 1,128 nested operations,
+101 Rust tests and 144 focused Node tests passed. The world run remains
+at 1,034 of 1,100 with 66 explicit refusals.

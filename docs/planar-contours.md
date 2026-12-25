@@ -140,7 +140,11 @@ normal. It declines a primitive component greater than 2²⁰. Even if the
 world-coordinate spacing exceeds the tolerance, the displacement along
 an oblique normal can be smaller. The coarse-grid path additionally
 requires numerical area agreement per rounded ring. On long
-sides, preserving the gap can preclude exact area matching. The kernel
+sides, preserving the gap can preclude exact area matching. For a
+strictly nested stack, the kernel can move both endpoints of a fillet
+together along a grid direction and trim sharp corners subject to
+the remaining clearance. This targets the total filled area. Individual
+ring areas may change by more than the total residual. The kernel
 limits the fillet by support distance and checks the resulting area
 against a perimeter-scaled allowance. Absolute distance and area have
 different units. See the

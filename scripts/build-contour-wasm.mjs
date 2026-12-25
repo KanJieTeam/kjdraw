@@ -66,6 +66,7 @@ const sourcePaths = [
   'runtime/kjcore-rs/crates/kjcontour-wasm/src/disk_separation.rs',
   'runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_depth.rs',
   'runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_depth/grid.rs',
+  'runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_depth/grid/slide.rs',
   'runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard.rs',
   'runtime/kjcore-rs/crates/kjcontour-wasm/src/writeback.rs',
   'scripts/build-contour-wasm.mjs',
