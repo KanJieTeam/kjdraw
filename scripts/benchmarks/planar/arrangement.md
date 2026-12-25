@@ -132,3 +132,14 @@ a wrong result returned as successful.
 
 Baseline results are informational. A successfully written report can carry
 a nonzero exit code. The driver never replaces an existing report.
+
+## Exact cells and file interchange
+
+Run `node scripts/benchmarks/planar/exact-arrangement.mjs ../exact.json`
+for a separate zero symmetric difference check with translated controls.
+Run `node scripts/benchmarks/planar/arrangement-readback.mjs ../reopen.json`
+for directed cycles, proof outcomes and independent DXF decoding. Install
+ezdxf 1.4.4 and set KJDRAW_PYTHON to the interpreter if needed. Both
+reports use new filenames. The interchange test requires every result
+to reopen, including empty drawings. A faithful copy of an approximation
+continues to count as unverified in the exact comparison.

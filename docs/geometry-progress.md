@@ -304,3 +304,18 @@ results with zero refusals and zero accepted forgeries. A quarter
 circle requires an irrational bulge, so a correct binary64 rounding
 can still differ from the ideal region. The five-track gates and
 96 Rust and 128 focused Node tests passed.
+
+## Reopening the entire mixed arrangement corpus
+
+On `ce6b95c4`, run
+`node scripts/benchmarks/planar/arrangement-readback.mjs ../exchange.json`
+with Python and ezdxf 1.4.4. All 1,968 operations survived each of
+JSON, KJD and DXF with the same directed cycles and exact checker outcome.
+304 results were empty and the other 1,664 contained 2,464 rings.
+An independent ezdxf read recovered those rings and 3,600 arcs from
+the 1,968 DXF files, including their orientation and millimeter units.
+
+This checks fidelity to the emitted representation. All 1,456 exact
+results remained exact. The same 512 rounded results still differed
+from their mathematical targets. The test uses closed LWPOLYLINE
+entities and makes no claims about styles or other entity types.
