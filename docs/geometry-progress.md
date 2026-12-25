@@ -36,3 +36,31 @@ include the following.
 - The locked Rust contour crate passed 71 tests. All five suite tracks ran.
 
 Use distinct output paths and retain the original evidence when rerunning.
+
+## 2. Adaptive line and arc calculations
+
+Predecessor [83391f3f](https://github.com/KanJieTeam/kjdraw/commit/83391f3f2f805f70f70ee2f7210b2ea4e4d6c88b).
+WASM `3aa4a2c244e468161486282a4e851019330a70a46ba6f517098384d7b84b15de`.
+
+Two-component interval filters bound segment incidence and rounding. A
+nonempty filtered result needs a unique binary64 rounding cell for each
+coordinate. Uncertain pairs go through the dyadic and quadratic solver.
+Point classification can escalate to an exact rational probe on the original
+arc. The probe must lie strictly between the two cuts along the parent chord.
+A case where two different circular caps have the same rounded midpoint is
+in `exact_caps_resolve_equal_rounded_midpoints_on_distinct_supports`.
+
+- Run `python scripts/benchmarks/planar/event_oracle.py` with rustc on PATH.
+  All 12,000 nondegenerate pairs agreed with a separate 130-digit Decimal
+  calculation, including 2,695 single and 127 double hits. This tests the
+  Rust event module in isolation. The reference uses finite precision.
+- Run `cargo test --locked --manifest-path runtime/kjcore-rs/Cargo.toml -p kjcontour-wasm`.
+  All 78 tests passed. The filter differential matched the unfiltered
+  implementation on 84,000 comparisons. These include 669 collapsed inputs
+  rejected by both, not 84,000 successful geometric constructions.
+- 101 targeted Node tests passed. The WASM ran all five public tracks and
+  reproduced the stage 1 arrangement counts, including all 32 refusals.
+
+No universal guarantee applies to offset construction, area integration,
+trigonometric bulges, DXF output or resource-limit refusals. Precision level
+is a record of work performed, independent of verification status.

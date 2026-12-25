@@ -46,8 +46,9 @@ have empty regularized intersection. An actual gap is never a snapping rule.
 For example, the top of a radius-four upper semicircle is disjoint from
 a rectangle whose lower edge starts at y = 4 + 2⁻²⁵, even at tolerance 10⁻⁷.
 
-The event solver uses dyadic coefficients and quadratic roots. Classification
-also uses interval tests. Split parameters, arc bulges, areas and output
+The event solver filters pairs using bounded two-component arithmetic.
+Ambiguous events use dyadic coefficients and quadratic roots. Classification
+uses interval tests with exact rational probes on the parent curve. Split parameters, arc bulges, areas and output
 coordinates still round. Degeneracies can be refused, including indistinguishable
 roots, ambiguous spans and positive regions with edges at or below tolerance.
 The fallback permits 250,000 candidate pairs and 65,536 incidences. These

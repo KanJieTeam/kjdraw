@@ -381,7 +381,105 @@ pub(super) fn same_support(
     Ok(Edge::new(a, b)?.same(&Edge::new(c, end)?))
 }
 
+#[cfg(test)]
 pub(super) fn events(
+    a: PlineVertex,
+    b: PlineVertex,
+    c: PlineVertex,
+    end: PlineVertex,
+) -> Result<Vec<XY>, String> {
+    events_with_level(a, b, c, end, &mut 1)
+}
+
+pub(super) fn events_with_level(
+    a: PlineVertex,
+    b: PlineVertex,
+    c: PlineVertex,
+    end: PlineVertex,
+    level: &mut u8,
+) -> Result<Vec<XY>, String> {
+    if let Some(out) = filter::run(a, b, c, end) {
+        *level = (*level).max(if out.is_empty() { 2 } else { 4 });
+        return Ok(out);
+    }
+    *level = (*level).max(3);
+    let out = exact_events(a, b, c, end)?;
+    let endpoints = [xy(a), xy(b), xy(c), xy(end)];
+    if out.iter().any(|p| !endpoints.contains(p)) {
+        *level = 4;
+    }
+    Ok(out)
+}
+
+// A ray probe with positive common denominator. This lets the span
+// classifier use the exact parent circle even when a point on it has
+// no binary64 representation.
+pub(super) struct Probe {
+    p: Pair,
+    w: D,
+}
+
+impl Probe {
+    pub(super) fn at(point: XY) -> Self {
+        Self {
+            p: point.map(d),
+            w: d(1.),
+        }
+    }
+
+    pub(super) fn on_arc(a: PlineVertex, b: PlineVertex, t: f64) -> Self {
+        let start = xy(a).map(d);
+        let dir = minus(&xy(b).map(d), &start);
+        let k = d(a.bulge);
+        let t = d(t);
+        let s = &d(1.) - &t;
+        let k2 = k.sq();
+        let den = &d(1.) + &(&k2 * &(&s - &t).sq());
+        let along = &t * &(&d(1.) + &(&k2 * &(&t - &s)));
+        let normal = &(&(&d(2.) * &k) * &t) * &s;
+        let p = minus(
+            &scale(&start, &den),
+            &minus(&scale(&perp(&dir), &normal), &scale(&dir, &along)),
+        );
+        Self { p, w: den }
+    }
+
+    pub(super) fn crossing(&self, a: PlineVertex, b: PlineVertex) -> Option<bool> {
+        let start = scale(&xy(a).map(d), &self.w);
+        let end = scale(&xy(b).map(d), &self.w);
+        let u = minus(&self.p, &start);
+        let v = minus(&self.p, &end);
+        let edge = minus(&end, &start);
+        let orientation = cross(&edge, &u);
+        let chord = dot(&u, &v);
+        if orientation.sign == 0 && (chord.sign == 0 || (a.bulge == 0. && chord.sign < 0)) {
+            return None;
+        }
+        // Symbolic perturbation (+epsilon^2,+epsilon) agrees with the
+        // half-open ray, including vertical and horizontal chord interiors.
+        let left = if orientation.sign != 0 {
+            orientation.sign > 0
+        } else if edge[0].sign != 0 {
+            edge[0].sign > 0
+        } else {
+            edge[1].sign < 0
+        };
+        let straddles = (u[1].sign < 0) != (v[1].sign < 0);
+        let parity = straddles && (left == (edge[1].sign > 0));
+        if a.bulge == 0. || left != (a.bulge < 0.) {
+            return Some(parity);
+        }
+        let k = d(a.bulge);
+        let power = &(&d(2. * a.bulge.abs()) * &chord)
+            - &(&(&d(1.) - &k.sq()) * &(&d(a.bulge.signum()) * &orientation));
+        if power.sign == 0 {
+            return None;
+        }
+        Some(parity ^ (power.sign < 0))
+    }
+}
+
+fn exact_events(
     a: PlineVertex,
     b: PlineVertex,
     c: PlineVertex,
@@ -456,6 +554,221 @@ pub(super) fn events(
     Ok(out)
 }
 
+// Intervals around a two-component centre h+l. A failed test always
+// delegates the whole pair to the exact dyadic path above. Error-free
+// TwoSum recovers the leading sum residual; mul_add rounds the product
+// residual once. No fast-math reassociation or flush-to-zero is assumed.
+mod filter {
+    use super::{xy, PlineVertex, XY};
+    use std::ops::{Add, Mul, Sub};
+    #[derive(Clone, Copy)]
+    struct B {
+        h: f64,
+        l: f64,
+        e: f64,
+    }
+
+    fn b(h: f64) -> B {
+        B { h, l: 0., e: 0. }
+    }
+    fn sum(x: f64, y: f64) -> (f64, f64) {
+        let h = x + y;
+        let z = h - x;
+        (h, (x - (h - z)) + (y - z))
+    }
+    // At most 4 rounded operations on each low-term path, and fewer
+    // than 16 nonnegative operations to accumulate the error bound.
+    // The absolute floor dominates subnormal rounding of the low terms.
+    const PAD: f64 = 1. + 32. * f64::EPSILON;
+    const FLOOR: f64 = 64. * f64::MIN_POSITIVE;
+    fn finish(h: f64, t: f64, u: f64, v: f64, e: f64) -> B {
+        let (h, l) = sum(h, (t + u) + v);
+        let rounding = 8. * f64::EPSILON * (t.abs() + u.abs() + v.abs());
+        B {
+            h,
+            l,
+            e: (e + rounding + FLOOR) * PAD,
+        }
+    }
+    impl Add for B {
+        type Output = B;
+        fn add(self, y: B) -> B {
+            let (h, t) = sum(self.h, y.h);
+            finish(h, t, self.l, y.l, self.e + y.e)
+        }
+    }
+    impl Sub for B {
+        type Output = B;
+        fn sub(self, y: B) -> B {
+            self + B {
+                h: -y.h,
+                l: -y.l,
+                e: y.e,
+            }
+        }
+    }
+    impl Mul for B {
+        type Output = B;
+        fn mul(self, y: B) -> B {
+            let h = self.h * y.h;
+            let t = self.h.mul_add(y.h, -h);
+            let e = self.h.abs() * y.e
+                + y.h.abs() * self.e
+                + (self.l.abs() + self.e) * (y.l.abs() + y.e);
+            finish(h, t, self.h * y.l, self.l * y.h, e)
+        }
+    }
+    impl B {
+        fn upper(self) -> f64 {
+            (self.h.abs() + self.l.abs() + self.e) * PAD + FLOOR
+        }
+        // Certify a lower bound |value| > |h|/2 while deciding the sign.
+        fn positive(self) -> Option<bool> {
+            (self.h.is_finite() && self.h.abs() > 2. * (self.l.abs() + self.e) * PAD)
+                .then_some(self.h > 0.)
+        }
+        fn sqrt(self) -> Option<B> {
+            let s = self.h.sqrt();
+            let a = b(s) + b(((self - b(s) * b(s)).h * 0.5) / s);
+            if !a.positive()? {
+                return None;
+            }
+            // |sqrt(x)-a| = |x-a²|/(sqrt(x)+a).
+            let err = (self - a * a).upper();
+            Some(B {
+                e: (a.e + 2. * err / a.h + FLOOR) * PAD,
+                ..a
+            })
+        }
+        fn reciprocal(self) -> Option<B> {
+            self.positive()?;
+            let u = b(1. / self.h);
+            let a = u + b((b(1.) - u * self).h / self.h);
+            let err = (b(1.) - a * self).upper();
+            Some(B {
+                e: (a.e + 2. * err / self.h.abs() + FLOOR) * PAD,
+                ..a
+            })
+        }
+        fn rounded(self) -> Option<f64> {
+            let half = 0.5 * (self.h.next_up() - self.h).min(self.h - self.h.next_down());
+            (self.h.is_finite() && (self.l.abs() + self.e) * PAD < half).then_some(self.h)
+        }
+    }
+    type P = [B; 2];
+    fn add(a: P, c: P) -> P {
+        [a[0] + c[0], a[1] + c[1]]
+    }
+    fn sub(a: P, c: P) -> P {
+        [a[0] - c[0], a[1] - c[1]]
+    }
+    fn mul(a: P, s: B) -> P {
+        [a[0] * s, a[1] * s]
+    }
+    fn dot(a: P, c: P) -> B {
+        a[0] * c[0] + a[1] * c[1]
+    }
+    fn cross(a: P, c: P) -> B {
+        a[0] * c[1] - a[1] * c[0]
+    }
+    fn perp(a: P) -> P {
+        [b(0.) - a[1], a[0]]
+    }
+
+    fn interior(p: P, v: P, k: f64) -> Option<bool> {
+        if k == 0. {
+            Some(dot(v, p).positive()? && dot(v, sub(v, p)).positive()?)
+        } else {
+            Some(cross(v, p).positive()? != (k > 0.))
+        }
+    }
+
+    // All operations use coordinates relative to a. A line is represented
+    // directly by its normal. A circle uses k|X|² + l·X + m = 0.
+    fn support(sum: P, dir: P, k: f64) -> (B, P) {
+        let w = b(2. * k.abs());
+        let l = sub(
+            mul(perp(dir), b(k.signum()) * (b(k) * b(k) - b(1.))),
+            mul(sum, w),
+        );
+        (w, l)
+    }
+    pub(super) fn run(
+        mut a: PlineVertex,
+        mut end: PlineVertex,
+        mut c: PlineVertex,
+        mut d: PlineVertex,
+    ) -> Option<Vec<XY>> {
+        if a.bulge == 0. && c.bulge != 0. {
+            std::mem::swap(&mut a, &mut c);
+            std::mem::swap(&mut end, &mut d);
+        }
+        let endpoints = [xy(a), xy(end), xy(c), xy(d)];
+        if xy(a) == xy(end)
+            || xy(c) == xy(d)
+            || !(a.bulge.abs() <= 1. && c.bulge.abs() <= 1.)
+            || !endpoints.iter().flatten().all(|x| x.abs() <= 4e9)
+        {
+            return None;
+        }
+        let [base, j, k, t] = endpoints.map(|p| p.map(b));
+        let u = sub(j, base);
+        let v = sub(t, k);
+        let start = sub(k, base);
+        let mut out = Vec::new();
+        let mut emit = |p: P| -> Option<()> {
+            let [x, y] = add(base, p);
+            let r = [x.rounded()?, y.rounded()?];
+            if endpoints.contains(&r) || out.contains(&r) {
+                return None;
+            }
+            out.push(r);
+            Some(())
+        };
+        if a.bulge == 0. {
+            let den = cross(u, v);
+            let s = den.positive()?;
+            let f = cross(start, v);
+            let g = cross(start, u);
+            if f.positive()? == s
+                && (den - f).positive()? == s
+                && g.positive()? == s
+                && (den - g).positive()? == s
+            {
+                emit(mul(u, f * den.reciprocal()?))?;
+            }
+        } else {
+            let (w, l) = support(u, u, a.bulge);
+            let (h, m) = if c.bulge == 0. {
+                (perp(v), cross(start, v))
+            } else {
+                let (w2, l2) = support(add(start, sub(t, base)), v, c.bulge);
+                (
+                    sub(mul(l2, w), mul(l, w2)),
+                    w * (b(0.) - (w2 * dot(start, start) + dot(l2, start))),
+                )
+            };
+            let n = dot(h, h);
+            let two = b(2.) * w;
+            let z = dot(h, l) - two * m;
+            let discr = dot(l, l) * n - z * z;
+            if discr.positive()? {
+                let numer = sub(mul(h, z), mul(l, n));
+                let normal = mul(perp(h), discr.sqrt()?);
+                let inv = (two * n).reciprocal()?;
+                for p in [add(numer, normal), sub(numer, normal)] {
+                    let p = mul(p, inv);
+                    if interior(p, u, a.bulge)? && interior(sub(p, start), v, c.bulge)? {
+                        emit(p)?;
+                    }
+                }
+            }
+        }
+        out.sort_by(|p, q| p[0].total_cmp(&q[0]).then_with(|| p[1].total_cmp(&q[1])));
+        Some(out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -474,6 +787,52 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn level_records_the_highest_used_predicate_or_construction() {
+        let mut level = 1;
+        let (a, b) = (line(0., 0.), line(2., 0.));
+        events_with_level(a, b, line(3., -1.), line(3., 1.), &mut level).unwrap();
+        assert_eq!(level, 2);
+        events_with_level(a, b, line(2., 0.), line(3., 0.), &mut level).unwrap();
+        assert_eq!(level, 3);
+        events_with_level(a, b, line(1., -1.), line(1., 1.), &mut level).unwrap();
+        assert_eq!(level, 4);
+        events_with_level(a, b, line(2., 0.), line(3., 0.), &mut level).unwrap();
+        assert_eq!(level, 4);
+    }
+
+    #[test]
+    fn filter_certifies_ordinary_roots_and_strict_misses() {
+        let arc = v(-1., 0., -1.);
+        let end = line(1., 0.);
+        for y in [-0.5, 0.5, 1_f64.next_up()] {
+            let a = line(-2., y);
+            let b = line(2., y);
+            let got = filter::run(arc, end, a, b).expect("expected fast certificate");
+            assert_eq!(got, exact_events(arc, end, a, b).unwrap());
+        }
+        let p = line(0., 0.);
+        let q = line(1., 1.);
+        assert_eq!(
+            filter::run(p, q, line(0., 1.), line(1., 0.)).unwrap(),
+            [[0.5, 0.5]]
+        );
+    }
+
+    #[test]
+    fn exact_path_handles_contacts_and_midpoint_ties() {
+        let arc = v(-1., 0., -1.);
+        let end = line(1., 0.);
+        assert!(filter::run(arc, end, line(-2., 1.), line(2., 1.)).is_none());
+        assert!(filter::run(arc, end, arc, end).is_none());
+        let p = line(1., -1.);
+        let q = line(1_f64.next_up(), 1.);
+        let a = line(0., 0.);
+        let b = line(2., 0.);
+        assert!(filter::run(p, q, a, b).is_none());
+        assert_eq!(events(p, q, a, b).unwrap(), [[1., 0.]]);
+    }
+
     #[test]
     fn coincident_circles_do_not_require_matching_chords() {
         let (a, b) = (v(25., 0., 0.5), line(-7., 24.));
@@ -608,5 +967,132 @@ mod tests {
                 want
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod stress {
+    use super::{events, exact_events, filter, PlineVertex};
+    fn v(x: f64, y: f64, k: f64) -> PlineVertex {
+        PlineVertex::new(x, y, k)
+    }
+    fn bump(x: f64, n: i64) -> f64 {
+        if n < 0 {
+            (n..0).fold(x, |z, _| z.next_down())
+        } else {
+            (0..n).fold(x, |z, _| z.next_up())
+        }
+    }
+    // Per family: certified 0/1/2 roots and exact fallback. Some large
+    // translations deliberately collapse source edges before the call.
+    // Count those separately. They must be rejected on both paths.
+    pub(super) fn differential() -> ([[usize; 4]; 7], usize) {
+        let mut collapsed = 0;
+        let mut counts = [[0; 4]; 7];
+        let mut state = 917234879_u64;
+        let mut rnd = || {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((state >> 11) as f64) * 2_f64.powi(-52) - 1.
+        };
+        let mut verify = |i: usize, a, b, c, d| {
+            let expected = exact_events(a, b, c, d);
+            let candidate = events(a, b, c, d);
+            assert_eq!(expected, candidate, "{a:?} {b:?} {c:?} {d:?}");
+            let n = match filter::run(a, b, c, d) {
+                Some(v) => v.len(),
+                None => 3,
+            };
+            if (a.x == b.x && a.y == b.y) || (c.x == d.x && c.y == d.y) {
+                assert!(expected.is_err() && n == 3);
+                collapsed += 1;
+            }
+            counts[i][n] += 1;
+        };
+        for j in 0..12_000 {
+            let radius = 2_f64.powi(j % 54 - 30);
+            let x = [0., 1., 99_000_000., -37.][(j as usize) % 4];
+            let off = j as i64 % 13 - 6;
+            // Line / arc and arc / arc tangency, then near coincidence.
+            let (a, b) = (v(x - radius, 0., -1.), v(x + radius, 0., 0.));
+            let y = bump(radius, off);
+            verify(
+                0,
+                a,
+                b,
+                v(x - 2. * radius, y, 0.),
+                v(x + 2. * radius, y, 0.),
+            );
+            let k = bump(2. * radius, off);
+            verify(1, a, b, v(x - radius, k, 1.), v(x + radius, k, 0.));
+            verify(
+                2,
+                a,
+                b,
+                v(x - radius, 0., bump(-1., off.abs())),
+                v(x + radius, 0., 0.),
+            );
+            // Near-parallel lines, shared vertices and mixed random pairs.
+            let u = 2_f64.powi(-(j % 201));
+            verify(
+                3,
+                v(x, 0., 0.),
+                v(x + radius, radius, 0.),
+                v(x, u, 0.),
+                v(x + radius, bump(radius, off), 0.),
+            );
+            let slope = match j % 6 {
+                0 => 0.,
+                1 => 1e-8,
+                2 => 1.,
+                3 => -1.,
+                _ => rnd(),
+            };
+            let tilt = if j % 2 == 0 { 0. } else { rnd() };
+            let (x1, x2, y1, y2) = (
+                x + radius * rnd(),
+                x + radius * rnd(),
+                radius * rnd(),
+                radius * rnd(),
+            );
+            let c = v(x1, y1, slope);
+            let d = v(x2, y2, 0.);
+            verify(
+                4,
+                c,
+                d,
+                v(bump(x2, off), y2, tilt),
+                v(x + radius * rnd(), radius * rnd(), 0.),
+            );
+            let c2 = v(x1, y1, tilt);
+            verify(
+                5,
+                c2,
+                d,
+                v(x + radius * rnd(), radius * rnd(), slope),
+                v(x + radius * rnd(), radius * rnd(), 0.),
+            );
+            // Products far below the normal binary64 range.
+            let small = 2_f64.powi(-10 - (j % 1000));
+            verify(
+                6,
+                v(-2. * small, 0., -1.),
+                v(2. * small, 0., 0.),
+                v(-3. * small, small, tilt),
+                v(3. * small, small, 0.),
+            );
+        }
+        assert!(counts.iter().all(|row| row.iter().sum::<usize>() == 12_000));
+        assert!(counts.iter().any(|row| row[0] > 0));
+        assert!(counts.iter().any(|row| row[1] > 0));
+        assert!(counts.iter().any(|row| row[2] > 0));
+        assert!(counts.iter().any(|row| row[3] > 0));
+        (counts, collapsed)
+    }
+    #[test]
+    fn filter_matches_exact_84000() {
+        let (counts, collapsed) = differential();
+        eprintln!("filter [none, one, two, fallback], 84000 comparisons, {collapsed} collapsed inputs: {counts:?}");
     }
 }

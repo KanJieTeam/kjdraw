@@ -709,7 +709,7 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
         }
         if let Some(mut result) = disks::boolean(&plines, &request.operation, eps, &mut level)? {
             if request.operation == "difference" {
-                disks::round_difference(&mut result, &plines[1], origin, eps);
+                disks::round_difference(&mut result, &plines[1], origin, eps, &mut level);
             }
             result
         } else if let Some(result) =
@@ -768,7 +768,7 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
             let a = local.at(0);
             let exact = translate(&mut local, -a.x, -a.y) == 0.0;
             if offset_guard::conditioned_intersects(if exact { &local } else { &pline }, eps)
-                && (request.operation == "offset" || arrangement::self_crossing(&pline)?)
+                && (request.operation == "offset" || arrangement::self_crossing(&pline, &mut level)?)
             {
                 return Err("World writeback produced a self-intersection".into());
             }

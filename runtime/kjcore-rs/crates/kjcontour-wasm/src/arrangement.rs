@@ -1,8 +1,8 @@
 //! Boundary arrangement of two oriented simple rings. Input arcs are native
 //! circular bulges of at most a half turn. No positional snapping is used.
 use super::{
-    arrangement_events::{events, same_support},
-    arrangement_span::{bulge, inside, midpoint, parameter},
+    arrangement_events::{events_with_level, same_support},
+    arrangement_span::{bulge, inside_subspan_with_level, inside_with_level, parameter},
     stable_area, PlineSource, PlineSourceMut, PlineVertex, Polyline, MAX_OUTPUT_LOOPS,
     MAX_OUTPUT_VERTICES,
 };
@@ -101,31 +101,32 @@ fn union_key(s: Span) -> (Key, Key) {
     (a.min(b), a.max(b))
 }
 
-// Each source is CCW. Mark the inside bits on both sides of every atom,
-// evaluate the Boolean on both faces and keep only transitions. Using a
-// common edge once also removes internal seams in a union.
 // When there are no contacts, the whole connected boundary lies on
 // one side. A well-separated vertex can certify even a near-coincident arc.
-fn contained(a: &Polyline, b: &Polyline) -> Result<bool, String> {
+fn contained(a: &Polyline, b: &Polyline, level: &mut u8) -> Result<bool, String> {
     a.iter_vertexes()
-        .find_map(|v| inside([v.x, v.y], b).ok())
+        .find_map(|v| inside_with_level([v.x, v.y], b, level).ok())
         .ok_or_else(|| "Arrangement cannot certify boundary containment".into())
 }
 
-pub(super) fn separated(a: &Polyline, b: &Polyline) -> bool {
+pub(super) fn separated(a: &Polyline, b: &Polyline, level: &mut u8) -> bool {
     a.iter_segments().all(|(u, v)| {
         b.iter_segments()
-            .all(|(s, t)| matches!(events(u,v,s,t), Ok(ps) if ps.is_empty()))
-    }) && matches!(contained(a, b), Ok(false))
-        && matches!(contained(b, a), Ok(false))
+            .all(|(s, t)| matches!(events_with_level(u,v,s,t,level), Ok(ps) if ps.is_empty()))
+    }) && matches!(contained(a, b, level), Ok(false))
+        && matches!(contained(b, a, level), Ok(false))
 }
 
+// Each source is CCW. Mark the inside bits on both sides of every atom,
+// evaluate the Boolean on both faces and keep only transitions. Using a
+// common edge once also removes internal seams in a union.
 fn boundary(
     edges: &[Edge],
     atoms: &[Span],
     rings: &[Polyline],
     op: &str,
     isolated: Option<[bool; 2]>,
+    level: &mut u8,
 ) -> Result<Vec<Span>, String> {
     let filled = |a: bool, b: bool| match op {
         "union" => a || b,
@@ -149,6 +150,9 @@ fn boundary(
             if let Some(candidates) = index.get(&union_key(s)) {
                 for &j in candidates {
                     let other = atoms[j];
+                    if s.k != 0. && other.k != 0. {
+                        *level = (*level).max(3);
+                    }
                     if s.matches(other, edges)? {
                         if shared.is_some() || marked[j] {
                             return Err("Ambiguous coincident arrangement result".into());
@@ -169,11 +173,16 @@ fn boundary(
                 budget = budget
                     .checked_sub(other.vertex_count())
                     .ok_or("Result exceeds arrangement classification budget")?;
-                let m = midpoint(s.vertex(), s.end());
-                if m == s.from || m == s.to {
-                    return Err("Arrangement cannot preserve interior probe".into());
-                }
-                inside(m, other)?
+                let src = &edges[s.edge];
+                inside_subspan_with_level(
+                    s.vertex(),
+                    s.end(),
+                    src.a,
+                    src.b,
+                    [s.lo, s.hi],
+                    other,
+                    level,
+                )?
             };
             if s.side == 0 {
                 (filled(true, covered), filled(false, covered))
@@ -300,16 +309,10 @@ pub(super) fn boolean(rings: &[Polyline], op: &str, level: &mut u8) -> Result<Ou
             if pairs > 250_000 {
                 return Err("Result exceeds arrangement event budget".into());
             }
-            *level = (*level).max(3);
-            for p in events(left.a, left.b, right.a, right.b)? {
+            for p in events_with_level(left.a, left.b, right.a, right.b, level)? {
                 points += 1;
                 if points > 65_536 {
                     return Err("Result exceeds arrangement split budget".into());
-                }
-                if (p != [left.a.x, left.a.y] && p != [left.b.x, left.b.y])
-                    && (p != [right.a.x, right.a.y] && p != [right.b.x, right.b.y])
-                {
-                    *level = (*level).max(4);
                 }
                 left.split(p)?;
                 right.split(p)?;
@@ -346,18 +349,18 @@ pub(super) fn boolean(rings: &[Polyline], op: &str, level: &mut u8) -> Result<Ou
     }
     let isolated = if points == 0 {
         Some([
-            contained(&rings[0], &rings[1])?,
-            contained(&rings[1], &rings[0])?,
+            contained(&rings[0], &rings[1], level)?,
+            contained(&rings[1], &rings[0], level)?,
         ])
     } else {
         None
     };
-    let selected = boundary(&edges, &atoms, rings, op, isolated)?;
+    let selected = boundary(&edges, &atoms, rings, op, isolated, level)?;
     stitch(&selected, &edges)
 }
 // Resolve a positive approximate intersection test against the actual
 // serialized vertices. Adjacent edges may share their prescribed endpoints.
-pub(super) fn self_crossing(ring: &Polyline) -> Result<bool, String> {
+pub(super) fn self_crossing(ring: &Polyline, level: &mut u8) -> Result<bool, String> {
     let edges: Vec<_> = ring.iter_segments().map(Edge::new).collect();
     let mut budget = 250_000usize;
     for (i, a) in edges.iter().enumerate() {
@@ -370,7 +373,7 @@ pub(super) fn self_crossing(ring: &Polyline) -> Result<bool, String> {
             budget = budget
                 .checked_sub(1)
                 .ok_or("Result exceeds arrangement verification budget")?;
-            for p in events(a.a, a.b, b.a, b.b)? {
+            for p in events_with_level(a.a, a.b, b.a, b.b, level)? {
                 if (j + 1 == i && p == [a.a.x, a.a.y])
                     || (j == 0 && i + 1 == edges.len() && p == [a.b.x, a.b.y])
                 {

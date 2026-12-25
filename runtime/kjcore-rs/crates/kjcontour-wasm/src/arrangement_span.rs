@@ -6,6 +6,7 @@ const PARAMETER: &str = "Arrangement cannot preserve a distinct parameter on the
 
 // Evaluate (a+b + k*(c-d))/2. Retain the addition residuals through
 // cancellation between the chord midpoint and the signed sagitta.
+#[cfg(test)]
 fn component(a: f64, b: f64, c: f64, d: f64, k: f64) -> f64 {
     fn sum(a: f64, b: f64) -> (f64, f64) {
         let s = a + b;
@@ -17,6 +18,7 @@ fn component(a: f64, b: f64, c: f64, d: f64, k: f64) -> f64 {
     0.5 * (k.mul_add(v, m) + k.mul_add(f, e))
 }
 
+#[cfg(test)]
 pub(super) fn midpoint(a: PlineVertex, b: PlineVertex) -> [f64; 2] {
     [
         component(a.x, b.x, b.y, a.y, a.bulge),
@@ -108,99 +110,198 @@ impl std::ops::Mul for Bound {
     }
 }
 
-fn crossing([x, y]: [f64; 2], a: PlineVertex, b: PlineVertex) -> Result<bool, String> {
-    if [x, y] == [a.x, a.y] {
-        return Err(UNCERTAIN.into());
+impl std::ops::Add for Bound {
+    type Output = Self;
+    fn add(self, b: Self) -> Self {
+        Self((self.0 + b.0).next_down(), (self.1 + b.1).next_up())
     }
-    // A half-open ray to +X counts every vertex consistently. The chord
-    // contributes exactly when it straddles the ray and passes to its right.
-    let straddles = (a.y > y) != (b.y > y);
-    let up = b.y > a.y;
+}
+
+fn crossing([x, y]: [Bound; 2], a: PlineVertex, b: PlineVertex) -> Option<bool> {
     let k = a.bulge;
-    if k == 0. {
-        if a.y == b.y && y == a.y && x >= a.x.min(b.x) && x <= a.x.max(b.x) {
-            return Err(UNCERTAIN.into());
-        }
-        if !straddles || x > a.x.max(b.x) {
-            return Ok(false);
-        }
-        if x < a.x.min(b.x) {
-            return Ok(true);
-        }
-    } else {
-        // For a minor arc the projection on the chord stays between its
-        // endpoints. Pad the chord box by an outward bound on sagitta.
-        // If the entire arc is right of the ray origin, only the endpoint
-        // heights matter for parity, even if the ray hits the arc twice.
-        let width = ((b.x - a.x).abs().next_up() + (b.y - a.y).abs().next_up()).next_up();
-        let pad = (width * (k.abs() * 0.5)).next_up();
-        if y < (a.y.min(b.y) - pad).next_down()
-            || y > (a.y.max(b.y) + pad).next_up()
-            || x > (a.x.max(b.x) + pad).next_up()
-        {
-            return Ok(false);
-        }
-        if x < (a.x.min(b.x) - pad).next_down() {
-            return Ok(straddles);
-        }
+    let width = ((b.x - a.x).abs().next_up() + (b.y - a.y).abs().next_up()).next_up();
+    let pad = (width * (k.abs() * 0.5)).next_up();
+    if y.1 < (a.y.min(b.y) - pad).next_down()
+        || y.0 > (a.y.max(b.y) + pad).next_up()
+        || x.0 > (a.x.max(b.x) + pad).next_up()
+    {
+        return Some(false);
     }
+    // Equality at a vertex needs a half-open ray evaluated on the actual
+    // probe, not on the rounded midpoint. Defer it to the dyadic path.
+    let above = |h| {
+        if h > y.1 {
+            Some(true)
+        } else if h < y.0 {
+            Some(false)
+        } else {
+            None
+        }
+    };
+    let straddles = above(a.y)? != above(b.y)?;
+    if x.1 < (a.x.min(b.x) - pad).next_down() {
+        return Some(straddles);
+    }
+    if k == 0. && !straddles {
+        return Some(false);
+    }
+    let up = b.y > a.y;
     let dx = exact(b.x) - exact(a.x);
     let dy = exact(b.y) - exact(a.y);
-    let px = exact(x) - exact(a.x);
-    let py = exact(y) - exact(a.y);
+    let px = x - exact(a.x);
+    let py = y - exact(a.y);
     let cross = dx * py - dy * px;
     let left = if cross.0 > 0. {
         Some(true)
     } else if cross.1 < 0. {
         Some(false)
-    } else if a.y == b.y && a.y == y {
-        // On a horizontal chord use the same symbolic upward perturbation
-        // as the strict y comparison. Straight boundaries already refused.
-        Some(b.x > a.x)
     } else {
         None
     };
     if k == 0. {
-        return left.map(|l| l == up).ok_or_else(|| UNCERTAIN.into());
+        return left.map(|l| l == up);
     }
-
-    // XOR the chord polygon with each arc's circular cap. A positive bulge
-    // puts that cap to the right. On the opposite side even an exact point
-    // on the complementary arc is harmless. No ray/circle roots are needed.
+    // XOR the chord ray with the cap on the side selected by the bulge.
     let cap_left = k < 0.;
     if left == Some(!cap_left) {
-        return Ok(straddles && up != cap_left);
+        return Some(straddles && up != cap_left);
     }
-    // 2|k| times circle power = 2|k|(P-A).(P-B) - sign(k)(1-k²)cross.
-    let dot = px * (exact(x) - exact(b.x)) - py * (exact(b.y) - exact(y));
+    let dot = px * (x - exact(b.x)) + py * (y - exact(b.y));
     let power =
         exact(2. * k.abs()) * dot - exact(k.signum()) * (exact(1.) - exact(k) * exact(k)) * cross;
     if power.1 < 0. {
-        // On an interior chord, its parity and the cap parity flip
-        // together. When the ray straddles it, the two signs cancel.
         if straddles {
-            return Ok(up != cap_left);
+            return Some(up != cap_left);
         }
-        return left.map(|l| l == cap_left).ok_or_else(|| UNCERTAIN.into());
+        return left.map(|l| l == cap_left);
     }
     if power.0 > 0. {
         if !straddles {
-            return Ok(false);
+            return Some(false);
         }
-        return left.map(|l| l == up).ok_or_else(|| UNCERTAIN.into());
+        return left.map(|l| l == up);
     }
-    Err(UNCERTAIN.into())
+    None
 }
 
-pub(super) fn inside(mid: [f64; 2], ring: &Polyline) -> Result<bool, String> {
-    if !ring.is_closed() || ring.vertex_count() < 2 || !mid.iter().all(|v| v.is_finite()) {
+use super::arrangement_events::Probe;
+
+fn classify(
+    point: [Bound; 2],
+    ring: &Polyline,
+    level: &mut u8,
+    escalation: u8,
+    build: impl Fn() -> Probe,
+) -> Result<bool, String> {
+    if !ring.is_closed()
+        || ring.vertex_count() < 2
+        || !point
+            .iter()
+            .all(|p| p.0.is_finite() && p.1.is_finite() && p.0 <= p.1)
+    {
         return Err(UNCERTAIN.into());
     }
+    let mut exact_probe: Option<Probe> = None;
     let mut parity = false;
     for (a, b) in ring.iter_segments() {
-        parity ^= crossing(mid, a, b)?;
+        parity ^= if let Some(hit) = crossing(point, a, b) {
+            hit
+        } else {
+            *level = (*level).max(escalation);
+            exact_probe
+                .get_or_insert_with(&build)
+                .crossing(a, b)
+                .ok_or(UNCERTAIN)?
+        };
     }
     Ok(parity)
+}
+
+#[cfg(test)]
+pub(super) fn inside(mid: [f64; 2], ring: &Polyline) -> Result<bool, String> {
+    inside_with_level(mid, ring, &mut 1)
+}
+
+pub(super) fn inside_with_level(
+    mid: [f64; 2],
+    ring: &Polyline,
+    level: &mut u8,
+) -> Result<bool, String> {
+    classify(mid.map(exact), ring, level, 3, || Probe::at(mid))
+}
+
+#[cfg(test)]
+pub(super) fn inside_span_with_level(
+    a: PlineVertex,
+    b: PlineVertex,
+    ring: &Polyline,
+    level: &mut u8,
+) -> Result<bool, String> {
+    inside_subspan_with_level(a, b, a, b, [0., 1.], ring, level)
+}
+
+// Parameter selection is heuristic only. The chord projection of a minor
+// arc is strictly monotone. Require the projected probe to lie strictly
+// between conservative rounding cells for both cut points. This proves
+// membership on the original edge without assuming the rounded subarc
+// still lies exactly on its parent circle.
+pub(super) fn inside_subspan_with_level(
+    a: PlineVertex,
+    b: PlineVertex,
+    source: PlineVertex,
+    end: PlineVertex,
+    [lo, hi]: [f64; 2],
+    ring: &Polyline,
+    level: &mut u8,
+) -> Result<bool, String> {
+    let k = source.bulge;
+    if !(lo >= 0. && lo < hi && hi <= 1. && k.abs() <= 1.)
+        || ![a.x, a.y, b.x, b.y, source.x, source.y, end.x, end.y]
+            .iter()
+            .all(|x| x.is_finite())
+    {
+        return Err(UNCERTAIN.into());
+    }
+    let f = (lo + hi) * 0.5;
+    let t = if k == 0. || f == 0.5 {
+        f
+    } else {
+        let alpha = 2. * k.abs().atan();
+        let u = (f * alpha).sin();
+        u / (u + ((1. - f) * alpha).sin())
+    };
+    if !(t > 0. && t < 1.) {
+        return Err(UNCERTAIN.into());
+    }
+    let x = exact(source.x);
+    let y = exact(source.y);
+    let dx = exact(end.x) - x;
+    let dy = exact(end.y) - y;
+    let q = exact(k);
+    let point = if t == 0.5 {
+        [
+            exact(0.5) * (x + exact(end.x) + q * dy),
+            exact(0.5) * (y + exact(end.y) - q * dx),
+        ]
+    } else {
+        let u = exact(t);
+        let s = exact(1.) - u;
+        let den = exact(1.) + q * q * (s - u) * (s - u);
+        if !(den.0 > 0. && den.1.is_finite()) {
+            return Err(UNCERTAIN.into());
+        }
+        let inv = Bound((1. / den.1).next_down(), (1. / den.0).next_up());
+        let along = u * (exact(1.) + q * q * (u - s)) * inv;
+        let normal = exact(2.) * q * u * s * inv;
+        [x + along * dx + normal * dy, y + along * dy - normal * dx]
+    };
+    let cell = |v: f64| Bound(v.next_down(), v.next_up());
+    let from = (point[0] - cell(a.x)) * dx + (point[1] - cell(a.y)) * dy;
+    let to = (cell(b.x) - point[0]) * dx + (cell(b.y) - point[1]) * dy;
+    if !(from.0 > 0. && to.0 > 0. && from.1.is_finite() && to.1.is_finite()) {
+        return Err("Arrangement cannot certify interior probe on source edge".into());
+    }
+    classify(point, ring, level, 4, || Probe::on_arc(source, end, t))
 }
 
 #[cfg(test)]
@@ -316,6 +417,63 @@ mod tests {
         assert!(!inside([0., -1.1e-8], &r).unwrap());
         assert!(inside([0., -1e-8], &r).is_err());
         let disk = ring(&[[-1., 0., 1.], [1., 0., 1.]]);
-        assert!(inside([0., 1.0_f64.next_up()], &disk).is_err());
+        assert!(!inside([0., 1.0_f64.next_up()], &disk).unwrap());
+    }
+
+    #[test]
+    fn exact_caps_resolve_equal_rounded_midpoints_on_distinct_supports() {
+        let o = 99_000_000.;
+        let x = o - 4.;
+        let y = o + 4.;
+        let a = PlineVertex::new(x, o, 0.5);
+        let b = PlineVertex::new(y, o, 0.);
+        for k in [0.5_f64.next_down(), 0.5_f64.next_up(), 0.5] {
+            let region = ring(&[[x, o, k], [y, o, 0.]]);
+            let mut level = 2;
+            let verdict = inside_span_with_level(a, b, &region, &mut level);
+            if k == 0.5 {
+                assert!(verdict.is_err());
+            } else {
+                assert_eq!(verdict.unwrap(), k > 0.5);
+            }
+            assert_eq!(level, 4);
+        }
+    }
+
+    #[test]
+    fn subspan_uses_parent_circle_and_refuses_a_misplaced_probe() {
+        let a = PlineVertex::new(-5., 0., 1.);
+        let b = PlineVertex::new(5., 0., 0.);
+        let p = PlineVertex::new(-3., -4., 1. / 3.);
+        let q = PlineVertex::new(3., -4., 0.);
+        let inside = ring(&[[-5., 0., 1_f64.next_down()], [5., 0., 0.]]);
+        let lo = parameter(a, b, [-3., -4.]).unwrap();
+        let hi = parameter(a, b, [3., -4.]).unwrap();
+        let mut level = 2;
+        assert!(!inside_subspan_with_level(p, q, a, b, [lo, hi], &inside, &mut level).unwrap());
+        assert_eq!(level, 4);
+        assert!(inside_subspan_with_level(p, q, a, b, [0., 0.1], &inside, &mut level).is_err());
+        assert!(
+            inside_subspan_with_level(p, q, a, b, [lo, f64::NAN], &inside, &mut level).is_err()
+        );
+    }
+
+    #[test]
+    fn dyadic_boundary_is_still_ambiguous_but_one_ulp_either_side_is_not() {
+        let disk = ring(&[[-1., 0., 1.], [1., 0., 1.]]);
+        for y in [1_f64.next_up(), 1_f64.next_down(), 1.] {
+            let mut level = 2;
+            let verdict = inside_with_level([0., y], &disk, &mut level);
+            if y == 1. {
+                assert!(verdict.is_err());
+            } else {
+                assert_eq!(verdict.unwrap(), y < 1.);
+            }
+            assert_eq!(level, 3);
+        }
+        let triangle = ring(&[[0., 0., 0.], [1., 1., 0.], [0., 1., 0.]]);
+        assert!(inside([0.5, 0.5], &triangle).is_err());
+        assert!(inside([0.5, 0.5_f64.next_up()], &triangle).unwrap());
+        assert!(!inside([0.5, 0.5_f64.next_down()], &triangle).unwrap());
     }
 }

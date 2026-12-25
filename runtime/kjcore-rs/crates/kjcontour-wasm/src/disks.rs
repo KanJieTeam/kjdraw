@@ -416,7 +416,13 @@ pub(super) fn boolean(
 // Prefer a representable disk difference that remains outside its cutter.
 // Allow a small bounded local construction adjustment as well as directed translation.
 // The original, exactly localized cutter stays fixed throughout this check.
-pub(super) fn round_difference(output: &mut Rings, cutter: &Polyline, origin: [f64; 2], eps: f64) {
+pub(super) fn round_difference(
+    output: &mut Rings,
+    cutter: &Polyline,
+    origin: [f64; 2],
+    eps: f64,
+    level: &mut u8,
+) {
     let [(ring, false, used)] = output.as_mut_slice() else {
         return;
     };
@@ -430,7 +436,7 @@ pub(super) fn round_difference(output: &mut Rings, cutter: &Polyline, origin: [f
     let exact_frame = super::translate(&mut nearest, origin[0], origin[1]) == 0.;
     if super::translate(&mut nearest, -origin[0], -origin[1]) != 0.
         || super::disk_separation::certified(cutter, &nearest)
-        || super::arrangement::separated(cutter, &nearest)
+        || super::arrangement::separated(cutter, &nearest, level)
     {
         return;
     }
@@ -495,7 +501,7 @@ pub(super) fn round_difference(output: &mut Rings, cutter: &Polyline, origin: [f
     if super::translate(&mut emitted, origin[0], origin[1]) > eps - charge
         || super::translate(&mut emitted, -origin[0], -origin[1]) != 0.
         || !(super::disk_separation::certified(cutter, &emitted)
-            || super::arrangement::separated(cutter, &emitted))
+            || super::arrangement::separated(cutter, &emitted, level))
     {
         return;
     }
