@@ -84,3 +84,26 @@ test('unsupported or insufficiently resolved geometry never gets a disk certific
   const area = Math.PI * 1e16
   assert.equal(checkDiskBoolean('union', [big, big], [{ ...big, area, hole: false }], area, tolerance), undefined)
 })
+
+test('the public SDK independently checks the complete disk stress family', async () => {
+  const { diskCases } = await import('../scripts/benchmarks/planar/stress.mjs')
+  let count = 0, corrected = 0
+  for (const { request, truth } of diskCases()) {
+    const { id, operation, contours, tolerance } = request
+    const geometry = await computePlanarContours({
+      operation, tolerance,
+      contours: contours.map(ring => ({
+        closed: true, vertices: ring.map(([x, y, bulge]) => ({ point: [x, y, 0], bulge })),
+      })),
+    })
+    const report = geometry.receipt.validation
+    assert.equal(report.status, 'verified_checked', id)
+    assert.ok(report.maxObservedError <= tolerance, id)
+    assert.equal(geometry.contours.filter(c => c.hole).length, truth.holes, id)
+    assert.equal(geometry.contours.filter(c => !c.hole).length, truth.exteriors, id)
+    if (report.escalationLevel === 4) corrected++
+    count++
+  }
+  assert.equal(count, 4578)
+  assert.ok(corrected > 0 && corrected < count)
+})

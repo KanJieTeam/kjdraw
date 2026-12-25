@@ -29,14 +29,6 @@ test('Track E uses both coordinate frames and partitions all actual operations',
   assert.ok(summary.maxLengthErrorMm<=1e-7)
   assert.ok(Number.isFinite(summary.maxAreaErrorMm2))
   for (const row of rows) {
-    // Rounded crescent endpoints can leave an uncertain contact. Accept a
-    // future verified empty result as well as the current explicit refusal.
-    if (row.status==='refused') {
-      assert.equal(row.id,'lens-99000000-16-exclusion')
-      assert.equal(row.stage,'reintersect B')
-      assert.match(row.reason,/Contour operation refused:/)
-      continue
-    }
     assert.equal(row.status,'verified_checked',row.id)
     if (row.path==='algebra') {
       assert.ok(row.checksPassed.includes('inclusion-exclusion'))
