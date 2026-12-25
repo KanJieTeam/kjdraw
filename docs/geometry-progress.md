@@ -557,3 +557,27 @@ support in the shortcut must agree exactly with the source circle.
 The 2,420 small-arc cases, 222 major seam cases, and 1,440 sampled
 CGAL cuts (233 exact) retained their results. The Rust and focused
 Node suites passed 111 and 151 tests respectively.
+
+## Independent faces at repeated explicit contacts
+
+A rectangle minus a contained strip touching each horizontal edge
+at n isolated arc vertices has 2n open components. One outer walk
+and one hole can encode the same regularized set. WASM `2d82d4fa`
+traces the components individually when a nested difference retains
+both complete boundaries and every junction is already an endpoint
+or lies exactly on a straight edge. This changes contour counts for
+these inputs. A single contact or a cut requiring subdivision of
+an arc can still keep the outer and hole representation.
+
+The [contact suite](../scripts/benchmarks/planar/pinch-cycles.md)
+passed 432 exact comparisons. For the 72 two-sided differences, all
+4, 6 or 10 exterior walks matched the analytic component counts and
+the directed edge multiset, including bulges. The prior grouping
+already had correct set geometry. These 72 are representation changes.
+Along with the 2,420 arc cases and 528 disk cuts this gives 3,380
+exact comparisons in three correlated synthetic suites.
+
+The 222 major seam cases remained exact. Of 1,440 CGAL cut comparisons
+all passed within tolerance and 233 were exact. The original 1,968
+cases retained 1,488 exact sets. The Rust and Node suites passed 112
+and 151 tests respectively.

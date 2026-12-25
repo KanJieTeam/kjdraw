@@ -232,11 +232,30 @@ fn tangent_join(mut arc: Span, line: Span, join: Point, src: &Edge) -> Result<Sp
     Err("Arrangement cannot preserve a boundary join".into())
 }
 
-fn stitch(spans: &[Span], edges: &[Edge], level: &mut u8) -> Result<Output, String> {
+fn stitch(
+    spans: &[Span],
+    edges: &[Edge],
+    level: &mut u8,
+    nested_difference: bool,
+) -> Result<Output, String> {
     let mut outgoing = HashMap::<Key, Vec<usize>>::new();
     for (i, s) in spans.iter().enumerate() {
         outgoing.entry(key(s.from)).or_default().push(i);
     }
+    // If both entire input boundaries survive a difference, the second
+    // is contained in the first. With two or more point contacts the
+    // open interior separates into faces. Switch operands at every such
+    // contact only if no new approximate circular cut is necessary.
+    let junctions = outgoing.values().filter(|ids| ids.len() == 2);
+    let split_faces = nested_difference
+        && (2..=MAX_OUTPUT_LOOPS).contains(&junctions.clone().count())
+        && junctions.flatten().all(|&id| {
+            let s = spans[id];
+            let src = &edges[s.edge];
+            s.lo == 0.
+                || s.lo == 1.
+                || (src.a.bulge == 0. && super::turn(src.a, src.b, s.vertex(), level).is_eq())
+        });
     let mut predecessor = vec![false; spans.len()];
     let mut next = Vec::with_capacity(spans.len());
     for s in spans {
@@ -244,9 +263,9 @@ fn stitch(spans: &[Span], edges: &[Edge], level: &mut u8) -> Result<Output, Stri
         let id = match list.as_slice() {
             [only] => *only,
             // Two simple input rings can both continue only at a point
-            // contact. Stay on the same operand to avoid a pinch vertex.
+            // contact. Keep separate touching exteriors on their own walks.
             [a, b] if spans[*a].side != spans[*b].side => {
-                if spans[*a].side == s.side {
+                if (spans[*a].side == s.side) != split_faces {
                     *a
                 } else {
                     *b
@@ -505,7 +524,12 @@ pub(super) fn boolean(rings: &[Polyline], op: &str, level: &mut u8) -> Result<Ou
     {
         return Ok(vec![(rings[i].clone(), false, 0.)]);
     }
-    stitch(&selected, &edges, level)
+    stitch(
+        &selected,
+        &edges,
+        level,
+        op == "difference" && selected.len() == atoms.len(),
+    )
 }
 // Resolve a positive approximate intersection test against the actual
 // serialized vertices. Adjacent edges may share their prescribed endpoints.
@@ -558,6 +582,18 @@ mod tests {
             [1., y + 2., 0.],
             [-1., y + 2., 0.],
         ]
+    }
+    #[test]
+    fn two_explicit_contacts_partition_a_nested_difference() {
+        let outer = vec![[-3., -2., 0.], [3., -2., 0.], [3., 2., 0.], [-3., 2., 0.]];
+        let hole = vec![[0., -2., 1.], [0., 2., 1.]];
+        let r = op(outer.clone(), hole, "difference");
+        assert_eq!(r.contours.len(), 2);
+        assert!(r.contours.iter().all(|c| !c.hole));
+        let single = vec![[0., -2., 1.], [0., 0., 1.]];
+        let r = op(outer, single, "difference");
+        assert_eq!(r.contours.len(), 2);
+        assert_eq!(r.contours.iter().filter(|c| c.hole).count(), 1);
     }
     #[test]
     fn a_cap_has_two_prescribed_contacts_with_its_chord() {
