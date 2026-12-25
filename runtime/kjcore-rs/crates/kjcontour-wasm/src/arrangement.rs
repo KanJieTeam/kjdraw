@@ -423,6 +423,11 @@ fn stitch(spans: &[Span], edges: &[Edge], level: &mut u8) -> Result<Output, Stri
 }
 
 pub(super) fn boolean(rings: &[Polyline], op: &str, level: &mut u8) -> Result<Output, String> {
+    if op == "difference" {
+        if let Some(p) = super::arrangement_events::chord::complement(rings, level) {
+            return Ok(vec![(p, false, 0.)]);
+        }
+    }
     let n = rings[0].vertex_count();
     let mut edges: Vec<_> = rings
         .iter()

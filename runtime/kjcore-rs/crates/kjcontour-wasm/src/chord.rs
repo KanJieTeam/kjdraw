@@ -32,7 +32,10 @@ fn support(p: &[[f64; 3]]) -> Option<Edge> {
 // Re-express a disk on a new chord only when *both* arcs give exactly
 // the original circle. Testing by exact substitution is essential since
 // the rounded product of two binary64 bulges can be one by accident.
-fn disk_range(c: &Edge, [a, b]: [XY; 2]) -> Option<Range> {
+fn disk_range(c: &Edge, line: [XY; 2]) -> Option<Range> {
+    Some((disk_sweep(c, line, -1.)?, disk_sweep(c, line, 1.)?))
+}
+fn disk_sweep(c: &Edge, [a, b]: [XY; 2], sign: f64) -> Option<f64> {
     let twice = &c.k + &c.k;
     let radius = |p: XY| {
         let t = scale(&p.map(d), &twice);
@@ -46,15 +49,89 @@ fn disk_range(c: &Edge, [a, b]: [XY; 2]) -> Option<Range> {
     }
     let s = &cross(&u, &v) * &d(-2.);
     let delta = &s.sq() + &len.sq();
-    let recover = |sign| {
-        let k = rounded(&s, &d(sign), &delta, &len).ok()?;
-        if !(1e-8..=1e6).contains(&k.abs()) || k.signum() != sign {
+
+    let k = rounded(&s, &d(sign), &delta, &len).ok()?;
+    if !(1e-8..=1e6).contains(&k.abs()) || k.signum() != sign {
+        return None;
+    }
+    c.same(&Edge::support(vertex(a, k), vertex(b, 0.)).ok()?)
+        .then_some(k)
+}
+
+// A disk with an arbitrary seam minus a segment of the same disk.
+// The simple CCW inputs must trace the same support everywhere except
+// for one chord. The remaining arc goes from chord start to chord end.
+// Every candidate is substituted back into the exact circle equation.
+pub(crate) fn complement(p: &[Polyline], level: &mut u8) -> Option<Polyline> {
+    let first = p[0].at(0);
+    if first.bulge <= 0. || !p[1].iter_vertexes().any(|v| v.bulge == 0.) {
+        return None;
+    }
+    let circle = Edge::support(first, p[0].at(1)).ok()?;
+    let on_circle = |a: PlineVertex, b: PlineVertex| {
+        a.bulge > 0. && Edge::support(a, b).is_ok_and(|e| circle.same(&e))
+    };
+    if !p[0].iter_segments().all(|(a, b)| on_circle(a, b)) {
+        return None;
+    }
+    let mut chord = None;
+    for (a, b) in p[1].iter_segments() {
+        if a.bulge == 0. && chord.is_none() {
+            chord = Some([xy(a), xy(b)]);
+        } else if !on_circle(a, b) {
             return None;
         }
-        c.same(&Edge::support(vertex(a, k), vertex(b, 0.)).ok()?)
-            .then_some(k)
+    }
+    let [a, b] = chord?;
+    *level = 4;
+    if let Some(k) = disk_sweep(&circle, [a, b], 1.).filter(|k| *k <= 1.) {
+        return Some(ring([a, b], (0., k)));
+    }
+    // If the opposite minor arc has bulge c, the desired major bulge
+    // 1/c need not be dyadic. Try two positive bulges u+v=1, uv=1-c.
+    // The quadratic only proposes candidates. The support checks below
+    // reject even a one-ulp discrepancy in the seam or either bulge.
+    let c = -disk_sweep(&circle, [a, b], -1.)?;
+    if !(0.75..1.).contains(&c) {
+        return None;
+    }
+    let root = (4. * c - 3.).sqrt();
+    for t in [root, -root] {
+        let u = 0.5 * (1. + t);
+        let v = 1. - u;
+        if u.min(v) < 1e-8 {
+            continue;
+        }
+        let Some(m) = seam(a, b, u, v) else {
+            continue;
+        };
+        if on_circle(vertex(a, u), vertex(m, v)) && on_circle(vertex(m, v), vertex(b, 0.)) {
+            let mut out = Polyline::new_closed();
+            out.add(a[0], a[1], u);
+            out.add(m[0], m[1], v);
+            out.add(b[0], b[1], 0.);
+            return Some(out);
+        }
+    }
+    None
+}
+
+// Express the join in the basis (B-A, perp(B-A)). Form the rational
+// numerator first to avoid cancellation at a translated origin.
+fn seam(a: XY, b: XY, u: f64, v: f64) -> Option<XY> {
+    let (u, v) = (d(u), d(v));
+    let uv = &u * &v;
+    let den = &(&u + &v) * &(&d(1.) - &uv);
+    let along = &u * &(&d(1.) - &v.sq());
+    let normal = &d(-2.) * &uv;
+    let base = a.map(d);
+    let dir = minus(&b.map(d), &base);
+    let rot = perp(&dir);
+    let coord = |i: usize| {
+        let n = &(&(&base[i] * &den) + &(&along * &dir[i])) + &(&normal * &rot[i]);
+        rounded(&n, &d(0.), &d(0.), &den).ok()
     };
-    Some((recover(-1.)?, recover(1.)?))
+    Some([coord(0)?, coord(1)?])
 }
 
 fn range(p: &[[f64; 3]], chord: [XY; 2]) -> Option<Range> {
@@ -219,6 +296,26 @@ pub(crate) fn boolean(req: &Request, p: &[Polyline], level: &mut u8) -> Option<O
 mod tests {
     use super::*;
 
+    #[test]
+    fn exact_complements_ignore_diameter_seams_and_decline_nearby_circles() {
+        let disk = ring(
+            [[-2.44140625, -2.44140625], [2.44140625, -2.44140625]],
+            (-1., 1.),
+        );
+        let line = [[-2.34375, -3.125], [2.34375, -3.125]];
+        let segment = |k| ring(line, (0., k));
+        let cap = complement(&[disk.clone(), segment(0.75)], &mut 2).unwrap();
+        assert_eq!(cap.vertex_count(), 3);
+        assert_eq!(xy(cap.at(1)), [0., 0.]);
+        assert_eq!(cap.at(0).bulge, 0.5);
+        assert_eq!(cap.at(1).bulge, 0.5);
+        let low = complement(&[disk.clone(), cap], &mut 2).unwrap();
+        assert_eq!(low.vertex_count(), 2);
+        assert_eq!(low.at(0).bulge, 0.75);
+        for k in [0.75_f64.next_down(), 0.75_f64.next_up()] {
+            assert!(complement(&[disk.clone(), segment(k)], &mut 2).is_none());
+        }
+    }
     #[test]
     fn complementary_bulges_must_share_an_exact_circle() {
         let mut arc = [[-1., 0., 3.], [1., 0., 1. / 3.]];

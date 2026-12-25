@@ -516,3 +516,25 @@ discrepancies. The 32 tight replays, 88 major and 3,948 minor cases,
 109 Rust tests and 151 focused Node tests passed. The remaining
 limits include finite precision at irrational cuts, the SDK certificate
 budget and small curved regions below the area floor.
+
+## Complementary circular segments
+
+On `42c94eae`, 376 of 440 disk-minus-segment cases in the
+[small-arc suite](../scripts/benchmarks/planar/small-arc-cycles.md)
+changed the circular support. For example, a disk centred at
+(0, −2.44140625) of radius 2.44140625 minus the segment from
+(−2.34375, −3.125) to (2.34375, −3.125) with bulge 0.75 should leave
+two bulges of 0.5 meeting at the origin and the closing chord.
+
+WASM `860bcea6` recovered all 376. All 2,420 requests now have exact
+set certificates and matching ring counts. The implementation tries
+a single minor arc or a pair of arcs whose bulges sum to one. Each
+candidate must share the original support by exact substitution. The
+tests perturb the source bulge by one binary64 step in both directions
+to ensure an almost matching circle cannot use this shortcut.
+The rule is limited to a disk and a single straight chord on the same
+circle. It does not guarantee a representable seam for every chord.
+
+The 222 seam cases remained exact. All 1,440 general cuts passed the
+CGAL checks with 233 exact sets. The Rust and Node suites passed 110
+and 151 tests respectively.
