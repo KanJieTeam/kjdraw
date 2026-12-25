@@ -6,7 +6,7 @@ use super::{
     stable_area, PlineSource, PlineSourceMut, PlineVertex, Polyline, MAX_OUTPUT_LOOPS,
     MAX_OUTPUT_VERTICES,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 type Point = [f64; 2];
 type Key = (u64, u64);
@@ -261,27 +261,47 @@ fn stitch(spans: &[Span], edges: &[Edge], level: &mut u8) -> Result<Output, Stri
             .find(|&j| path[j].edge != path[(j + path.len() - 1) % path.len()].edge)
             .ok_or("Degenerate arrangement result cycle")?;
         path.rotate_left(pivot);
-        // Retain explicit junctions for repeated contacts. These can
-        // enclose holes between the walks or mark a pinch that the later
-        // simple-cycle decomposition must cut. A single isolated contact
-        // needs no vertex if the walk continues on the same parent.
-        let multiple = path
-            .iter()
-            .filter(|s| outgoing[&key(s.to)].len() > 1)
-            .take(2)
-            .count()
-            == 2;
+        // Distinguish a return to a node on this walk from a contact with
+        // a different walk. Only the former forces simple_walks to split.
+        // Keep every return node explicit, even when the parent is intact.
+        let mut visited = HashSet::new();
+        let mut repeated = HashSet::new();
+        for s in &path {
+            let node = key(s.to);
+            if outgoing[&node].len() > 1 && !visited.insert(node) {
+                repeated.insert(node);
+            }
+        }
+        let multiple = visited.len() > 1 || !repeated.is_empty();
         let mut p = Polyline::new_closed();
         let mut j = 0;
         while j < path.len() {
             let first = path[j];
             let mut end = j;
+            let mut contact = None;
             while end + 1 < path.len()
-                && (!multiple || outgoing[&key(path[end].to)].len() == 1)
                 && path[end + 1].edge == first.edge
                 && path[end].hi == path[end + 1].lo
             {
+                let node = key(path[end].to);
+                if multiple && outgoing[&node].len() > 1 {
+                    if repeated.contains(&node)
+                        || first.k == 0.
+                        || (first.lo != 0. && first.lo != 1.)
+                    {
+                        break;
+                    }
+                    contact.get_or_insert(end);
+                }
                 end += 1;
+            }
+            // Restoring the exact original arc keeps all its implicit
+            // tangencies. A partial arc can round onto another support.
+            // In that case retain the original explicit contacts.
+            if let Some(stop) = contact {
+                if path[end].hi != 1. - first.lo {
+                    end = stop;
+                }
             }
             let last = path[end];
             let mut k = if end == j {

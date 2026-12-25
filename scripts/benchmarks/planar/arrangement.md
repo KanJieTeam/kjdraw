@@ -151,3 +151,16 @@ This independent numerical test sweeps horizontally at 100 decimal digits
 and integrates circular segments analytically. It is scoped to the fixed
 corpus. The [continuous boundary test](boundary-band.md) separately checks
 the distance from emitted edges to the two input boundaries combined.
+
+### Implicit semicircle contacts
+
+The original oriented edge comparison also accepts an implicit midpoint
+on a native semicircle for regrouping. This path requires an exact
+regularized-set certificate, an integer equality for the midpoint
+and a shared CGAL node. It expands only the labels used for matching.
+All directed CGAL pieces must still match once, and all geometric checks
+use the original unsplit output. The report retains the raw disagreement.
+A shifted contact and a one-ULP bulge change are negative controls.
+
+See [exact representability](representability.md) for the separate
+integer analysis of 512 cases from the original disagreement set.

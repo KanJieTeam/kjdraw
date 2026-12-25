@@ -61,8 +61,11 @@ bulge is rounded directly from its quadratic root. A nonrepresentable
 endpoint can fall off the support after rounding. Such fragments still
 use angular parameters. Areas and output coordinates can also round. Degeneracies can be refused, including indistinguishable
 roots, ambiguous spans and positive regions with unresolved short edges.
-An isolated contact can retain the entire original circular span. Multiple
-contacts keep their explicit junctions for loop decomposition.
+A complete circular span can retain its original bulge across multiple
+contacts with other cycles. A return to a junction on the same walk
+remains explicit so it can be split into simple cycles. Separate simple
+rings can meet at multiple isolated points. A contact can lie inside
+an unsplit arc. Vertex lists alone do not enumerate every contact.
 
 A positive straight Boolean output edge at or below tolerance may survive
 when both endpoints are anchored to original vertices or exact transverse

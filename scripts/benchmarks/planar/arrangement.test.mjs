@@ -142,3 +142,29 @@ test('positive sub-tolerance lines need exact set agreement and the full referen
   }
   assert.equal(count,32)
 })
+
+test('implicit arc junctions must be exact and preserve the full CGAL walk',async()=>{
+  const {computePlanarContours}=await import('../../../packages/kjdraw-sdk/src/planar-contours.js')
+  const teeth=[[-3,0,0],[3,0,0],[3,1,1],[1,1,0],[-1,1,1],[-3,1,0]]
+  const roof=[[-4,2,0],[4,2,0],[4,3,0],[-4,3,0]]
+  const request={operation:'union',id:'tips',contours:[teeth,roof],tolerance:1e-7}
+  const f={request,oracle:request}
+  const ring=v=>({closed:true,vertices:v.map(([x,y,bulge])=>({point:[x,y,0],bulge}))})
+  const out=await computePlanarContours({operation:'union',contours:request.contours.map(ring),tolerance:1e-7})
+  const engine={area:out.area,contours:out.contours.map(r=>({hole:r.hole,
+    vertices:r.vertices.map(v=>[v.point[0],v.point[1],v.bulge??0])}))}
+  const t=Math.tan(Math.PI/8)
+  const reference={id:'tips',ok:true,area:14+Math.PI,exteriors:1,holes:1,contours:[
+    {hole:false,vertices:[[-3,0,0],[3,0,0],[3,1,t],[2,2,0],[4,2,0],[4,3,0],[-4,3,0],[-4,2,0],[-2,2,t],[-3,1,0]]},
+    {hole:true,vertices:[[-2,2,0],[2,2,t],[1,1,0],[-1,1,t]]}
+  ]}
+  const verdict=assess(f,reference,engine)
+  assert.equal(verdict.status,'verified_checked')
+  assert.match(verdict.representation,/exact semicircle midpoints/)
+  const shifted=structuredClone(reference)
+  for(const r of shifted.contours)for(const v of r.vertices)if(v[0]===2 && v[1]===2)v[1]+=2**-50
+  assert.equal(assess(f,shifted,engine).status,'silent_wrong')
+  const broken=structuredClone(engine)
+  broken.contours.flatMap(c=>c.vertices).find(v=>v[2]===1)[2]-=2**-53
+  assert.equal(assess(f,reference,broken).status,'silent_wrong')
+})

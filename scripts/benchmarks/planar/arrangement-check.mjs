@@ -79,6 +79,36 @@ export function regroup(reference,contours) {
   return {...reference,contours:rings,exteriors:rings.length-holes,holes}
 }
 
+// A native semicircle may meet another cycle at its interior midpoint.
+// Expand the *walk labels* for reference matching only. Require the exact
+// midpoint to be a shared CGAL node. The actual arcs still have to pass
+// both the exact cell checker and the original unsplit geometric checks.
+function matchImplicitContacts(reference,contours) {
+  const sharedNodes=new Map(),seen=new Set()
+  for(const {vertices} of reference.contours)for(const v of vertices) {
+    if(seen.has(key(v)))sharedNodes.set(key(v),v)
+    seen.add(key(v))
+  }
+  if(!sharedNodes.size)return null
+  // The comparison corpus is dyadic. Decline any off-grid coordinate.
+  const lift=x=>Number.isInteger(x*2**64)?BigInt(x*2**64):null
+  let split=0
+  const labels=contours.map(({hole,vertices:v})=>({hole,vertices:v.flatMap((p,i)=>{
+    const [x,y,k]=p, [u,w]=v[(i+1)%v.length]
+    if(Math.abs(k)!==1)return [p]
+    const node=sharedNodes.get(key([(x+u+k*(w-y))/2,(y+w-k*(u-x))/2]))
+    if(!node)return [p]
+    const grid=[x,y,u,w,node[0],node[1]].map(lift)
+    if(grid.includes(null))return [p]
+    const [a,b,c,d,m,n]=grid, s=BigInt(k)
+    if(2n*m!==a+c+s*(d-b)||2n*n!==b+d-s*(c-a))return [p]
+    split++
+    const h=k*Math.tan(Math.PI/8)
+    return [[x,y,h],[node[0],node[1],h]]
+  })}))
+  return split?regroup(reference,labels):null
+}
+
 export function assess(f,reference,engine) {
   const ring=vertices=>({closed:true,vertices:vertices.map(([x,y,k])=>({point:[x,y,0],bulge:k}))})
   const certify=()=>certifyPlanarBoolean({
@@ -90,11 +120,13 @@ export function assess(f,reference,engine) {
   if(engine.refusal) return {status:'refused',...verdict}
   if(engine.error) return {status:'engine_error',...verdict}
   if(verdict.errors.mismatch?.includes('topology')) {
-    const alternate=regroup(reference,engine.contours)
+    const direct=regroup(reference,engine.contours)
+    const alternate=direct || (certify().status==='verified_exact' && matchImplicitContacts(reference,engine.contours))
     if(alternate) {
       const result=judge(f.oracle,alternate,engine,certify)
       if(!Object.keys(result.errors).length) verdict={...result,rawMismatch:verdict.errors.mismatch,
-        representation:'all directed edges regrouped at shared exact vertices'}
+        representation:direct?'all directed edges regrouped at shared exact vertices':
+          'all directed edges regrouped at exact semicircle midpoints'}
     }
   }
   // A nonzero gap may be smaller than the distance-check budget. An exact

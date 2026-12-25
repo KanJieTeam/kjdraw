@@ -468,3 +468,21 @@ The 120 asymmetric nests, 1,440 direction cases and 1,128 nested
 operations passed. The live WASM passed the 3,948 minor comparisons
 and the 88 major cases including interchange. The standard mixed
 corpus still has 512 non-exact results.
+
+## Preserve implicit contacts on complete semicircles
+
+On WASM `d74d5459` the exact count increased from 1,456 to 1,488 of
+1,968 with the same inputs. The 32 improvements are four comb tips
+touching a box and a disk touching the diameter and rim of a half-disk,
+each in 16 frames and windings. Repeated points on the same walk still
+split. All 1,968 CGAL comparisons and 32 tight replays passed, including
+the documented alternative walks. JSON, KJD and DXF reopening retained
+the results. ezdxf counted 3,488 arcs. All 102 Rust and 148 focused Node
+tests passed.
+
+The remaining 480 are unverified for exact set equality. A separate
+[integer analysis](../scripts/benchmarks/planar/representability.md)
+finds 384 requiring irrational vertices, 80 requiring irrational
+half-angle components and 16 more with that obstruction under the simple
+ring requirement. These limits apply to the current finite binary64
+line and bulge representation. They do not apply to algebraic coordinates.
