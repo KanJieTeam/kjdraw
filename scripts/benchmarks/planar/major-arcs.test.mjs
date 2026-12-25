@@ -54,3 +54,17 @@ test('major arcs preserve the same exact set across similarities and both windin
     }
   }
 })
+
+test('a complete surviving disk keeps its native seam for either operand order',async()=>{
+  for (const k of [1/1024,3/128,1/16,5/32,7/32,3/8,0.5,13/16,15/16,1-2**-10,1]){
+    const x=2*k, h=1-k*k, r=1+k*k
+    const cap=ring([[-x,h,0],[x,h,k]])
+    const disk=ring([[-r,0,1],[r,0,1]])
+    for(const contours of [[cap,disk],[disk,cap]]){
+      const req={operation:'union',contours,tolerance:1e-7}
+      const out=await computePlanarContours(req)
+      assert.equal(out.contours.length,1)
+      assert.equal(certifyPlanarBoolean(req,out.contours).status,'verified_exact')
+    }
+  }
+})

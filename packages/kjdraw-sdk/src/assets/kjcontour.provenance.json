@@ -37,7 +37,7 @@
     "runtime/kjcore-rs/Cargo.lock": "4459741374534bbb1e06beb0f51f96167b442fea290d354a0aa948b614dab074",
     "runtime/kjcore-rs/crates/kjcontour-wasm/Cargo.toml": "ef64300834b534b308527df2d486ae8cc4b747ce00002dab25c81b55179ddb02",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/lib.rs": "8b8cf548bfcca4f68fa8b11aeac37acdd1d2cda20d1f53cb6476b24699d8d5a3",
-    "runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement.rs": "fda178ac1aebfd7c0a606bda84ff868b6a169fdf68730358677fa061d8702a0c",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement.rs": "9bf2ce76da6357acd3c414c5bc7977050c4a10b07256d605fdbab127a78c53db",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement_span.rs": "accc78464e6a841450938e4a4484dd7b65a2150ee83b3372b1e32700eccde4cc",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement_events.rs": "24129e2d4d06ce6e1896414294034e9b8e8f8af786ba304431374e454b00313a",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/chord.rs": "434e5ea5149a08981f4aefad8d6c4724b519298786f110dbcddc9f3e1db0fb52",
@@ -53,5 +53,5 @@
     "scripts/build-contour-wasm.mjs": "ca1a98e7422e0190c6196c648d323e024acd57d603f77c04463774faa9208994"
   },
   "licensesSha256": "b50533042045984033d7e201333ca47f32181145d5da814166fccfb59aa92f1d",
-  "sha256": "2645b7d409aee6defafd0c90d888d50da9e081e7fbe65f27d84b4e6f18c85220"
+  "sha256": "c5edd2150b0318c78e1f9190484c556bfd5c5e5873460b2d5d80be31a6660833"
 }

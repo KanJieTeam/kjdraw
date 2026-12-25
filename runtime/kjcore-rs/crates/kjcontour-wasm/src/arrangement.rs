@@ -127,7 +127,7 @@ fn boundary(
     op: &str,
     isolated: Option<[bool; 2]>,
     level: &mut u8,
-) -> Result<Vec<Span>, String> {
+) -> Result<(Vec<Span>, [bool; 2]), String> {
     let filled = |a: bool, b: bool| match op {
         "union" => a || b,
         "intersection" => a && b,
@@ -138,6 +138,10 @@ fn boundary(
     for (i, &s) in atoms.iter().enumerate().filter(|(_, s)| s.side == 1) {
         index.entry(union_key(s)).or_default().push(i);
     }
+    // Each source is initially a candidate for the complete answer.
+    // Eliminate it on any omitted/reversed member or any extra span.
+    // Coincident spans belong to both sources, possibly in opposite order.
+    let mut intact = [true; 2];
     let mut marked = vec![false; atoms.len()];
     let mut result = Vec::new();
     let mut budget = 32_000_000usize;
@@ -190,11 +194,18 @@ fn boundary(
                 (filled(covered, true), filled(covered, false))
             }
         };
+        let forward = left && !right;
+        intact[s.side] &= forward;
+        intact[1 - s.side] &= match shared {
+            Some(true) => forward,
+            Some(false) => right && !left,
+            None => left == right,
+        };
         if left != right {
             result.push(if left { s } else { s.reversed() });
         }
     }
-    Ok(result)
+    Ok((result, intact))
 }
 
 fn stitch(spans: &[Span], edges: &[Edge], level: &mut u8) -> Result<Output, String> {
@@ -383,7 +394,15 @@ pub(super) fn boolean(rings: &[Polyline], op: &str, level: &mut u8) -> Result<Ou
     } else {
         None
     };
-    let selected = boundary(&edges, &atoms, rings, op, isolated, level)?;
+    let (selected, intact) = boundary(&edges, &atoms, rings, op, isolated, level)?;
+    // Copy a whole surviving source instead of introducing a seam whose
+    // subarc bulge may not be representable in binary64.
+    if let Some(i) = (0..2)
+        .filter(|&i| intact[i])
+        .min_by_key(|&i| rings[i].vertex_count())
+    {
+        return Ok(vec![(rings[i].clone(), false, 0.)]);
+    }
     stitch(&selected, &edges, level)
 }
 // Resolve a positive approximate intersection test against the actual

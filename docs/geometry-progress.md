@@ -410,3 +410,21 @@ This covers exact two-node constructions, with no claim for general
 arrangements of multiple major arcs. The original 1,968 comparisons
 still passed with 1,456 exact. A separate 3,948-case minor-arc probe
 found 42 non-exact results when combining a disk and its subarc.
+
+## Preserve complete source rings through coincident splits
+
+Union of a disk with its own circular segment used to depend on
+operand order. For bulge 3/128, take r = 1 + (3/128)² and cut the
+disk at height 1 − (3/128)². Copy the intact disk when all its
+directed pieces survive and no extra piece is selected. This avoids
+introducing an unnecessary rounded seam. Reversed or missing pieces
+disqualify the source.
+
+Run `node scripts/benchmarks/planar/minor-arcs.mjs ../minor.json`.
+The 329 analytic fixtures cover internal and external tangencies,
+partial coincidences, microgaps and holes. Twelve transformations
+per fixture gave 3,948 exact matches on WASM `c5edd215`, including
+the previously non-exact 42. The 88 major cases and 1,056 transformed
+major comparisons also passed. The independent reference here checks
+binary64 regularized sets and ring roles, without guaranteeing measured
+area or arbitrary input equivalence.
