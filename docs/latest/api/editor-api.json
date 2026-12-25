@@ -371,7 +371,7 @@
     }
   ],
   "package": "@kanjieteam/kjdraw",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "source": "docs/site/api/editor-api.json",
-  "sourceDigest": "sha256:5b3aa2f0397a13549d7502ca99cd67a6b63d54f2958b34d787790966720f0132"
+  "sourceDigest": "sha256:796eb619f71d608c44ad84392d7bb699c774a193ffbd2f5d79986dae97862a9c"
 }

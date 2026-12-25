@@ -1,6 +1,6 @@
 # npm package and publishing
 
-The distributable SDK package is `@kanjieteam/kjdraw`. The source-tree target is `1.1.0`. The checkout version does not establish npm publication. Use the live registry queries below to distinguish source changes from the artifacts users can install.
+The distributable SDK package is `@kanjieteam/kjdraw`. The source-tree target is `1.1.1`. The checkout version does not establish npm publication. Use the live registry queries below to distinguish source changes from the artifacts users can install.
 
 Release candidates use the `next` dist-tag. Stable releases use `latest` after the release gates pass.
 
@@ -12,7 +12,7 @@ Run `npm run audit:distribution` for a read-only source/registry version compari
 
 ```sh
 npm view @kanjieteam/kjdraw dist-tags
-npm view @kanjieteam/kjdraw@1.1.0 version
+npm view @kanjieteam/kjdraw@1.1.1 version
 npm install @kanjieteam/kjdraw
 ```
 

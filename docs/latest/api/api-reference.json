@@ -1,9 +1,9 @@
 {
   "schema": "com.kanjie.kjdraw.api-reference@1",
   "package": "@kanjieteam/kjdraw",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "source": "packages/kjdraw-sdk/types",
-  "sourceDigest": "sha256:2f458792ec72773b54c76fb26f627d89626f3f32acf1665f3676c0f660d06d83",
+  "sourceDigest": "sha256:8975a1cd46c5f01fbabd6b683d745877e8ef63f5c701f04968729e044c18844c",
   "modules": [
     {
       "exportPath": "./planar-boundaries",
@@ -177,7 +177,7 @@
         {
           "name": "KJPlanarContourReceipt",
           "kind": "interface",
-          "declaration": "export interface KJPlanarContourReceipt {\n    readonly schema: 'kjdraw.planar-contours.v1';\n    readonly backend: 'cavalier-contours-wasm';\n    readonly abi: string;\n    readonly operation: KJPlanarContourOperation;\n    /** Total caller-requested absolute boundary tolerance, including source conversion. */\n    readonly tolerance: number;\n    /** Conservative boundary error from converting source CIRCLE entities to native arcs. */\n    readonly sourceBoundaryError: number;\n    /** Remaining absolute tolerance passed to the native kernel. */\n    readonly backendTolerance: number;\n    /** Stable change-detection hashes, not signatures or publisher authentication. */\n    readonly inputDigest: string;\n    readonly geometryDigest: string;\n    readonly resultCount: number;\n}",
+          "declaration": "export interface KJPlanarContourReceipt {\n    readonly schema: 'kjdraw.planar-contours.v1';\n    readonly backend: 'cavalier-contours-wasm';\n    readonly abi: string;\n    readonly operation: KJPlanarContourOperation;\n    /** Total caller-requested absolute boundary tolerance, including source conversion. */\n    readonly tolerance: number;\n    /** Conservative boundary error from converting source CIRCLE entities to native arcs. */\n    readonly sourceBoundaryError: number;\n    /** Remaining absolute tolerance passed to the native kernel. */\n    readonly backendTolerance: number;\n    /** Stable change-detection hashes, not signatures or publisher authentication. */\n    readonly inputDigest: string;\n    readonly geometryDigest: string;\n    readonly resultCount: number;\n    /** Runtime guards only. Independent verification is scoped to the external benchmark. */\n    readonly validation?: {\n        readonly status: 'unverified';\n        readonly escalationLevel: 2 | 3;\n        readonly maxTranslationError: number;\n        readonly checksPassed: readonly string[];\n        readonly omitted: readonly string[];\n    };\n}",
           "source": "planar-contours.d.ts",
           "anchor": "planar-contours-interface-kjplanarcontourreceipt"
         },
@@ -3610,7 +3610,7 @@
         {
           "name": "KJDRAW_VERSION",
           "kind": "const",
-          "declaration": "export declare const KJDRAW_VERSION: '1.1.0';",
+          "declaration": "export declare const KJDRAW_VERSION: '1.1.1';",
           "source": "version.d.ts",
           "anchor": "core-const-kjdraw-version"
         },
@@ -9986,7 +9986,7 @@
         {
           "name": "KJDRAW_VERSION",
           "kind": "const",
-          "declaration": "export declare const KJDRAW_VERSION: '1.1.0';",
+          "declaration": "export declare const KJDRAW_VERSION: '1.1.1';",
           "source": "version.d.ts",
           "anchor": "root-const-kjdraw-version"
         },
@@ -11988,7 +11988,7 @@
         {
           "name": "KJPlanarContourReceipt",
           "kind": "interface",
-          "declaration": "export interface KJPlanarContourReceipt {\n    readonly schema: 'kjdraw.planar-contours.v1';\n    readonly backend: 'cavalier-contours-wasm';\n    readonly abi: string;\n    readonly operation: KJPlanarContourOperation;\n    /** Total caller-requested absolute boundary tolerance, including source conversion. */\n    readonly tolerance: number;\n    /** Conservative boundary error from converting source CIRCLE entities to native arcs. */\n    readonly sourceBoundaryError: number;\n    /** Remaining absolute tolerance passed to the native kernel. */\n    readonly backendTolerance: number;\n    /** Stable change-detection hashes, not signatures or publisher authentication. */\n    readonly inputDigest: string;\n    readonly geometryDigest: string;\n    readonly resultCount: number;\n}",
+          "declaration": "export interface KJPlanarContourReceipt {\n    readonly schema: 'kjdraw.planar-contours.v1';\n    readonly backend: 'cavalier-contours-wasm';\n    readonly abi: string;\n    readonly operation: KJPlanarContourOperation;\n    /** Total caller-requested absolute boundary tolerance, including source conversion. */\n    readonly tolerance: number;\n    /** Conservative boundary error from converting source CIRCLE entities to native arcs. */\n    readonly sourceBoundaryError: number;\n    /** Remaining absolute tolerance passed to the native kernel. */\n    readonly backendTolerance: number;\n    /** Stable change-detection hashes, not signatures or publisher authentication. */\n    readonly inputDigest: string;\n    readonly geometryDigest: string;\n    readonly resultCount: number;\n    /** Runtime guards only. Independent verification is scoped to the external benchmark. */\n    readonly validation?: {\n        readonly status: 'unverified';\n        readonly escalationLevel: 2 | 3;\n        readonly maxTranslationError: number;\n        readonly checksPassed: readonly string[];\n        readonly omitted: readonly string[];\n    };\n}",
           "source": "planar-contours.d.ts",
           "anchor": "root-interface-kjplanarcontourreceipt"
         },
