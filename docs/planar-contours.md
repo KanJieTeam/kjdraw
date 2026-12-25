@@ -138,8 +138,13 @@ sufficient corner room and representable support shifts. The lattice
 solver tries up to 128 parallel supports using the primitive integer
 normal. It declines a primitive component greater than 2²⁰. Even if the
 world-coordinate spacing exceeds the tolerance, the displacement along
-an oblique normal can be smaller. The coarse-grid path additionally
-requires numerical area agreement per rounded ring. On long
+an oblique normal can be smaller. With integral oblique
+normals, the solver can use short transition arcs and target the net
+area of the stack. In a restricted family of concentric 3:4 frames it
+can also tilt the straight sides or add a convex intermediate vertex.
+These fits require exact translation and bounded support displacement.
+The single-fillet fallback checks numerical area agreement per
+rounded ring when the spacing reaches the tolerance. On long
 sides, preserving the gap can preclude exact area matching. For a
 strictly nested stack, the kernel can move both endpoints of a fillet
 together along a grid direction and trim sharp corners subject to

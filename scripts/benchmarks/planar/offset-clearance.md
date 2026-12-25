@@ -110,3 +110,18 @@ for 120 additional asymmetric nests with six or seven rings. These
 use the same two strict limits as the world corpus. The engine gets a
 permutation of the request rings. The independent checks retain their
 original nesting order. The four scales are 1, 5, 13 and 29.
+
+### Separate origin diagnostic
+
+For the 22 axis-aligned world cases near 901 million, run
+`python -B scripts/benchmarks/planar/axis_obstruction.py`. It checks
+rational inequalities from the [geometric argument](axis-obstruction.md)
+with no dependency on kernel results. Its conclusions depend on convexity,
+the boundary tolerance and the specified containment or radius condition.
+
+Run `node scripts/benchmarks/planar/offset-local-frame.mjs ../local.json`
+to keep the origin separate across JSON and repeat the independent checks.
+It also converts the result to absolute binary64 coordinates and requires
+that the strict nesting witness fail for every such flattened case.
+This diagnostic uses its own representation. It does not change the
+public API, the absolute coordinate result or the world score.

@@ -444,3 +444,27 @@ asymmetric boxes in `offset_depth.rs`.
 All 120 eccentric cases, 1,440 direction cases, 1,128 nested operations,
 101 Rust tests and 144 focused Node tests passed. The world run remains
 at 1,034 of 1,100 with 66 explicit refusals.
+
+## Nearly touching oblique rectangles on coarse grids
+
+For two nested squares rotated by the vector (4,3) near 901 million,
+an axis step can exceed the entire allowed displacement. The projection
+of that step on a side normal can be smaller. The construction checks
+integral normals, transition arcs, area residuals and translation before
+acceptance. The restricted tilt construction additionally requires a
+concentric stack with exact band widths.
+
+On WASM `8bb04e99`, 44 previously refused oblique cases passed the
+[world comparison](../scripts/benchmarks/planar/offset-clearance.md).
+There were 1,078 successes and 22 explicit refusals, with 4,018 strictly
+nested pairs in the successes. No net area mismatches. The run exits 1.
+The remaining cases are axis-aligned. Retaining the origin separately
+gave 22 successful local computations with 82 strict pairs and maximum
+support error below 1e-13. All 22 lost the strict nesting witness when
+flattened. They remain excluded from the world success count.
+
+The 2,520 extended rectangles still met the fixed area target.
+The 120 asymmetric nests, 1,440 direction cases and 1,128 nested
+operations passed. The live WASM passed the 3,948 minor comparisons
+and the 88 major cases including interchange. The standard mixed
+corpus still has 512 non-exact results.

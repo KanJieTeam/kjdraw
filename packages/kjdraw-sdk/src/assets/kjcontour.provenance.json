@@ -47,12 +47,13 @@
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/orthogonal.rs": "6484af3e560aaa934ce112aa9f46facce26b413c11e3995e29c13e89f7ec500e",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/disk_separation.rs": "61aa03d1ef1a268e11e2d1839eb4e75691f0c3b70c3bd4581786e47a0855f991",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_depth.rs": "9c8e39ae89734243d50fea655460df3202b2ee9338080f343c5f9ca57dbfc075",
-    "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_depth/grid.rs": "8094e43b05ccc33e7b6f54846815a26d0172573f3f0f9d8db4ec4ca1c6c8e3e0",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_depth/grid.rs": "0458287202ade7b88c30295a225eebeb009c490339829010dd8b1ea38b54aa72",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_depth/oblique.rs": "28ebc9182118cd3b7bf85d9df9980c1fdd701e81d55d45899c8ac9dc00e50dd7",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_depth/grid/slide.rs": "5b828a9f40c03460bf97e85091efafd2c37eacf63c462e052d0b9a8151336c25",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard.rs": "7c6ab016636dbf4cd264d6978e7afcec34375d6c9ae147e4363cd67dd6632391",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/writeback.rs": "c488ddf745685f095e74b8fa549e4329a734320b75ac8c1fbdebb25cffe0504b",
-    "scripts/build-contour-wasm.mjs": "daef6fd729ced5674fe7464d3c4a9c9385f8d67efdb83a4fd025fb3124f0e7fd"
+    "scripts/build-contour-wasm.mjs": "9adfa4810b87ef74afeb38a43e54833cad64af8539bf8d8f77d7b39c5cd34aa2"
   },
   "licensesSha256": "b50533042045984033d7e201333ca47f32181145d5da814166fccfb59aa92f1d",
-  "sha256": "78c75d8da862c152bbda342696ad41b8819215ec9c285667319aaf95d34e79eb"
+  "sha256": "8bb04e99656b93125c8ddc296697924cf920cdb2d4296a499dc2c9abbdbd4aad"
 }

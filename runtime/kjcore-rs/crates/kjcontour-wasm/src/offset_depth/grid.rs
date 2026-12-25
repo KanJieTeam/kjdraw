@@ -1,6 +1,8 @@
 //! Directed world lattice construction for near-critical rectangular offsets.
 use super::{exact_product, exact_sum, PlineSource, PlineSourceMut, Polyline, Rings};
 use crate::stable_area;
+#[path = "oblique.rs"]
+mod oblique;
 mod slide;
 
 // For a primitive lattice normal (a,b), all points at the smallest
@@ -140,6 +142,9 @@ pub(super) fn grid_fillets(
         if let Some(grid) = grid_transitions(input, &rings, origin, distance, eps, step) {
             return Some(grid);
         }
+    }
+    if let Some(out) = oblique::fit(input, &rings, origin, distance, eps, step) {
+        return Some(out);
     }
     let (m, [left, right]) = lattice_pair(u, v, h, step, eps, pad)?;
     let a = h - m;
