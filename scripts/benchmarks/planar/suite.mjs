@@ -31,6 +31,7 @@ async function identity() {
   const metadata = {sdk:pkg.version,wasmSha256:sha256,abi:provenance.abiVersion,
     algorithm:provenance.algorithm.name,algorithmVersion:provenance.algorithm.version}
   metadata.planarSdkSha256 = digest(await readFile(join(sdk,'src/planar-contours.js')))
+  metadata.arcCertificateSha256 = digest(await readFile(join(sdk,'src/geometry/arc-certificate.js')))
   metadata.certificateSha256 = digest(await readFile(join(sdk,'src/geometry/planar-certificate.js')))
   metadata.diskValidatorSha256 = digest(await readFile(join(sdk,'src/geometry/disk-validation.js')))
   metadata.bridgeSha256 = digest(await readFile(join(sdk,'src/geometry/contour-wasm.js')))

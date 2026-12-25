@@ -22,7 +22,8 @@ function inspect(contours, [ox,oy], tolerance) {
       const e = {x:x-ox, y:y-oy, dx, dy, k, hole, length}
       if (k) {
         arcs++
-        const r = length/(2*Math.sin(a/2))
+        // Avoid cancellation near a full turn. Keep the radius signed for perimeter.
+        const r = Math.abs(k)>1 ? length*((k+1/k)/4) : length/(2*Math.sin(a/2))
         const cap = Math.abs(a) < 0.01 ? a**3*(1/6-a*a/120+a**4/5040) : a-Math.sin(a)
         signed += r*r*cap/2
         const f = (1/k-k)/4

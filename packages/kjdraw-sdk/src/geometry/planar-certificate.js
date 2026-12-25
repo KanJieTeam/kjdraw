@@ -1,4 +1,5 @@
 // Generated from planar-certificate.ts by scripts/build-typescript.mjs. Do not edit directly.
+import { checkCurvedCells } from './arc-certificate.js';
 import { deepFreeze } from '../utils.js';
 const min = (a, b)=>a < b ? a : b;
 const max = (a, b)=>a > b ? a : b;
@@ -50,23 +51,25 @@ export function checkExactBoolean(input, contours) {
         'union',
         'intersection',
         'difference'
-    ].includes(op) || !Array.isArray(input.contours) || input.contours.length !== 2 || !Array.isArray(contours) || contours.length > 42) return decline('unsupported-geometry');
+    ].includes(op) || !Array.isArray(input.contours) || input.contours.length !== 2 || !Array.isArray(contours) || contours.length > 62) return decline('unsupported-geometry');
     const rings = [
         ...input.contours,
         ...contours
     ];
     if (rings[0]?.vertices?.length === 2 || rings[1]?.vertices?.length === 2) {
-        return diskProof(op, rings) ?? decline('unsupported-or-mismatched-disk');
+        const disk = diskProof(op, rings);
+        if (disk) return disk;
     }
     const coords = new Map();
-    let count = 0, exponent = 0;
+    let count = 0, exponent = 0, curved = false;
     for (const r of rings){
-        if (r?.closed !== true || !Array.isArray(r.vertices) || r.vertices.length < 3) return decline('invalid-ring');
+        if (r?.closed !== true || !Array.isArray(r.vertices) || r.vertices.length < 2) return decline('invalid-ring');
         count += r.vertices.length;
         if (count > 128) return decline('edge-budget');
         for (const v of r.vertices){
             const p = v?.point;
-            if (!Array.isArray(p) || p.length !== 3 || p[2] !== 0 || v.bulge !== undefined && v.bulge !== 0) return decline('unsupported-geometry');
+            if (!Array.isArray(p) || p.length !== 3 || p[2] !== 0 || v.bulge !== undefined && !Number.isFinite(v.bulge)) return decline('unsupported-geometry');
+            if (v.bulge) curved = true;
             for (const x of [
                 p[0],
                 p[1]
@@ -84,6 +87,7 @@ export function checkExactBoolean(input, contours) {
         const [m, e] = coords.get(x);
         return m << BigInt(e - exponent);
     };
+    if (curved) return checkCurvedCells(op, rings, lift, dyadic);
     const edges = [], xs = [];
     let twiceArea = 0n;
     for (const [id, r] of rings.entries()){

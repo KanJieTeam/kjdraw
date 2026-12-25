@@ -197,3 +197,27 @@ checks with negative controls, 92 Rust and 118 targeted Node tests passed.
 The wider clean build and test run on `35c88d5f` had 5,722 passes, no
 failures and 21 skips. The later offset changes received focused regression
 runs. Skipped cases do not count as passes.
+
+## Exact verification of mixed circular boundaries
+
+The verifier now checks simple oriented line and bulge rings, including
+major arcs. See the [certificate contract](planar-contours.md#exact-boolean-certificates).
+Reproduce with KJDRAW_ARC_EXACT_STRESS=24 and KJDRAW_CGAL pointing to
+the standalone oracle. Run `node --test tests/planar-arc-exact.spec.mjs`.
+All 3,192 transformed constructions certified, including 2,112 major-arc
+cases. All 3,192 translations or added components failed certification.
+Independent CGAL area, boundary samples and ring counts agreed. For
+large bulges the secondary floating area check now computes the signed
+radius directly from the chord and bulge to avoid subtractive loss near
+a full turn. The exact checker uses neither area nor boundary samples.
+
+On WASM `ebdda720` run
+`node scripts/benchmarks/planar/exact-arrangement.mjs ../cells.json`.
+Of 1,968 actual SDK operations, 1,360 had exact set equality, 576 had
+a differing open cell and 32 were refused. No translated control was
+certified. For example, splitting a semicircle into quarter arcs with
+binary64 bulges can preserve topology while changing the exact region.
+This stricter test does not revise the historical tolerance scores.
+The earlier 6,300 exact cases and their negative controls passed again.
+The five-track run passed its gates. These checks neither certify offsets
+nor establish a uniform bound for the 576 differing results.

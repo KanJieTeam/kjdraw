@@ -10,7 +10,7 @@ import { chromium } from '@playwright/test'
 // Expose only the public ESM dependency chain and WASM to a loopback browser.
 const root = new URL('../../../packages/kjdraw-sdk/src/', import.meta.url)
 const files = new Map()
-for (const name of ['planar-contours.js', 'geometry/contour-wasm.js', 'geometry/disk-validation.js', 'geometry/planar-certificate.js', 'errors.js', 'utils.js', 'edit-policy.js', 'assets/kjcontour.wasm']) {
+for (const name of ['planar-contours.js', 'geometry/contour-wasm.js', 'geometry/disk-validation.js', 'geometry/planar-certificate.js', 'geometry/arc-certificate.js', 'errors.js', 'utils.js', 'edit-policy.js', 'assets/kjcontour.wasm']) {
   files.set('/' + name, await readFile(new URL(name, root)))
 }
 const wasm = files.get('/assets/kjcontour.wasm')

@@ -87,7 +87,10 @@ The separate readback check compares exact directed bulge cycles
 after decoding. It cannot certify the source set or unrelated DXF attributes.
 The independent benchmark checks bounded synthetic families. A separate
 [Boolean certificate](planar-contours.md#exact-boolean-certificates) can
-report verified_exact for the stated straight and disk profiles only.
+report verified_exact for regularized sets of simple binary64 line and
+arc rings within the documented edge and isolation budgets. This claim
+concerns the supplied boundaries. A rounded construction can fail it even
+when the approximation meets the requested metric tolerance.
 The historical track scores remain unchanged. The offline CGAL reference is a separate process with
 its own build and license requirements.
 

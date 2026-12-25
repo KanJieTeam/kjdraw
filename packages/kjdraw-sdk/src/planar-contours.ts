@@ -502,8 +502,8 @@ export function comparePlanarContourReadback(expected: readonly KJPlanarContour[
 }
 
 /** Independently compare a regularized Boolean result with the supplied
- * binary64 source rings. Supports up to 128 straight edges in total or
- * two disks without transverse intersections. No tolerance-based snapping. */
+ * binary64 source rings. Supports up to 128 line and native circular
+ * arc edges in total. No tolerance-based snapping. */
 export function certifyPlanarBoolean(input: KJPlanarContourRequest, contours: readonly KJPlanarContour[]): KJPlanarBooleanCertificate {
   try {
     plainData(input, 4096)

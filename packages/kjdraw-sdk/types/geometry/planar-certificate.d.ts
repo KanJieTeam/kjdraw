@@ -14,8 +14,8 @@ export interface KJPlanarBooleanCertificate {
     readonly symmetricDifferenceAreaBound?: 0;
 }
 /**
- * Certify equality of regularized planar regions for straight binary64
- * polygons. Independent of native clipping, arc predicates and area metadata.
+ * Certify equality of regularized planar regions for binary64
+ * line and arc rings. Independent of native clipping, arc predicates and area metadata.
  * Invalid or unsupported geometry never receives a positive certificate.
  */
 export declare function checkExactBoolean(input: KJPlanarContourRequest, contours: readonly KJPlanarContour[]): KJPlanarBooleanCertificate;

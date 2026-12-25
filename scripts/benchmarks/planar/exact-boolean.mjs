@@ -23,7 +23,7 @@ function * cases() {
 }
 
 const hash=file=>createHash('sha256').update(readFileSync(new URL('../../../packages/kjdraw-sdk/src/'+file,import.meta.url))).digest('hex')
-const identity=()=>[hash('assets/kjcontour.wasm'),hash('geometry/planar-certificate.js'),hash('planar-contours.js')]
+const identity=()=>[hash('assets/kjcontour.wasm'),hash('geometry/planar-certificate.js'),hash('geometry/arc-certificate.js'),hash('planar-contours.js')]
 const before=identity()
 const rows=[],summary={}
 for (const {id,family,request} of cases()) {

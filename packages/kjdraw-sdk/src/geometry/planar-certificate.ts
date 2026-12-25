@@ -1,3 +1,4 @@
+import { checkCurvedCells } from './arc-certificate.js'
 import type { KJPlanarContour, KJPlanarContourRequest } from '../planar-contours.js'
 import { deepFreeze } from '../utils.js'
 
@@ -39,8 +40,8 @@ function dyadic(value: number): [bigint, number] {
 }
 
 /**
- * Certify equality of regularized planar regions for straight binary64
- * polygons. Independent of native clipping, arc predicates and area metadata.
+ * Certify equality of regularized planar regions for binary64
+ * line and arc rings. Independent of native clipping, arc predicates and area metadata.
  * Invalid or unsupported geometry never receives a positive certificate.
  */
 export function checkExactBoolean(input: KJPlanarContourRequest, contours: readonly KJPlanarContour[]): KJPlanarBooleanCertificate {
@@ -51,20 +52,22 @@ export function checkExactBoolean(input: KJPlanarContourRequest, contours: reado
   const op = input?.operation
   if (!['union', 'intersection', 'difference'].includes(op) ||
       !Array.isArray(input.contours) || input.contours.length !== 2 ||
-      !Array.isArray(contours) || contours.length > 42) return decline('unsupported-geometry')
+      !Array.isArray(contours) || contours.length > 62) return decline('unsupported-geometry')
   const rings: readonly KJPlanarContour[] = [...input.contours, ...contours]
   if (rings[0]?.vertices?.length === 2 || rings[1]?.vertices?.length === 2) {
-    return diskProof(op, rings) ?? decline('unsupported-or-mismatched-disk')
+    const disk = diskProof(op, rings)
+    if (disk) return disk
   }
   const coords = new Map<number, [bigint, number]>()
-  let count = 0, exponent = 0
+  let count = 0, exponent = 0, curved = false
   for (const r of rings) {
-    if (r?.closed !== true || !Array.isArray(r.vertices) || r.vertices.length < 3) return decline('invalid-ring')
+    if (r?.closed !== true || !Array.isArray(r.vertices) || r.vertices.length < 2) return decline('invalid-ring')
     count += r.vertices.length
     if (count > 128) return decline('edge-budget')
     for (const v of r.vertices) {
       const p = v?.point
-      if (!Array.isArray(p) || p.length !== 3 || p[2] !== 0 || (v.bulge !== undefined && v.bulge !== 0)) return decline('unsupported-geometry')
+      if (!Array.isArray(p) || p.length !== 3 || p[2] !== 0 || (v.bulge !== undefined && !Number.isFinite(v.bulge))) return decline('unsupported-geometry')
+      if (v.bulge) curved = true
       for (const x of [p[0], p[1]]) {
         if (!Number.isFinite(x)) return decline('nonfinite-coordinate')
         if (!coords.has(x)) {
@@ -79,6 +82,7 @@ export function checkExactBoolean(input: KJPlanarContourRequest, contours: reado
     const [m, e] = coords.get(x)!
     return m << BigInt(e - exponent)
   }
+  if (curved) return checkCurvedCells(op,rings,lift,dyadic)
   const edges: Edge[] = [], xs: Fraction[] = []
   let twiceArea = 0n
   for (const [id, r] of rings.entries()) {

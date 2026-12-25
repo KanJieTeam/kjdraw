@@ -351,7 +351,7 @@ import { computePlanarContours, certifyPlanarBoolean } from '@kanjieteam/kjdraw'
 
 const geometry = await computePlanarContours(request)
 const proof = certifyPlanarBoolean(request, geometry.contours)
-if (proof.status === 'verified_exact') console.log(proof.area)
+if (proof.status === 'verified_exact') console.log(proof.symmetricDifferenceAreaBound)
 ```
 
 The separate checker compares regularized sets of the supplied binary64
@@ -369,10 +369,23 @@ when adjacent regions share isolated contact points.
 Two full disks represented by pairs of signed semicircles have a separate
 test. Squared integer distances and radii distinguish disjoint, tangent,
 nested and coincident disks. For these cases the entire resulting boundary
-is a multiset of oriented circles or empty. Transverse lenses are excluded.
+is a multiset of oriented circles or empty.
 
-A positive certificate bounds symmetric difference area by zero. Exact
-area equals the integer string `coefficient` times two raised to `exponent`,
+The general checker also handles transverse lenses, mixed line and arc
+rings and major arcs under the same 128-edge limit. It derives rational
+circle coefficients from each signed bulge. Circle extrema and actual
+intersections add quadratic algebraic slab endpoints. The chord side
+distinguishes major and minor spans. Sign comparisons isolate a radical
+before squaring, and integer square-root bounds isolate a rational probe
+inside each slab. The checker declines if 16,384 fractional bits do not
+separate the endpoints. It rejects self-intersections and coincident
+output seams. It does not require identical splits at isolated contacts.
+For example, intersecting the radius-five disk centered at the origin with
+a box spanning x = ±6 and y = 3 to 6 gives a cap from (−4,3) to (4,3)
+with return bulge 1/2. Changing that bulge by one ULP fails the proof.
+
+A positive certificate bounds symmetric difference area by zero. The
+general curved path omits symbolic area. Where present, exact area equals the integer string `coefficient` times two raised to `exponent`,
 with an extra factor of π when `multiplier` is `'pi'`. Reported floating
 area, pre-conversion geometry and file fidelity remain separate. Unsupported
 or mismatched results return `unverified` with a reason. The default
