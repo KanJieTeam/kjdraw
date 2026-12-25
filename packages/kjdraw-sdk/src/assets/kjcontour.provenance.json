@@ -45,11 +45,11 @@
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/localization.rs": "44932060b504dc82a48979d835d19ab470b0634b4f924cc0bd6202465f6af416",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/orthogonal.rs": "990ec2f0aa1f5b2fc93615c74e5339a95d2e63f001c3559c8ce32821d396f85a",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/disk_separation.rs": "61aa03d1ef1a268e11e2d1839eb4e75691f0c3b70c3bd4581786e47a0855f991",
-    "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_depth.rs": "da609f08b356e2f3ff6b717214454d692438078faa667db371a938317a8f35b2",
-    "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard.rs": "5218910ec7ed5f242534216998ae23220d566d448fdab682feaf56d0b992f6ac",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_depth.rs": "a6313065cb84a1948774994a408e7627e07d182f0772d4c01c97dc089b5a7617",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard.rs": "fc75373ca6d4ed33b33f6f93bdca28e710e74799ef06491ab39544636fa2d640",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/writeback.rs": "e723b0981c363d113eca0dffe84caa73d97b81b3a4fd7dc275ede1207993a374",
     "scripts/build-contour-wasm.mjs": "06083fbe087f2a3d446ca33cb9fead2ae323ae833abf2d56bd1a89ab48be57f1"
   },
   "licensesSha256": "b50533042045984033d7e201333ca47f32181145d5da814166fccfb59aa92f1d",
-  "sha256": "5c7bbf474618e338473dd2d1974fbf27ac8a90a9c2508fccecb599f444fad1f7"
+  "sha256": "282cf3d5a03890f11b01834511e827a38b9d95d92b7a283e1f02eaa45a1fb29b"
 }

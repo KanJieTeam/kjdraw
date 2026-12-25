@@ -333,6 +333,189 @@ pub(super) fn remove_seams(
     Ok(())
 }
 
+// A proper rotation about a source vertex. This is a change of coordinates
+// only. We must represent every operation on input and output coordinates
+// exactly, or retain the ordinary offset path. Distances and bulges are
+// invariant, so this step consumes zero of the translation budget.
+struct Frame {
+    anchor: [f64; 2],
+    u: f64,
+    v: f64,
+    length: f64,
+}
+
+fn exact_sum(a: f64, b: f64) -> Option<f64> {
+    let ([s, _], [err, _]) = super::checked_translation(a, 0., b, 0.);
+    (s.is_finite() && err == 0.).then_some(s)
+}
+
+fn exact_product(a: f64, b: f64) -> Option<f64> {
+    // With nonzero operands between 2^-100 and 2^100, every exact
+    // product bit is between 2^-304 and 2^200. The fused residual
+    // cannot round to zero unless the multiplication was exact.
+    let bounded = |x: f64| x == 0. || (2_f64.powi(-100)..=2_f64.powi(100)).contains(&x.abs());
+    if !bounded(a) || !bounded(b) {
+        return None;
+    }
+    let p = a * b;
+    (a.mul_add(b, -p) == 0.).then_some(p)
+}
+
+impl Frame {
+    fn new(p: &Polyline) -> Option<Self> {
+        let (a, b) = (p.at(0), p.at(1));
+        let u = exact_sum(b.x, -a.x)?;
+        let v = exact_sum(b.y, -a.y)?;
+        let length = u.hypot(v);
+        let square = exact_sum(exact_product(u, u)?, exact_product(v, v)?)?;
+        if length <= 0. || exact_product(length, length)? != square {
+            return None;
+        }
+        Some(Self {
+            anchor: [a.x, a.y],
+            u,
+            v,
+            length,
+        })
+    }
+    fn rotate(&self, x: f64, y: f64, v: f64) -> Option<[f64; 2]> {
+        let component = |a, b| {
+            let n = exact_sum(exact_product(a, self.u)?, exact_product(b, v)?)?;
+            let q = n / self.length;
+            (exact_product(q, self.length)? == n).then_some(q)
+        };
+        Some([component(x, y)?, component(y, -x)?])
+    }
+    fn convert(&self, ring: &mut Polyline, inverse: bool) -> Option<()> {
+        let [ox, oy] = self.anchor;
+        for i in 0..ring.vertex_count() {
+            let a = ring.at(i);
+            let [x, y] = if inverse {
+                let [x, y] = self.rotate(a.x, a.y, -self.v)?;
+                [exact_sum(x, ox)?, exact_sum(y, oy)?]
+            } else {
+                self.rotate(exact_sum(a.x, -ox)?, exact_sum(a.y, -oy)?, self.v)?
+            };
+            ring.set(i, x, y, a.bulge);
+        }
+        Some(())
+    }
+}
+
+// Limit the alternate frame to orthogonal line work with exactly shared
+// offset supports. A near miss cannot qualify through coordinate rounding.
+pub(super) fn reframe(
+    input: &[Polyline],
+    distance: f64,
+    level: &mut u8,
+    eps: f64,
+    compute: impl FnOnce(&[Polyline], f64, f64, &mut u8) -> Result<Rings, String>,
+) -> Option<Result<Rings, String>> {
+    let f = Frame::new(input.first()?)?;
+    let mut local = input.to_vec();
+    let mut supports = Vec::new();
+    for (id, p) in local.iter_mut().enumerate() {
+        f.convert(p, false)?;
+        for (a, b) in p.iter_segments() {
+            let vertical = a.x == b.x;
+            if a.bulge != 0. || (!vertical && a.y != b.y) {
+                return None;
+            }
+            let (fixed, s, t) = if vertical {
+                (a.x, a.y, b.y)
+            } else {
+                (a.y, -a.x, -b.x)
+            };
+            let sign = (t - s).signum();
+            supports.push((vertical, fixed, sign, s.min(t), s.max(t), id));
+        }
+    }
+    // Opposite parallel edges meet at half their exact separation.
+    // A change of one representable distance near that threshold can
+    // invalidate the upstream slice endpoint, even in debug builds.
+    // Refuse only a certified neighbouring distance with overlapping
+    // projections on different boundaries, never snap to the join.
+    supports.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    let mut common = false;
+    let mut budget = 1_000_000usize;
+    for (i, &(v, x, sign, a, b, id)) in supports.iter().enumerate() {
+        if sign * distance <= 0. {
+            continue;
+        }
+        for &(w, y, next, c, d, other) in &supports[i + 1..] {
+            if w != v || y - x > 2. * distance.abs().next_up() {
+                break;
+            }
+            budget = budget.checked_sub(1)?;
+            if sign == next || a.max(c) >= b.min(d) {
+                continue;
+            }
+            let Some(gap) = exact_sum(y, -x) else {
+                continue;
+            };
+            let half = gap * 0.5;
+            if half == distance.abs() {
+                common = true;
+            } else if id != other
+                && (half == distance.abs().next_up() || half == distance.abs().next_down())
+            {
+                return Some(Err(
+                    "Offset cannot preserve distinct parallel supports at critical distance".into(),
+                ));
+            }
+        }
+    }
+    if !common {
+        return None;
+    }
+    *level = (*level).max(3);
+    // A common exact unit also avoids normalization error on straight
+    // offsets. Every division must be reversible by an exact product.
+    // Never widen the original tolerance when changing units.
+    let step = distance.abs();
+    let can_scale = step > 1.
+        && local.iter().all(|r| {
+            r.iter_vertexes().all(|v| {
+                [v.x, v.y]
+                    .into_iter()
+                    .all(|x| exact_product(x / step, step) == Some(x))
+            })
+        });
+    if !can_scale && (f.u == 0. || f.v == 0.) {
+        return None;
+    }
+    let unit = if can_scale { step } else { 1. };
+    if can_scale {
+        for p in &mut local {
+            for i in 0..p.vertex_count() {
+                let a = p.at(i);
+                p.set(i, a.x / unit, a.y / unit, 0.);
+            }
+        }
+    }
+    let tolerance = if can_scale {
+        (eps / unit).next_down()
+    } else {
+        eps
+    };
+    let mut out = compute(&local, distance / unit, tolerance, level).ok()?;
+    for (p, _, cost) in &mut out {
+        if can_scale {
+            for i in 0..p.vertex_count() {
+                let a = p.at(i);
+                p.set(
+                    i,
+                    exact_product(a.x, unit)?,
+                    exact_product(a.y, unit)?,
+                    a.bulge,
+                );
+            }
+            *cost = exact_product(*cost, unit)?;
+        }
+        f.convert(p, true)?;
+    }
+    Some(Ok(out))
+}
 #[cfg(test)]
 mod tests {
     use crate::{run_geometry, Request, ResultGeometry};
@@ -355,6 +538,76 @@ mod tests {
             p.reverse();
         }
         p
+    }
+
+    fn angled(rects: &[[f64; 4]], u: f64, v: f64, o: f64) -> Vec<Ring> {
+        rects
+            .iter()
+            .enumerate()
+            .map(|(i, &[x, y, a, b])| {
+                let mut row = vec![[x, y], [a, y], [a, b], [x, b]];
+                if i % 2 == 1 {
+                    row.reverse();
+                }
+                row.into_iter()
+                    .map(|[r, s]| [o + u * r - v * s, -o + v * r + u * s, 0.])
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn exact_non_axial_contacts_and_off_center_frames() {
+        let concentric = [[-6., -6., 6., 6.], [-4., -4., 4., 4.], [-2., -2., 2., 2.]];
+        let eccentric = [[-8., -6., 8., 6.], [-6., -4., 5., 4.], [-2., -2., 1., 1.]];
+        for (u, v, d) in [
+            (3., 4., 5.),
+            (-4., 3., 5.),
+            (5., -12., 13.),
+            (-8., -15., 17.),
+            (20., 21., 29.),
+            (7., 24., 25.),
+        ] {
+            for origin in [0., 99_000_000.] {
+                for (shape, n, a) in [(&concentric, 5, 8.), (&eccentric, 4, 15.)] {
+                    let result = offset(angled(shape, u, v, origin), -d).unwrap();
+                    assert_eq!(result.contours.len(), n);
+                    assert!(result.contours.iter().all(|p| !p.hole));
+                    assert!((result.area - (a - std::f64::consts::PI) * d * d).abs() < 1e-9);
+                    assert_eq!(result.validation.unwrap().max_translation_error, 0.);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn near_contact_is_not_an_exact_carrier() {
+        let rects = [[-6., -6., 6., 6.], [-4., -4., 4., 4.], [-2., -2., 2., 2.]];
+        for (u, v, d) in [(3., 4., 5_f64), (-4., 3., 5.), (7., 24., 25.)] {
+            let input = angled(&rects, u, v, 0.);
+            for change in [d.next_down(), d.next_up()] {
+                if let Ok(result) = offset(input.clone(), -change) {
+                    let holes = result.contours.iter().filter(|r| r.hole).count();
+                    let expected = if change < d { (3, 1) } else { (5, 0) };
+                    assert_eq!((result.contours.len(), holes), expected);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn no_angle_snapping_or_inexact_inverse() {
+        use super::*;
+        let mut p = Polyline::new_closed();
+        for [x, y] in [[0., 0.], [3., 4.], [-1., 7.], [-4., 3.]] {
+            p.add(x, y, 0.);
+        }
+        let frame = Frame::new(&p).unwrap();
+        // (1,0) maps to (3/5,4/5), neither component is dyadic.
+        assert!(frame.rotate(1., 0., -frame.v).is_none());
+        p.set(1, 3., 4_f64.next_up(), 0.);
+        assert!(Frame::new(&p).is_none());
+        assert!(exact_product(f64::MIN_POSITIVE, f64::MIN_POSITIVE).is_none());
     }
 
     #[test]

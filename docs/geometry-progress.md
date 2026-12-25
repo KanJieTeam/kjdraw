@@ -134,3 +134,23 @@ in two conflicting pairs is still outside this repair strategy. The
 [multi-island checks](../scripts/benchmarks/planar/writeback-multi.md)
 went from 1,088 checked and 1,216 refused to 2,304 checked. The original
 1,152 two-island CGAL and separator cases still pass.
+
+## Additional offset checks in rotated frames
+
+Predecessor `9f35be60`. WASM
+`282cf3d5a03890f11b01834511e827a38b9d95d92b7a283e1f02eaa45a1fb29b`.
+Map the concentric squares in stage 3 by (3x − 4y, 4x + 3y)
+and erode by 5. Their five components have area 25(8 − π) in total.
+The earlier path refused this exact collapse. A lossless rotation and
+optional reversible unit change allow the same support cancellation
+as for axis-aligned boundaries. Residual checks are required in both
+directions. Rounded projections do not establish exact coincidence.
+
+Run `node scripts/benchmarks/planar/offset-directions.mjs ../directions.json`.
+All 480 exact cases passed count, winding and analytic area checks.
+Changing the distance by one binary64 step in either direction yielded
+48 checked and 432 refused on each side, with no detected silent errors.
+The area comparison uses the limiting formula only as a numerical reference
+for the neighbors. Their topology expectations differ. General rotations
+and these near-critical cases remain open. All five tracks, the 1,128
+nested offset operations, 90 Rust and 118 targeted Node tests passed.

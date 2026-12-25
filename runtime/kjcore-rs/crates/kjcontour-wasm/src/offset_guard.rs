@@ -229,6 +229,16 @@ pub(super) fn compute(
     eps: f64,
     level: &mut u8,
 ) -> Result<Rings, String> {
+    if let Some(output) = super::offset_depth::reframe(input, distance, level, eps, aligned) {
+        let output = output?;
+        if verify(input, &output, distance, eps).is_ok() {
+            return Ok(output);
+        }
+    }
+    aligned(input, distance, eps, level)
+}
+
+fn aligned(input: &[Polyline], distance: f64, eps: f64, level: &mut u8) -> Result<Rings, String> {
     if let Some(output) = super::offset_depth::decompose(input, distance, level, |p, d, level| {
         simple(p, d, eps, level)
     })? {
