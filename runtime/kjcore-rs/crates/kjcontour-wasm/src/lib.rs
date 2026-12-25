@@ -686,7 +686,12 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
         }
     }
     let origin = [(bounds[0] + bounds[2]) / 2.0, (bounds[1] + bounds[3]) / 2.0];
-    let origin = if request.operation == "offset" && request.contours.len() == 1 {
+    let origin = if request.operation == "offset"
+        // Distance zero is the strict source localization probe used by
+        // previewPlanarBoundaries. It must retain the original frame policy.
+        && request.distance.is_some_and(|distance| distance != 0.0)
+        && request.contours.len() == 1
+    {
         offset_origin(
             origin,
             request.contours[0].iter().map(|v| [v[0], v[1]]),
@@ -1430,6 +1435,11 @@ mod tests {
     #[test]
     fn inexact_center_is_optional_for_small_single_outlines_only() {
         let rows = json!([[[0.1, 0, 0], [8.0, 0, 0], [8.0, 4, 0], [0.1, 4, 0]]]);
+        let probe = evaluate("offset", rows.clone(), 0.0);
+        assert!(probe["error"]
+            .as_str()
+            .unwrap()
+            .contains("exact source localization"));
         let r = evaluate("offset", rows, 1.0);
         assert!((r["area"].as_f64().unwrap() - (7.9 * 4.0 + 23.8 + PI)).abs() < 1e-7);
         let refused = evaluate(
