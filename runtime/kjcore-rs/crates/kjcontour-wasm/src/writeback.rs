@@ -376,6 +376,79 @@ fn mixed(frames: &[Frame], error: f64, level: &mut u8) -> Result<(), String> {
     contacts.verify()
 }
 
+// A drawing may have many noninteracting islands. Identify failing
+// pairs first, then repair a matching only. The complete drawing must
+// still pass verification, including relations to every untouched ring.
+fn independent_pairs(
+    frames: &mut [Frame],
+    contours: &mut [Contour],
+    costs: &[f64],
+    error: &mut f64,
+    level: &mut u8,
+    eps: f64,
+    reason: String,
+) -> Result<(), String> {
+    let extents: Vec<_> = frames
+        .iter()
+        .map(|(a, b)| (bounds(&segments(a)), bounds(&segments(b))))
+        .collect();
+    let mut affected = vec![false; frames.len()];
+    let mut pairs = Vec::new();
+    let mut budget = 250_000usize;
+    for (i, (p, q)) in extents.iter().enumerate() {
+        for (j, (s, t)) in extents[..i].iter().enumerate() {
+            if !p.overlaps(*s) && !q.overlaps(*t) {
+                continue;
+            }
+            budget = budget
+                .checked_sub(frames[i].0.vertex_count() * frames[j].0.vertex_count())
+                .ok_or(LIMIT)?;
+            let pair = [frames[j].clone(), frames[i].clone()];
+            if let Err(e) = verify(&pair, *error, level) {
+                if !matches!(e.as_str(), DRIFT | OVERLAP)
+                    || affected[i]
+                    || affected[j]
+                    || contours[i].hole
+                    || contours[j].hole
+                {
+                    return Err(reason);
+                }
+                affected[i] = true;
+                affected[j] = true;
+                pairs.push((j, i));
+            }
+        }
+    }
+    if pairs.is_empty() {
+        return Err(reason);
+    }
+    for (i, j) in pairs {
+        let mut pair = [frames[i].clone(), frames[j].clone()];
+        let mut result = [
+            output_contour(pair[0].1.clone(), false, eps)?,
+            output_contour(pair[1].1.clone(), false, eps)?,
+        ];
+        let mut pair_cost = costs[i].max(costs[j]);
+        finish(
+            &mut pair,
+            &mut result,
+            &[costs[i], costs[j]],
+            &mut pair_cost,
+            level,
+            eps,
+            true,
+        )?;
+        *error = error.max(pair_cost);
+        let [a, b] = pair;
+        frames[i] = a;
+        frames[j] = b;
+        let [a, b] = result;
+        contours[i] = a;
+        contours[j] = b;
+    }
+    verify(frames, *error, level)
+}
+
 // A nonzero offset can produce two disjoint islands closer than one ULP
 // in their destination frame. Consider only exact rigid translations of
 // one entire island, never a per-vertex snap or a change of bulge.
@@ -392,6 +465,15 @@ pub(super) fn finish(
         Ok(()) => return Ok(()),
         Err(e) => e,
     };
+    if offset
+        && frames.len() > 2
+        && frames.len() == contours.len()
+        && frames.len() == costs.len()
+        && *error > 0.
+        && matches!(reason.as_str(), DRIFT | OVERLAP)
+    {
+        return independent_pairs(frames, contours, costs, error, level, eps, reason);
+    }
     if !offset
         || frames.len() != 2
         || contours.len() != 2

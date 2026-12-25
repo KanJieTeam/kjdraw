@@ -115,7 +115,7 @@ dropped islands and surviving holes but cannot prove continuous equivalence.
 
 Final multi-ring checks compare vertex identities, straight contacts,
 disk relations and mixed line/arc incidence, contact order and containment.
-A disjoint pair of offset islands can use an exact one-step translation of
+Independent pairs of offset islands can each use an exact one-step translation of
 one entire ring within the remaining error budget. Every candidate is
 rechecked before use. Unresolved changes can be refused. See the
 [stress suite](../scripts/benchmarks/planar/stress.md) for test definitions.

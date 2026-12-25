@@ -122,3 +122,15 @@ vertex there. The nearest rounded polygon remains unverified even if
 its drawing error is acceptable. The checker also declines unsupported
 profiles or budgets. This is a property-specific result, not a claim of
 formal program verification or exactness for all Boolean operations.
+
+## Additional writeback checks for multiple islands
+
+Predecessor `35c88d5f`. WASM
+`5c7bbf474618e338473dd2d1974fbf27ac8a90a9c2508fccecb599f444fad1f7`.
+Adding a distant third island could prevent repair of an otherwise
+repairable pair. Isolate independent conflicting pairs, charge each
+translation to its own ring and check the entire drawing again. A ring
+in two conflicting pairs is still outside this repair strategy. The
+[multi-island checks](../scripts/benchmarks/planar/writeback-multi.md)
+went from 1,088 checked and 1,216 refused to 2,304 checked. The original
+1,152 two-island CGAL and separator cases still pass.
