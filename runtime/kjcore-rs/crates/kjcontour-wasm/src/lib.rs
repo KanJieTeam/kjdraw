@@ -12,6 +12,10 @@ use cavalier_contours::{
     },
     shape_algorithms::{Shape, ShapeOffsetOptions},
 };
+mod disks;
+mod offset_guard;
+mod writeback;
+
 use serde::{Deserialize, Serialize};
 use std::{cell::RefCell, collections::HashMap, f64::consts::PI};
 
@@ -406,7 +410,7 @@ fn check_world_ring(
 }
 
 fn offset_regions(
-    plines: Vec<Polyline>,
+    plines: &[Polyline],
     distance: f64,
     eps: f64,
 ) -> Result<Vec<(Polyline, bool, f64)>, String> {
@@ -508,7 +512,7 @@ fn offset_regions(
     Ok(output)
 }
 
-fn read_contour(rows: &[[f64; 3]], eps: f64) -> Result<Polyline, String> {
+fn read_contour(rows: &[[f64; 3]], eps: f64, level: &mut u8) -> Result<Polyline, String> {
     if rows.len() < 2 {
         return Err("Each closed contour needs at least two vertices".into());
     }
@@ -568,7 +572,16 @@ fn read_contour(rows: &[[f64; 3]], eps: f64) -> Result<Polyline, String> {
     if pline.vertex_count() > MAX_EXPANDED_VERTICES {
         return Err("Expanded contour exceeds the vertex limit".into());
     }
-    if self_intersects(&pline, eps) {
+    let invalid = if pline.iter_vertexes().all(|v| v.bulge == 0.0) {
+        match check_straight_ring(&pline, level) {
+            Ok(()) => false,
+            Err(error) if error.contains("budget") => return Err(error),
+            Err(_) => true,
+        }
+    } else {
+        offset_guard::conditioned_intersects(&pline, eps)
+    };
+    if invalid {
         return Err("Self-intersecting contours are not supported".into());
     }
     if !stable_area(&pline).is_finite() || stable_area(&pline).abs() <= eps * eps {
@@ -712,10 +725,11 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
         let error = translation_boundary_error(vertices, &errors);
         require_exact_source_translation(error)?;
     }
+    let mut level = 2u8;
     let mut plines = request
         .contours
         .iter()
-        .map(|p| read_contour(p, eps))
+        .map(|p| read_contour(p, eps, &mut level))
         .collect::<Result<Vec<_>, _>>()?;
     if plines.iter().map(|p| p.vertex_count()).sum::<usize>() > MAX_EXPANDED_VERTICES {
         return Err("Expanded contours exceed the vertex limit".into());
@@ -741,7 +755,7 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
                 })
                 .collect::<Vec<_>>()
         } else {
-            offset_regions(plines, distance, eps)?
+            offset_guard::compute(&plines, distance, eps)?
         }
     } else {
         if plines.len() != 2 {
@@ -758,29 +772,48 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
                 pline.invert_direction_mut();
             }
         }
-        let result = StablePolyline(plines[0].clone()).boolean_opt(
-            &StablePolyline(plines[1].clone()),
-            operation,
-            &PlineBooleanOptions {
-                pos_equal_eps: eps,
-                collapsed_area_eps: Some(eps * eps),
-                ..Default::default()
-            },
-        );
-        if matches!(result.result_info, BooleanResultInfo::InvalidInput) {
-            return Err("Kernel rejected the boolean inputs".into());
+        if let Some(result) = disks::boolean(&plines, &request.operation, eps, &mut level)? {
+            result
+        } else {
+            // Clip both operands in the same power-of-two frame. Scaling
+            // their tolerances together preserves the drawing-unit contract.
+            let factor = offset_guard::scale_for(&plines, 1.0, eps);
+            if factor != 1.0 {
+                for p in &mut plines {
+                    offset_guard::rescale(p, factor)?;
+                }
+            }
+            let clip_eps = eps * factor;
+            let result = StablePolyline(plines[0].clone()).boolean_opt(
+                &StablePolyline(plines[1].clone()),
+                operation,
+                &PlineBooleanOptions {
+                    pos_equal_eps: clip_eps,
+                    collapsed_area_eps: Some(clip_eps * clip_eps),
+                    ..Default::default()
+                },
+            );
+            if matches!(result.result_info, BooleanResultInfo::InvalidInput) {
+                return Err("Kernel rejected the boolean inputs".into());
+            }
+            let mut boundaries: Vec<_> = result
+                .pos_plines
+                .into_iter()
+                .map(|p| (p.pline.0, false, 0.0))
+                .chain(
+                    result
+                        .neg_plines
+                        .into_iter()
+                        .map(|p| (p.pline.0, true, 0.0)),
+                )
+                .collect();
+            if factor != 1.0 {
+                for (p, _, _) in &mut boundaries {
+                    offset_guard::rescale(p, 1.0 / factor)?;
+                }
+            }
+            boundaries
         }
-        result
-            .pos_plines
-            .into_iter()
-            .map(|p| (p.pline.0, false, 0.0))
-            .chain(
-                result
-                    .neg_plines
-                    .into_iter()
-                    .map(|p| (p.pline.0, true, 0.0)),
-            )
-            .collect()
     };
     let mut simple = Vec::new();
     for (p, hole, error) in output {
@@ -789,7 +822,6 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
         }
     }
     let output = simple;
-    let mut level = 2u8;
     let mut max_error = 0.0_f64;
     if output.len() > MAX_OUTPUT_LOOPS
         || output
@@ -801,6 +833,8 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
         return Err("Result exceeds the contour or vertex limit".into());
     }
     let mut contours = Vec::with_capacity(output.len());
+    let multiple = output.len() > 1;
+    let mut frames = Vec::new();
     for (mut pline, hole, used_error) in output {
         if (stable_area(&pline) < 0.0) != hole {
             pline.invert_direction_mut();
@@ -824,7 +858,7 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
             let mut local = pline.clone();
             let a = local.at(0);
             let exact = translate(&mut local, -a.x, -a.y) == 0.0;
-            if self_intersects(if exact { &local } else { &pline }, eps) {
+            if offset_guard::conditioned_intersects(if exact { &local } else { &pline }, eps) {
                 return Err("World writeback produced a self-intersection".into());
             }
         }
@@ -833,6 +867,9 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
                 "Final world coordinates have invalid region area or boundary classification"
                     .into(),
             );
+        }
+        if multiple {
+            frames.push((before, pline.clone()));
         }
         let contour = output_contour(pline, hole, eps)?;
         if !contour.area.is_finite()
@@ -846,6 +883,7 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
         }
         contours.push(contour);
     }
+    writeback::verify(&frames, max_error, &mut level)?;
     let mut area: f64 = contours.iter().map(|p| p.area).sum();
     if area == 0.0 {
         area = 0.0;
@@ -1485,6 +1523,27 @@ mod tests {
             flat.add(x, y, 0.);
         }
         assert!(check_straight_ring(&flat, &mut level).is_err());
+    }
+
+    #[test]
+    fn clipping_small_diagonal_corners_preserves_four_islands() {
+        for e in [-5, -9, -13, -16] {
+            let r = 2.0_f64.powi(e);
+            let b = r * 1.5;
+            let a = json!([
+                [[-r, -r, 0], [r, -r, 0], [r, r, 0], [-r, r, 0]],
+                [[-b, 0, 0], [0, -b, 0], [b, 0, 0], [0, b, 0]]
+            ]);
+            for (op, count, area) in [
+                ("difference", 4, 0.5),
+                ("union", 1, 5.0),
+                ("intersection", 1, 3.5),
+            ] {
+                let out = evaluate(op, a.clone(), 0.0);
+                assert_eq!(out["contours"].as_array().unwrap().len(), count);
+                assert!((out["area"].as_f64().unwrap() / (r * r) - area).abs() < 1e-10);
+            }
+        }
     }
 
     #[test]

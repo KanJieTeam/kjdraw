@@ -14,6 +14,8 @@ fixture and WASM digests, per-case checks and failures. Keep generated reports
 out of version control. Run `node --test coverage.test.mjs verify.test.mjs` to
 test the evaluator with deliberately broken rings.
 
+Run the [native disk and offset stress suite](stress.md) for an additional 4,917 operations, including nearly coincident disks, oblique thin strips, hole collapse and island merges.
+
 ## Optional comparisons
 
 Build the [native adapters](compare/README.md) and [CGAL oracle](cgal/README.md)

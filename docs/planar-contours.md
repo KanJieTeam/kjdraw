@@ -31,6 +31,26 @@ still returns its original JSON. A native refusal can include a category in
 `KJValidationError.details.code`. Preflight SDK errors retain their existing
 details. See the [independent geometry benchmark](../scripts/benchmarks/planar/README.md).
 
+## Small features and near contact
+
+For two disks represented by two semicircles each, a filtered separation
+check and a binary expansion of the discriminant classify contact before
+constructing native arcs. The disk predicate has a bounded exponent domain.
+Construction, bulge conversion and area measurements use floating point.
+The circle conversion restrictions below still apply.
+
+Small offsets and general Booleans may use a common power-of-two scale,
+including the tolerance and distance. The scale must round-trip exactly.
+An independent spatial index checks nearest distances at each offset edge's
+start and midpoint and tests exposed source normals back against the result.
+The distance evaluation budget is four million. These probes can detect
+dropped islands and surviving holes but cannot prove continuous equivalence.
+
+Final multi-ring checks detect merged distinct vertices, changed contact or
+crossing between straight edges and changed relations between supported disk
+pairs. They do not certify every mixed line/arc contact. See the
+[stress suite](../scripts/benchmarks/planar/stress.md) for test definitions.
+
 ## Compute without changing a drawing
 
 ```js

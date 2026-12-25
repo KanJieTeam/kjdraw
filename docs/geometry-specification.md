@@ -66,7 +66,7 @@ and separate discretization controls from native arc results.
 
 ## Implementation coverage
 
-The SDK uses binary64 constructions and native bulges. Its runtime guards
+The SDK uses binary64 constructions and native bulges. Level 3 covers uncertain straight turns and supported two-semicircle disk predicates. The cross-ring checks cover vertex collisions, straight edge contacts and disk relations. Its runtime guards
 do not independently certify the entire set, arbitrary arc arrangements,
 cross-ring topology or DXF serialization. The independent benchmark checks
 a bounded synthetic family. No v0.1 run claims verified_exact. Level 4 and
