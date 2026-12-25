@@ -113,9 +113,11 @@ start and midpoint and tests exposed source normals back against the result.
 The distance evaluation budget is four million. These probes can detect
 dropped islands and surviving holes but cannot prove continuous equivalence.
 
-Final multi-ring checks detect merged distinct vertices, changed contact or
-crossing between straight edges and changed relations between supported disk
-pairs. They do not certify every mixed line/arc contact. See the
+Final multi-ring checks compare vertex identities, straight contacts,
+disk relations and mixed line/arc incidence, contact order and containment.
+A disjoint pair of offset islands can use an exact one-step translation of
+one entire ring within the remaining error budget. Every candidate is
+rechecked before use. Unresolved changes can be refused. See the
 [stress suite](../scripts/benchmarks/planar/stress.md) for test definitions.
 
 ## Compute without changing a drawing
@@ -330,3 +332,14 @@ The example creates an annular region from two circles, then expands it by
 5 mm: the exterior radius changes from 50 to 55 mm and the hole from 20 to
 15 mm. It saves editable KJD, native DXF and the operation receipts. All source
 circles and intermediate rings are retained so their IDs can be inspected.
+
+## Export a checked contour drawing
+
+`exportCheckedPlanarContours(request, 'DXF', 'millimeter')` computes a
+standalone drawing, writes it and reopens the exact returned text. Use
+`'KJD'` for canonical JSON. Use canonical units such as `'meter'`.
+The returned `data` is available only after matching units and all oriented
+XY/bulge cycles. Inspect `readback` and `geometry.receipt.validation`
+separately. An exact file round trip cannot establish that the source
+operation was geometrically correct. This helper creates no objects in
+the active document.

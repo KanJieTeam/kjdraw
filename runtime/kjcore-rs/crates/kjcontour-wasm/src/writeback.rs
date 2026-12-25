@@ -130,7 +130,341 @@ pub(super) fn verify(
             }
         }
     }
-    Ok(())
+    mixed(frames, error, level)
+}
+
+// Emit a bound in each coordinate using the signed chord normal. All
+// supported arcs project between their endpoints and deviate at most the
+// sagitta along that normal. Include binary64 rounding in each direction.
+#[derive(Clone, Copy)]
+struct Envelope([f64; 4]);
+impl Envelope {
+    fn edge(a: PlineVertex, b: PlineVertex) -> Self {
+        fn range(x: f64, y: f64, u: f64, v: f64, k: f64) -> [f64; 2] {
+            let width = ((u - v).abs().next_up() * k.abs().next_up() * 0.5).next_up();
+            let sign = (u > v) == (k > 0.);
+            let lo = if sign { 0. } else { width };
+            let hi = if sign { width } else { 0. };
+            [(x.min(y) - lo).next_down(), (x.max(y) + hi).next_up()]
+        }
+        let [l, r] = range(a.x, b.x, b.y, a.y, a.bulge);
+        let [d, u] = range(a.y, b.y, a.x, b.x, a.bulge);
+        Self([l, d, r, u])
+    }
+    fn overlaps(self, o: Self) -> bool {
+        let [x, y, u, v] = self.0;
+        let [l, d, r, t] = o.0;
+        x <= r && y <= t && l <= u && d <= v
+    }
+    fn union(self, o: Self) -> Self {
+        let [x, y, u, v] = self.0;
+        let [l, d, r, t] = o.0;
+        Self([x.min(l), y.min(d), u.max(r), v.max(t)])
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Segment(PlineVertex, PlineVertex, Envelope);
+fn segments(ring: &Polyline) -> Vec<Segment> {
+    ring.iter_segments()
+        .map(|(a, b)| Segment(a, b, Envelope::edge(a, b)))
+        .collect()
+}
+fn bounds(edges: &[Segment]) -> Envelope {
+    edges.iter().map(|e| e.2).reduce(Envelope::union).unwrap()
+}
+
+const DRIFT: &str = "World writeback changed a line/arc contact between rings";
+const OVERLAP: &str = "World writeback produced an overlapping or crossing line/arc boundary";
+const SIDE: &str = "World writeback cannot preserve line/arc containment between rings";
+const LIMIT: &str = "Result exceeds the mixed ring verification budget";
+
+// A transverse interior-interior crossing or a common interval is never
+// valid between result rings. At a point contact retain endpoint incidence
+// on each edge and the type of the two supports.
+fn node(
+    Segment(a, b, ea): Segment,
+    Segment(c, d, eb): Segment,
+) -> Result<Option<(u8, arrangement_events::Support, [f64; 2])>, String> {
+    use arrangement_events::Support;
+    if !ea.overlaps(eb) {
+        return Ok(None);
+    }
+    let (points, kind) = arrangement_events::contacts(a, b, c, d)?;
+    if points.is_empty() {
+        return Ok(None);
+    }
+    if points.len() > 1 {
+        // Two complementary semicircles can share just the diameter
+        // endpoints on the same supporting circle.
+        let same = position(a) == position(c) && position(b) == position(d);
+        let reverse = position(a) == position(d) && position(b) == position(c);
+        if ((same || reverse) && kind != Support::Coincident)
+            || (kind == Support::Coincident
+                && a.bulge.abs() == 1.
+                && c.bulge.abs() == 1.
+                && ((same && a.bulge == -c.bulge) || (reverse && a.bulge == c.bulge)))
+        {
+            // Both incidences are already prescribed by the vertex map.
+            return Ok(Some((15, kind, points[0])));
+        }
+        return Err(OVERLAP.into());
+    }
+    let mut mask = 0;
+    for (idx, v) in [a, b, c, d].into_iter().enumerate() {
+        if [v.x, v.y] == points[0] {
+            mask |= 1 << idx;
+        }
+    }
+    if mask == 0 && kind == Support::Transverse {
+        return Err(OVERLAP.into());
+    }
+    Ok(Some((mask, kind, points[0])))
+}
+
+// Track the correspondence of nodes independently of pair iteration order.
+// An edge can touch several other rings. Keeping just its event count loses
+// changes of incidence, e.g. two contacts merging or swapping along the arc.
+#[derive(Default)]
+struct Contacts {
+    forward: HashMap<(u64, u64), (u64, u64)>,
+    inverse: HashMap<(u64, u64), (u64, u64)>,
+    order: HashMap<(usize, usize), Vec<(f64, f64)>>,
+}
+impl Contacts {
+    fn record(
+        &mut self,
+        ring: usize,
+        index: usize,
+        before: Segment,
+        after: Segment,
+        p: [f64; 2],
+        q: [f64; 2],
+    ) -> Result<(), String> {
+        use arrangement_span::parameter;
+        let key = |[x, y]: [f64; 2]| position(PlineVertex::new(x, y, 0.));
+        let (from, to) = (key(p), key(q));
+        if self.forward.insert(from, to).is_some_and(|v| v != to)
+            || self.inverse.insert(to, from).is_some_and(|v| v != from)
+        {
+            return Err(DRIFT.into());
+        }
+        let (a, b) = (before.0, before.1);
+        if from != position(a) && from != position(b) {
+            let pair = (parameter(a, b, p)?, parameter(after.0, after.1, q)?);
+            self.order.entry((ring, index)).or_default().push(pair);
+        }
+        Ok(())
+    }
+    fn verify(mut self) -> Result<(), String> {
+        for events in self.order.values_mut() {
+            events.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+            events.dedup();
+            if events
+                .windows(2)
+                .any(|w| w[0].0 >= w[1].0 || w[0].1 >= w[1].1)
+            {
+                return Err(DRIFT.into());
+            }
+        }
+        Ok(())
+    }
+}
+
+type Frame = (Polyline, Polyline);
+
+fn check_side(
+    a: &Frame,
+    b: &Frame,
+    touch: bool,
+    budget: &mut usize,
+    level: &mut u8,
+) -> Result<(), String> {
+    use arrangement_span::{inside_span_with_level, inside_with_level};
+    let mut side = None;
+    for ((p, q), (r, s)) in a.0.iter_segments().zip(a.1.iter_segments()) {
+        for vertex in [true, false] {
+            *budget = budget.checked_sub(b.0.vertex_count()).ok_or(LIMIT)?;
+            if let (Ok(local), Ok(world)) = if vertex {
+                (
+                    inside_with_level([p.x, p.y], &b.0, level),
+                    inside_with_level([r.x, r.y], &b.1, level),
+                )
+            } else {
+                (
+                    inside_span_with_level(p, q, &b.0, level),
+                    inside_span_with_level(r, s, &b.1, level),
+                )
+            } {
+                if local != world || side.is_some_and(|previous| previous != world) {
+                    return Err(SIDE.into());
+                }
+                if !touch {
+                    return Ok(());
+                }
+                side = Some(world)
+            }
+        }
+    }
+    if side.is_some() {
+        Ok(())
+    } else {
+        Err(SIDE.into())
+    }
+}
+
+fn mixed(frames: &[Frame], error: f64, level: &mut u8) -> Result<(), String> {
+    if !frames
+        .iter()
+        .any(|(_, q)| q.iter_vertexes().any(|p| p.bulge != 0.))
+    {
+        return Ok(());
+    }
+    let mut budget = 2_000_000usize;
+    let mut events = 100_000usize;
+    let mut cache = Vec::new();
+    let mut contacts = Contacts::default();
+    for (p, q) in frames {
+        if p.vertex_count() != q.vertex_count() || p.vertex_count() < 2 {
+            return Err(DRIFT.into());
+        }
+        let before = segments(p);
+        let after = segments(q);
+        let curved = after.iter().any(|e| e.0.bulge != 0.);
+        let extents = (bounds(&before), bounds(&after));
+        cache.push((before, after, curved, extents));
+    }
+    for (i, (a, aw, arc_a, ab)) in cache.iter().enumerate() {
+        for (j, (b, bw, arc_b, bb)) in cache[..i].iter().enumerate() {
+            if !arc_a && !arc_b || (!ab.0.overlaps(bb.0) && !ab.1.overlaps(bb.1)) {
+                continue;
+            }
+            if a.len() == 2 && b.len() == 2 && disks::relation(&frames[i].1, &frames[j].1).is_some()
+            {
+                continue;
+            }
+            budget = budget.checked_sub(a.len() * b.len()).ok_or(LIMIT)?;
+            let mut touch = false;
+            for (left, (u, v)) in a.iter().zip(aw).enumerate() {
+                for (right, (r, s)) in b.iter().zip(bw).enumerate() {
+                    if !u.2.overlaps(r.2) && !v.2.overlaps(s.2) {
+                        continue;
+                    }
+                    events = events.checked_sub(1).ok_or(LIMIT)?;
+                    *level = (*level).max(3);
+                    let old = node(*u, *r)?;
+                    let new = if error == 0. { old } else { node(*v, *s)? };
+                    match (old, new) {
+                        (None, None) => {}
+                        (Some((mask, kind, p)), Some((m, k, q))) if mask == m && kind == k => {
+                            touch = true;
+                            if error > 0. && mask != 15 {
+                                contacts.record(i, left, *u, *v, p, q)?;
+                                contacts.record(j, right, *r, *s, p, q)?;
+                            }
+                        }
+                        _ => return Err(DRIFT.into()),
+                    }
+                }
+            }
+            if touch || error > 0. {
+                check_side(&frames[i], &frames[j], touch, &mut budget, level)?;
+                check_side(&frames[j], &frames[i], touch, &mut budget, level)?;
+            }
+        }
+    }
+    contacts.verify()
+}
+
+// A nonzero offset can produce two disjoint islands closer than one ULP
+// in their destination frame. Consider only exact rigid translations of
+// one entire island, never a per-vertex snap or a change of bulge.
+pub(super) fn finish(
+    frames: &mut [Frame],
+    contours: &mut [Contour],
+    costs: &[f64],
+    error: &mut f64,
+    level: &mut u8,
+    eps: f64,
+    offset: bool,
+) -> Result<(), String> {
+    let reason = match verify(frames, *error, level) {
+        Ok(()) => return Ok(()),
+        Err(e) => e,
+    };
+    if !offset
+        || frames.len() != 2
+        || contours.len() != 2
+        || costs.len() != 2
+        || *error == 0.
+        || !matches!(reason.as_str(), DRIFT | OVERLAP)
+        || contours.iter().any(|c| c.hole)
+        || frames.iter().any(|(p, _)| p.vertex_count() > 128)
+        || !arrangement::separated(&frames[0].0, &frames[1].0, level)
+    {
+        return Err(reason);
+    }
+    let mut options = Vec::new();
+    for (i, (_, p)) in frames.iter().enumerate() {
+        for axis in 0..2 {
+            // Use the coarsest ULP on the ring, then verify every sum.
+            let magnitude = p
+                .iter_vertexes()
+                .map(|v| [v.x.abs(), v.y.abs()][axis])
+                .fold(0., f64::max);
+            let step = magnitude.next_up() - magnitude;
+            if !step.is_finite() || step <= 0. {
+                continue;
+            }
+            for direction in [-1., 1.] {
+                let mut delta = [0., 0.];
+                delta[axis] = step * direction;
+                options.push((step, i, delta));
+            }
+        }
+    }
+    options.sort_by(|x, y| x.0.total_cmp(&y.0));
+    for (step, i, [dx, dy]) in options {
+        // Translation costs belong to distinct rings. The candidate consumes
+        // only its own remaining allowance. Round the addition outwards.
+        let total = error.max((costs[i] + step).next_up());
+        if total > eps {
+            continue;
+        }
+        let mut moved = frames[i].1.clone();
+        if translate(&mut moved, dx, dy) != 0.
+            || moved
+                .iter_vertexes()
+                .any(|p| !p.x.is_finite() || !p.y.is_finite() || p.x.abs() > 4e9 || p.y.abs() > 4e9)
+        {
+            continue;
+        }
+        let mut attempt = (*level).max(3);
+        if check_world_ring(&moved, &frames[i].0, &mut attempt, eps).is_err()
+            || stable_area(&moved) <= eps * eps
+            || stable_area(&moved) != stable_area(&frames[i].1)
+            || offset_guard::conditioned_intersects(&moved, eps)
+            || !matches!(arrangement::self_crossing(&moved, &mut attempt), Ok(false))
+            || !arrangement::separated(&moved, &frames[1 - i].1, &mut attempt)
+        {
+            continue;
+        }
+        let Ok(updated) = output_contour(moved.clone(), false, eps) else {
+            continue;
+        };
+        if updated.area != contours[i].area {
+            continue;
+        }
+        let original = std::mem::replace(&mut frames[i].1, moved);
+        if verify(frames, total, &mut attempt).is_ok() {
+            contours[i] = updated;
+            *error = total;
+            *level = attempt;
+            return Ok(());
+        }
+        frames[i].1 = original;
+    }
+    Err(reason)
 }
 
 #[cfg(test)]
@@ -174,5 +508,130 @@ mod tests {
                 ok
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod mixed_tests {
+    use super::*;
+
+    fn ring(v: &[[f64; 3]]) -> Polyline {
+        let mut p = Polyline::new_closed();
+        for &[x, y, k] in v {
+            p.add(x, y, k);
+        }
+        p
+    }
+    fn cap() -> Polyline {
+        ring(&[[-4., 0., 0.], [4., 0., 1.]])
+    }
+    fn upper_box(y: f64) -> Polyline {
+        ring(&[
+            [-1., y, 0.],
+            [1., y, 0.],
+            [1., y + 1., 0.],
+            [-1., y + 1., 0.],
+        ])
+    }
+    fn lower_cap(y: f64) -> Polyline {
+        ring(&[[-4., y, 1.], [4., y, 0.]])
+    }
+    fn frame(original: Polyline) -> Frame {
+        let mut p = original.clone();
+        translate(&mut p, 99_000_000., 99_000_000.);
+        (original, p)
+    }
+    #[test]
+    fn mixed_contacts_distinguish_actual_tangencies_and_sub_ulp_gaps() {
+        let tiny = 2f64.powi(-29);
+        for ring in [
+            upper_box(4.),
+            lower_cap(8.),
+            ring(&[[-1., 5., 0.], [0., 4., 0.], [1., 5., 0.]]),
+        ] {
+            assert!(verify(&[frame(cap()), frame(ring)], tiny, &mut 2).is_ok());
+        }
+        for ring in [
+            upper_box(4. + tiny),
+            lower_cap(8. + tiny),
+            ring(&[[-1., 5., 0.], [0., 4. + tiny, 0.], [1., 5., 0.]]),
+        ] {
+            assert_eq!(
+                verify(&[frame(cap()), frame(ring)], tiny, &mut 2).unwrap_err(),
+                DRIFT
+            );
+        }
+    }
+
+    #[test]
+    fn mixed_crossings_and_partial_arc_coincidence_fail() {
+        for ring in [upper_box(3.99), lower_cap(7.99)] {
+            assert!(verify(&[frame(cap()), frame(ring)], 0., &mut 2).is_err());
+        }
+        let a = ring(&[[-5., 0., 0.], [5., 0., 1.]]);
+        let b = ring(&[[-4., 3., 0.], [4., 3., 0.5]]);
+        assert_eq!(
+            verify(&[frame(a), frame(b)], 0., &mut 2).unwrap_err(),
+            OVERLAP
+        );
+    }
+
+    #[test]
+    fn containment_changes_cannot_hide_behind_an_empty_event_set() {
+        let a = cap();
+        let inside = upper_box(1.);
+        assert!(verify(&[frame(a.clone()), frame(inside.clone())], 1e-8, &mut 2).is_ok());
+        let after = upper_box(6.);
+        assert_eq!(
+            verify(&[(a.clone(), a), (inside, after)], 5., &mut 2).unwrap_err(),
+            SIDE
+        );
+    }
+
+    #[test]
+    fn exact_contacts_cannot_merge_split_or_swap_order_along_an_edge() {
+        let line = segments(&upper_box(4.))[0];
+        for (p, q) in [
+            ([0., 4.], [0.5, 4.]),
+            ([0.5, 4.], [0., 4.]),
+            ([0.5, 4.], [-0.5, 4.]),
+        ] {
+            let mut map = Contacts::default();
+            map.record(0, 0, line, line, [0., 4.], [0., 4.]).unwrap();
+            assert!(map
+                .record(0, 0, line, line, p, q)
+                .and_then(|_| map.verify())
+                .is_err());
+        }
+    }
+
+    #[test]
+    fn diagonal_clearance_preserved_or_refused_within_the_declared_budget() {
+        // The line 3x+4y=27.5 lies 0.5 outside the upper radius-five disk.
+        // After offsetting by 0.25 - 2^-30 there must still be a positive gap.
+        let request = |eps| Request {
+            operation: "offset".into(),
+            distance: Some(0.25 - 2f64.powi(-30)),
+            tolerance: eps,
+            contours: vec![
+                vec![[98999995., 99000000., 0.], [99000005., 99000000., 1.]],
+                vec![
+                    [99000000.5, 99000006.5, 0.],
+                    [99000008.5, 99000000.5, 0.],
+                    [99000011.5, 99000004.5, 0.],
+                    [99000003.5, 99000010.5, 0.],
+                ],
+            ],
+        };
+        let result = run_geometry(request(2e-7)).unwrap();
+        assert_eq!(result.contours.len(), 2);
+        let err = result.validation.unwrap().max_translation_error;
+        assert!(err > 0. && err <= 2e-7);
+        assert!(arrangement::separated(
+            &ring(&result.contours[0].vertices),
+            &ring(&result.contours[1].vertices),
+            &mut 2
+        ));
+        assert!(run_geometry(request(1e-8)).is_err());
     }
 }

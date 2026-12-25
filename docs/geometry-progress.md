@@ -81,3 +81,24 @@ parallel-strip calculation used on fixed reversal prefixes. The original
 thresholds are unchanged. All five tracks, 82 Rust and 101 targeted Node
 tests passed. General diagonal or curved seams and arbitrary repeated
 offsets remain outside these checks.
+
+## 4. World coordinates and file exchange
+
+Predecessor `819bfc2a`. WASM
+`acaa439112ce2c38c4c353bf5740d262c30a35206ad4d63d82c724470fe4a81c`.
+An offset of 0.24999999906867743 near 99 million leaves a positive gap
+of 2⁻²⁹ between a half disk and a tilted box. Rounding the closest points
+independently could introduce overlap. Of 1,152 synthetic cases, 608
+previously overlapped. Now all 1,152 pass both the
+[exact separating-line and CGAL checks](../scripts/benchmarks/planar/writeback-mixed.md).
+
+Run `node scripts/benchmarks/planar/dxf-cycles.mjs ../cycles.json` with
+`KJDRAW_PYTHON` pointing to Python with ezdxf. The checked KJD and DXF
+exports passed 224 cases. ezdxf 1.4.4 independently recovered 352 rings,
+64 holes and 480 arc segments in DXF with matching XY and bulge values.
+The 87 Rust tests, 107 targeted Node tests, five tracks and nested suite
+passed. Arrangement counts matched stage 1 including 32 refusals.
+
+Repair is restricted to two separate offset islands of up to 128 vertices
+each. More complex contact changes can be refused. File readback covers
+the exported standalone geometry and canonical units only.

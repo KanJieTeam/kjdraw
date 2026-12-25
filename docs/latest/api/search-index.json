@@ -2,7 +2,7 @@
   "schema": "com.kanjie.kjdraw.api-search-index@1",
   "package": "@kanjieteam/kjdraw",
   "version": "1.1.1",
-  "sourceDigest": "sha256:c0aab2f47838393d9673ad7d56cc9aefb1e06ef82e942882b5d87da1f8cbc03b",
+  "sourceDigest": "sha256:79d4251c02da3bba5390b7c7f5c9dd4e26f53435f63d28542ea88c00de8c13ce",
   "entries": [
     {
       "name": "KJPlanarBoundary",
@@ -8269,6 +8269,14 @@
       "summary": "export declare function explodeEntity(entity: KJEditingEntity | null | undefined): KJDerivedEntityPayload[];"
     },
     {
+      "name": "exportCheckedPlanarContours",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-exportcheckedplanarcontours",
+      "anchor": "root-function-exportcheckedplanarcontours",
+      "summary": "export declare function exportCheckedPlanarContours(input: KJPlanarContourRequest, format: 'DXF' | 'KJD', units: string, options?: KJContourBackendOptions): Promise<KJCheckedContourExport>;"
+    },
+    {
       "name": "exportDrawingSvg",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -9843,6 +9851,14 @@
       "href": "./api/reference/#root-interface-kjchatrequestextensions",
       "anchor": "root-interface-kjchatrequestextensions",
       "summary": "export interface KJChatRequestExtensions { /** Explicit host opt-in for compatible providers. Valid JSON is not evidence of answer correctness. */ readonly response_format?: { readonly type: 'json_object'; }; readonly th"
+    },
+    {
+      "name": "KJCheckedContourExport",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjcheckedcontourexport",
+      "anchor": "root-interface-kjcheckedcontourexport",
+      "summary": "export interface KJCheckedContourExport { readonly format: 'DXF' | 'KJD'; readonly units: string; readonly data: string; readonly geometry: KJPlanarContourGeometry; readonly readback: KJPlanarReadbackReport; }"
     },
     {
       "name": "KJClockConstructor",

@@ -36,10 +36,10 @@
     "runtime/kjcore-rs/Cargo.toml": "0c9f4153046f58412cdb4e64e1d490859708df8498309ac09e4c8e5737c4b6c5",
     "runtime/kjcore-rs/Cargo.lock": "4459741374534bbb1e06beb0f51f96167b442fea290d354a0aa948b614dab074",
     "runtime/kjcore-rs/crates/kjcontour-wasm/Cargo.toml": "ef64300834b534b308527df2d486ae8cc4b747ce00002dab25c81b55179ddb02",
-    "runtime/kjcore-rs/crates/kjcontour-wasm/src/lib.rs": "d18b65a9b714fd4a0d2e895608873b306a21a366bce02bfc34fbd6131969cf76",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/lib.rs": "b9a4c638c7db851ae025157dfd119bef3cdef576129228b035faee7c9a5dbc30",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement.rs": "ad0c97ea3cb616ae740e1306a358db6a29c1a6034f1b8556d4a1420e46c89196",
-    "runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement_span.rs": "2e7c0f078189fe0500fa43168ec85cc1d750d06e1cd62d424771a4d53e8f2c82",
-    "runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement_events.rs": "2c0950760c51d7bf2be16dee08778f565099d8ccb268147f3366dbfc4c570db0",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement_span.rs": "accc78464e6a841450938e4a4484dd7b65a2150ee83b3372b1e32700eccde4cc",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement_events.rs": "9c7c8f54b4791b2d93244cbbf0c080869af2cff4c06916b9338b69762b715cf0",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/disks.rs": "a41e0b5a7d942b0e3f703506d1c69100da59714ac30200e71891289147a06e53",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/disk_clip.rs": "5793172fe328aa6baeba4a2b5a94936d2bd446bb196017a5ffa642d8fdb3b404",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/localization.rs": "44932060b504dc82a48979d835d19ab470b0634b4f924cc0bd6202465f6af416",
@@ -47,9 +47,9 @@
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/disk_separation.rs": "61aa03d1ef1a268e11e2d1839eb4e75691f0c3b70c3bd4581786e47a0855f991",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_depth.rs": "da609f08b356e2f3ff6b717214454d692438078faa667db371a938317a8f35b2",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard.rs": "5218910ec7ed5f242534216998ae23220d566d448fdab682feaf56d0b992f6ac",
-    "runtime/kjcore-rs/crates/kjcontour-wasm/src/writeback.rs": "62d81f216c04131e2fc2be2e41104f4d566c4b332e5575d580ef760746e818f4",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/writeback.rs": "69f8c118935bff246a8b287354ad7f6a774ef8f1ebc70595c5955c40c27a4181",
     "scripts/build-contour-wasm.mjs": "06083fbe087f2a3d446ca33cb9fead2ae323ae833abf2d56bd1a89ab48be57f1"
   },
   "licensesSha256": "b50533042045984033d7e201333ca47f32181145d5da814166fccfb59aa92f1d",
-  "sha256": "133e879aa8edbe7d0510a8e361a4bfa791c0f67b9c6c45a63e58d82265eeda38"
+  "sha256": "acaa439112ce2c38c4c353bf5740d262c30a35206ad4d63d82c724470fe4a81c"
 }

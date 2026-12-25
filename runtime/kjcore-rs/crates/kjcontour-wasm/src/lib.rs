@@ -745,13 +745,15 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
     let mut contours = Vec::with_capacity(output.len());
     let multiple = output.len() > 1;
     let mut frames = Vec::new();
+    let mut costs = Vec::new();
     for (mut pline, hole, used_error) in output {
         if (stable_area(&pline) < 0.0) != hole {
             pline.invert_direction_mut();
         }
         let before = pline.clone();
         let error = translate(&mut pline, origin[0], origin[1]);
-        max_error = max_error.max(add_translation_error(used_error, error, eps)?);
+        let cost = add_translation_error(used_error, error, eps)?;
+        max_error = max_error.max(cost);
         if before
             .iter_vertexes()
             .chain(pline.iter_vertexes())
@@ -769,7 +771,8 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
             let a = local.at(0);
             let exact = translate(&mut local, -a.x, -a.y) == 0.0;
             if offset_guard::conditioned_intersects(if exact { &local } else { &pline }, eps)
-                && (request.operation == "offset" || arrangement::self_crossing(&pline, &mut level)?)
+                && (request.operation == "offset"
+                    || arrangement::self_crossing(&pline, &mut level)?)
             {
                 return Err("World writeback produced a self-intersection".into());
             }
@@ -781,6 +784,7 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
             );
         }
         if multiple {
+            costs.push(cost);
             frames.push((before, pline.clone()));
         }
         let contour = output_contour(pline, hole, eps)?;
@@ -795,7 +799,15 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
         }
         contours.push(contour);
     }
-    writeback::verify(&frames, max_error, &mut level)?;
+    writeback::finish(
+        &mut frames,
+        &mut contours,
+        &costs,
+        &mut max_error,
+        &mut level,
+        eps,
+        request.operation == "offset" && request.distance.is_some_and(|d| d != 0.0),
+    )?;
     let mut area: f64 = contours.iter().map(|p| p.area).sum();
     if area == 0.0 {
         area = 0.0;

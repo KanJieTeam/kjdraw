@@ -485,6 +485,22 @@ fn exact_events(
     c: PlineVertex,
     end: PlineVertex,
 ) -> Result<Vec<XY>, String> {
+    contacts(a, b, c, end).map(|pair| pair.0)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Support {
+    Transverse,
+    Tangent,
+    Coincident,
+}
+
+pub(super) fn contacts(
+    a: PlineVertex,
+    b: PlineVertex,
+    c: PlineVertex,
+    end: PlineVertex,
+) -> Result<(Vec<XY>, Support), String> {
     let mut left = Edge::new(a, b)?;
     let mut right = Edge::new(c, end)?;
     if left.turn == 0 && right.turn != 0 {
@@ -492,7 +508,9 @@ fn exact_events(
     }
     let endpoints = [xy(a), xy(b), xy(c), xy(end)];
     let mut out = Vec::new();
+    let mut support = Support::Transverse;
     if left.same(&right) {
+        support = Support::Coincident;
         // Coincidence and collinearity: only endpoints lying on both
         // closed pieces are split events, including a one-point contact.
         for v in endpoints {
@@ -533,6 +551,9 @@ fn exact_events(
                 let radius = &dot(&left.l, &left.l) - &(&(&twice * &d(2.)) * &left.m);
                 let v = &dot(&h, &left.l) - &(&twice * &m);
                 let delta = &(&radius * &h2) - &v.sq();
+                if delta.sign == 0 {
+                    support = Support::Tangent;
+                }
                 if delta.sign >= 0 {
                     let p = minus(&scale(&h, &v), &scale(&left.l, &h2));
                     let q = perp(&h);
@@ -551,7 +572,7 @@ fn exact_events(
         }
     }
     out.sort_by(|a, b| a[0].total_cmp(&b[0]).then_with(|| a[1].total_cmp(&b[1])));
-    Ok(out)
+    Ok((out, support))
 }
 
 // Intervals around a two-component centre h+l. A failed test always

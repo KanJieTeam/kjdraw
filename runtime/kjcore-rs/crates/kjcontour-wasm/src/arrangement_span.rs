@@ -230,7 +230,6 @@ pub(super) fn inside_with_level(
     classify(mid.map(exact), ring, level, 3, || Probe::at(mid))
 }
 
-#[cfg(test)]
 pub(super) fn inside_span_with_level(
     a: PlineVertex,
     b: PlineVertex,

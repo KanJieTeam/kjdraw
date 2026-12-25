@@ -3,7 +3,7 @@
   "package": "@kanjieteam/kjdraw",
   "version": "1.1.1",
   "source": "packages/kjdraw-sdk/types",
-  "sourceDigest": "sha256:c0aab2f47838393d9673ad7d56cc9aefb1e06ef82e942882b5d87da1f8cbc03b",
+  "sourceDigest": "sha256:79d4251c02da3bba5390b7c7f5c9dd4e26f53435f63d28542ea88c00de8c13ce",
   "modules": [
     {
       "exportPath": "./planar-boundaries",
@@ -7499,6 +7499,13 @@
           "anchor": "root-function-explodeentity"
         },
         {
+          "name": "exportCheckedPlanarContours",
+          "kind": "function",
+          "declaration": "export declare function exportCheckedPlanarContours(input: KJPlanarContourRequest, format: 'DXF' | 'KJD', units: string, options?: KJContourBackendOptions): Promise<KJCheckedContourExport>;",
+          "source": "planar-export.d.ts",
+          "anchor": "root-function-exportcheckedplanarcontours"
+        },
+        {
           "name": "exportDrawingSvg",
           "kind": "function",
           "declaration": "export declare function exportDrawingSvg(document: KJDocument, options: KJSvgExportOptions): KJSvgDrawingExport;",
@@ -8876,6 +8883,13 @@
           "declaration": "export interface KJChatRequestExtensions {\n    /** Explicit host opt-in for compatible providers. Valid JSON is not evidence of answer correctness. */\n    readonly response_format?: {\n        readonly type: 'json_object';\n    };\n    readonly thinking?: {\n        readonly type: 'enabled' | 'disabled';\n        readonly keep?: 'all' | null;\n    };\n    readonly reasoning_effort?: 'low' | 'high' | 'max';\n    readonly enable_thinking?: boolean;\n    readonly tool_choice?: 'auto' | 'none' | 'required';\n    readonly parallel_tool_calls?: boolean;\n    readonly prompt_cache_key?: string;\n    readonly safety_identifier?: string;\n}",
           "source": "model-adapters.d.ts",
           "anchor": "root-interface-kjchatrequestextensions"
+        },
+        {
+          "name": "KJCheckedContourExport",
+          "kind": "interface",
+          "declaration": "export interface KJCheckedContourExport {\n    readonly format: 'DXF' | 'KJD';\n    readonly units: string;\n    readonly data: string;\n    readonly geometry: KJPlanarContourGeometry;\n    readonly readback: KJPlanarReadbackReport;\n}",
+          "source": "planar-export.d.ts",
+          "anchor": "root-interface-kjcheckedcontourexport"
         },
         {
           "name": "KJClockConstructor",

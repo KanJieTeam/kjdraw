@@ -82,7 +82,8 @@ is a sampled distance in drawing units. A failed check rejects the operation.
 Insufficient precision for certification leaves the result unverified.
 
 Cross-ring guards cover vertex collisions, straight edge contacts and supported
-disk relations. The separate readback check compares exact directed bulge cycles
+disk relations as well as mixed line/arc contacts and containment.
+The separate readback check compares exact directed bulge cycles
 after decoding. It cannot certify the source set or unrelated DXF attributes.
 The independent benchmark checks bounded synthetic families. No v0.1 run
 claims verified_exact. The offline CGAL reference is a separate process with
