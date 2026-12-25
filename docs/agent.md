@@ -50,8 +50,8 @@ For an automated handoff, report:
 The headless CLI can inspect and validate an artifact without opening the workbench:
 
 ```sh
-npx @kanjieteam/kjdraw@next inspect result.kjp
-npx @kanjieteam/kjdraw@next validate result.kjp
+npx @kanjieteam/kjdraw inspect result.kjp
+npx @kanjieteam/kjdraw validate result.kjp
 ```
 
 ## Host-owned controls

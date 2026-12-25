@@ -12,10 +12,10 @@ Open accepts DXF, KJD and KJP files, with a 20 MiB playground limit. KJP downloa
 
 ## Consume the SDK
 
-Install the current release candidate from npm's `next` channel:
+Install the stable release from npm.
 
 ```sh
-npm install @kanjieteam/kjdraw@next
+npm install @kanjieteam/kjdraw
 ```
 
 For checkout-based development, install the local package in your application:

@@ -18,11 +18,11 @@ KJDraw's core has no runtime npm dependencies. React and Vue are optional peer d
 
 | Intent | Command |
 | --- | --- |
-| Try the published release-candidate channel | `npm install @kanjieteam/kjdraw@next` |
+| Install the stable release | `npm install @kanjieteam/kjdraw` |
 | Check available version tags | `npm view @kanjieteam/kjdraw dist-tags` |
 | Install a built local checkout | `npm install /path/to/kjdraw/packages/kjdraw-sdk` |
 
-These source documents may describe APIs newer than the published `next` package. Check the resolved version with `npm list @kanjieteam/kjdraw` before using version-marked APIs. The npm `latest` tag is not a stable 1.0 release yet. For the documented candidate, clone the repository, run `npm install && npm run build:runtime && npm run build:types` there, then install its `packages/kjdraw-sdk` directory into your application. Pin an exact *published* version for reproducible builds.
+The default tag is `latest`. The prerelease tag `next` may be older. Check `npm list @kanjieteam/kjdraw` before using version-specific APIs and pin a published version for reproducible builds. To test unreleased changes, clone the repository, run `npm install && npm run build:runtime && npm run build:types` there and install the local package.
 
 ## Verify the installation {#verify-installation}
 
@@ -59,11 +59,11 @@ KJDraw 核心的 npm 运行时依赖为零。React、Vue 是可选 peer dependen
 
 | 目标 | 命令 |
 | --- | --- |
-| 试用已发布的候选版渠道 | `npm install @kanjieteam/kjdraw@next` |
+| 安装稳定版 | `npm install @kanjieteam/kjdraw` |
 | 查询可用版本标签 | `npm view @kanjieteam/kjdraw dist-tags` |
 | 安装已构建的本地源码 | `npm install /path/to/kjdraw/packages/kjdraw-sdk` |
 
-本源码文档可能包含比 npm `next` 包更新的 API。使用标注版本的 API 前，先运行 `npm list @kanjieteam/kjdraw` 核对实际安装版本。npm `latest` 标签目前也不是稳定 1.0。若需使用本文档对应的候选版，请克隆仓库，在仓库中运行 `npm install && npm run build:runtime && npm run build:types`，然后在你的应用里安装其 `packages/kjdraw-sdk` 目录。需要可复现构建时，锁定已经公开发布的确切版本。
+默认安装稳定版 `latest`。预发布标签 `next` 可能指向较旧的版本。使用特定版本的 API 前，请运行 `npm list @kanjieteam/kjdraw` 核对实际安装版本。需要可复现构建时，请锁定已发布的确切版本。若需测试尚未发布的功能，请克隆仓库，运行 `npm install && npm run build:runtime && npm run build:types` 后安装本地包。
 
 ## 验证安装 {#verify-installation}
 
