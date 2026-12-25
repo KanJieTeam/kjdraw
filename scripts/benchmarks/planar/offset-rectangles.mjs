@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto'
 import {readFileSync,writeFileSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
+import {measuredArea} from './identities.mjs'
 import {certifyNested} from './offset-clearance.mjs'
 import {runContourWasm} from '../../../packages/kjdraw-sdk/src/geometry/contour-wasm.js'
 
@@ -46,6 +47,22 @@ for(const row of nested()){
     const rings=out.contours.map(p=>({...p,closed:true,vertices:p.vertices.map(point)}))
     assert.equal(rings.length,request.contours.length)
     row.pairs=certifyNested(rings)
+    // The closed-form parallel body area of each ideal rectangle
+    // supplies a separate check, including in the widening cases.
+    let expected=0, budget=0
+    for (const [i,[a,b,c]] of request.contours.entries()) {
+      const side=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1])
+      const w=side(a,b), h=side(b,c), sign=i%2?-1:1, d=sign*request.distance
+      const area=d>0 ? w*h+2*d*(w+h)+Math.PI*d*d : (w+2*d)*(h+2*d)
+      const perimeter=2*(w+h)+(d>0 ? 2*Math.PI*d : 8*d)
+      const e=request.tolerance
+      budget+=perimeter*e+Math.PI*e*e+64*Number.EPSILON*area
+      expected+=sign*area
+    }
+    const integrated=rings.reduce((sum,r)=>sum+measuredArea(r.vertices),0)
+    row.areaError=Math.max(Math.abs(out.area-expected),Math.abs(integrated-expected))
+    row.areaBudget=budget
+    assert.ok(row.areaError<=budget,'parallel body area bound')
     // With two rings and positive distance, the gap widens. These cases
     // use ordinary offsets and get only the separate BigInt nesting test.
     if (rings.length!==2 || request.distance<0) {
@@ -61,13 +78,17 @@ for(const row of nested()){
 }
 assert.equal(rows.length,2520)
 assert.equal(digest(),wasmSha256)
-console.log(summary)
+const measured=rows.filter(r=>r.status==='checked')
+const area={aboveAbsoluteAreaTarget:measured.filter(r=>r.areaError>1e-7).length,
+  maxError:Math.max(0,...measured.map(r=>r.areaError)),maxBudgetFraction:Math.max(0,...measured.map(r=>r.areaError/r.areaBudget))}
+console.log(summary,area)
 const geometry=JSON.parse(execFileSync(process.env.KJDRAW_PYTHON || 'python',
   ['-B',fileURLToPath(new URL('./offset-grid.py',import.meta.url))],
   {input:JSON.stringify(critical),encoding:'utf8',windowsHide:true}))
 assert.equal(geometry.checked,critical.length)
+assert.equal(digest(),wasmSha256)
 console.log(geometry)
 if(process.argv[2])writeFileSync(process.argv[2],JSON.stringify({
-  schema:'kjdraw.rectangular-clearance.v1',wasmSha256,summary,geometry,rows,
+  schema:'kjdraw.rectangular-clearance.v1',wasmSha256,summary,geometry,area,rows,
 })+'\n',{flag:'wx'})
 if(summary.refused || summary.unproven)process.exitCode=1

@@ -119,7 +119,13 @@ area subject to the original absolute boundary budget. A tangentially
 moved vertex may move farther than that budget. The reported contribution
 is for the boundary as a set. A new vertex count or a small tangent
 discontinuity is possible. This path requires strictly separated boxes,
-sufficient corner room and representable support shifts. See the
+sufficient corner room and representable support shifts. The lattice
+solver tries up to 128 parallel supports using the primitive integer
+normal. It declines a primitive component greater than 2²⁰. On long
+sides, preserving the gap can preclude exact area matching. The kernel
+limits the fillet by support distance and checks the resulting area
+against a perimeter-scaled allowance. Absolute distance and area have
+different units. See the
 [clearance and distance checks](../scripts/benchmarks/planar/offset-clearance.md).
 
 For circular regions with horizontal or vertical diameters, exact endpoint

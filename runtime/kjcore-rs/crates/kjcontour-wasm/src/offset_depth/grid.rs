@@ -2,11 +2,108 @@
 use super::{exact_product, exact_sum, PlineSource, PlineSourceMut, Polyline, Rings};
 use crate::stable_area;
 
+// For a primitive lattice normal (a,b), all points at the smallest
+// inward projection satisfy a*i + b*j = -1. A Bezout pair gives one
+// solution. Adding multiples of (-b,a) moves only along the tangent.
+// This avoids scanning an arbitrary square in world-coordinate ULPs.
+fn lattice_pair(
+    u: f64,
+    v: f64,
+    h: f64,
+    step: f64,
+    eps: f64,
+    pad: f64,
+) -> Option<(f64, [[f64; 3]; 2])> {
+    let (mut d, mut r) = (u.abs(), v.abs());
+    while r != 0. {
+        (d, r) = (r, d % r);
+    }
+    if d == 0. || u.abs().max(v.abs()) > d * 1_048_576. {
+        return None;
+    }
+    let (a, b) = ((u / d) as i64, (v / d) as i64);
+    if exact_product(a as f64, d)? != u || exact_product(b as f64, d)? != v {
+        return None;
+    }
+    let (mut l, mut m) = (a, b);
+    let (mut p, mut q, mut s, mut t) = (1, 0, 0, 1);
+    while m != 0 {
+        let k = l / m;
+        (l, m) = (m, l % m);
+        (p, q) = (q, p - k * q);
+        (s, t) = (t, s - k * t);
+    }
+    if l.abs() != 1 {
+        return None;
+    }
+    let (i, j) = (-l * p, -l * s);
+    let stride = (a * a + b * b) as f64;
+    let unit = exact_product(d, step)?;
+    let offset = (a * j - b * i) as f64;
+    // A projection can be too close to the pad or have no admissible
+    // tangential shift on one side. Try successive parallel lattice
+    // lines, checking the actual dot product after construction.
+    for n in 1..=128 {
+        let dot = exact_product(unit, n as f64)?;
+        let normal = dot / h;
+        if normal >= eps {
+            break;
+        }
+        if normal <= pad {
+            continue;
+        }
+        let endpoint = |dir: f64| {
+            let first = ((3. * eps * h / unit - dir * offset * n as f64) / stride).ceil();
+            for k in [dir * first, dir * (first + 1.)] {
+                let x = exact_product(
+                    step,
+                    exact_sum((i * n) as f64, -exact_product(k, b as f64)?)?,
+                )?;
+                let y = exact_product(
+                    step,
+                    exact_sum((j * n) as f64, exact_product(k, a as f64)?)?,
+                )?;
+                if exact_sum(exact_product(u, x)?, exact_product(v, y)?)? != -dot {
+                    return None;
+                }
+                let tangent = dir * exact_sum(exact_product(u, y)?, -exact_product(v, x)?)? / h;
+                if (3. * eps..=12. * eps).contains(&tangent) {
+                    return Some([x, y, tangent]);
+                }
+            }
+            None
+        };
+        if let (Some(left), Some(right)) = (endpoint(-1.), endpoint(1.)) {
+            return Some((normal, [left, right]));
+        }
+    }
+    None
+}
+
+// For endpoints (a,s) and (t,a) in the two outward normal
+// coordinates, the centre must be strictly below both endpoints.
+// Then the tangent turns are convex and the arc stays behind
+// the two separated supports. C.n+R is the support on the arc.
+// Between joins the endpoint projections are concave, hence
+// their minima occur at wedge boundaries.
+fn support_cost(a: f64, s: f64, t: f64, k: f64, distance: f64, pad: f64) -> Option<f64> {
+    let b = (1. - k * k) / (4. * k);
+    let cx = (a + t) * 0.5 - b * (a - s);
+    let cy = (a + s) * 0.5 - b * (a - t);
+    if !(cx > pad && cy > pad && t - cx > pad && s - cy > pad) {
+        return None;
+    }
+    let r = (a - cx).hypot(s - cy);
+    let upper = cx.hypot(cy) + r;
+    let lower = a.min(cx.min(cy) + r);
+    Some(((upper - distance).abs().max((lower - distance).abs()) + pad).next_up())
+}
+
 // When an exact local rectangle strip vanishes on the world-coordinate
 // lattice, keep the sharp box at the limiting grid points. Move every
 // straight side of each rounded box strictly inside its limiting support.
-// Fillet endpoints may slide tangentially, while the common bulge preserves
-// ring area. The complete boundary displacement is bounded by support values.
+// Fillet endpoints may slide tangentially, while the common bulge targets
+// ring area subject to the boundary displacement budget. The complete boundary displacement is bounded by support values.
 pub(super) fn grid_fillets(
     input: &[Polyline],
     mut rings: Rings,
@@ -34,34 +131,7 @@ pub(super) fn grid_fillets(
             return Some(grid);
         }
     }
-    // An integer step tangent to U=(u,v) rotates to one tangent to
-    // V=(-v,u). Choose the same strictly negative normal displacement on
-    // both sides of each arc. All grid dot products are exact here.
-    let mut options: std::collections::BTreeMap<u64, [Option<[f64; 3]>; 2]> =
-        std::collections::BTreeMap::new();
-    let radius = ((10. * eps / step).ceil() as i32).min(80);
-    for i in -radius..=radius {
-        for j in -radius..=radius {
-            let (x, y) = (step * i as f64, step * j as f64);
-            let dot = exact_sum(exact_product(u, x)?, exact_product(v, y)?)?;
-            let normal = -dot / h;
-            if !(normal > pad && normal < eps) {
-                continue;
-            }
-            let t = exact_sum(exact_product(u, y)?, -exact_product(v, x)?)? / h;
-            if t.abs() < 3. * eps || t.abs() > 12. * eps {
-                continue;
-            }
-            let pair = options.entry((-dot).to_bits()).or_default();
-            let best = &mut pair[usize::from(t > 0.)];
-            if best.is_none_or(|b| t.abs() < b[2]) {
-                *best = Some([x, y, t.abs()]);
-            }
-        }
-    }
-    let (m, [left, right]) = options
-        .into_iter()
-        .find_map(|(dot, [a, b])| Some((f64::from_bits(dot) / h, [a?, b?])))?;
+    let (m, [left, right]) = lattice_pair(u, v, h, step, eps, pad)?;
     let a = h - m;
     for (src, (ring, hole, cost)) in input.iter().zip(&mut rings) {
         if ring.vertex_count() == 4 {
@@ -111,35 +181,50 @@ pub(super) fn grid_fillets(
                     hi = k;
                 }
             }
-            if err > 64. * f64::EPSILON * target || chosen == 0. {
+            // The ideal area target can lie beyond a quarter
+            // turn. In that case use the upper limit as the starting
+            // point for the constrained fit. Never emit an unchecked arc.
+            if !err.is_finite() || chosen == 0. {
                 return None;
             }
+            let cost_at = |k| support_cost(a, s[2], t[2], k, distance.abs(), pad);
+            // A long side may lose more area than a single circular
+            // corner can restore within the distance budget. Constrain
+            // the fit by the geometric budget before emitting any arc.
+            if cost_at(chosen).is_none_or(|e| e > eps) {
+                let center = 0.25 * eps;
+                let b = ((a + t[2]) * 0.5 - center) / (a - s[2]);
+                let mut low = 1. / ((4. * b * b + 1.).sqrt() + 2. * b);
+                if low >= chosen || cost_at(low)? > eps {
+                    return None;
+                }
+                let mut high = chosen;
+                for _ in 0..48 {
+                    let mid = (low + high) * 0.5;
+                    if cost_at(mid).is_some_and(|e| e <= eps) {
+                        low = mid;
+                    } else {
+                        high = mid;
+                    }
+                }
+                chosen = low;
+            }
+            *cost = cost_at(chosen)?;
             for i in (0..8).step_by(2) {
                 let p = ring.at(i);
                 ring.set(i, p.x, p.y, if *hole { -chosen } else { chosen });
             }
-            // In the two outward normal coordinates the new arc endpoints
-            // are (a,s) and (t,a). Their centre must be strictly below both
-            // endpoints. This keeps the tangent turns convex and the entire
-            // arc inside the two separated support lines.
-            let b = (1. - chosen * chosen) / (4. * chosen);
-            let cx = (a + t[2]) * 0.5 - b * (a - s[2]);
-            let cy = (a + s[2]) * 0.5 - b * (a - t[2]);
-            if cx <= pad || cy <= pad || t[2] - cx <= pad || s[2] - cy <= pad {
+            // For convex sets within Hausdorff distance e the area
+            // difference is at most P*e + pi*e² (parallel body formula).
+            // Compare to the limiting box rounded at h, allowing for the
+            // one-step change in radius and numerical area evaluation.
+            let e = *cost + (h - distance.abs());
+            let bound = (src.path_length() + 2. * std::f64::consts::PI * h) * e
+                + std::f64::consts::PI * e * e
+                + 64. * f64::EPSILON * target;
+            if (stable_area(ring).abs() - target).abs() > bound {
                 return None;
             }
-            let r = (a - cx).hypot(s[2] - cy);
-            // On an arc, the support is C.n+R. In the two intervening
-            // normal wedges the endpoint projections are concave so their
-            // minima occur on the wedge edges. The full circle supplies
-            // an upper bound for the entire normal quadrant.
-            let upper = cx.hypot(cy) + r;
-            let lower = a.min(cx.min(cy) + r);
-            *cost = ((upper - distance.abs())
-                .abs()
-                .max((lower - distance.abs()).abs())
-                + pad)
-                .next_up();
         }
         if *cost > eps {
             return None;
@@ -415,4 +500,28 @@ fn grid_transitions(
         return None;
     }
     Some(rings)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lattice_witnesses_are_exact_on_both_sides() {
+        let step = 2_f64.powi(-28);
+        for (u, v) in [(7., 24.), (-24., 7.), (-7., -24.), (24., -7.)] {
+            let (m, pair) = lattice_pair(u, v, 25., step, 1e-7, 1e-10).unwrap();
+            assert_eq!(m, step / 25.);
+            for (i, [x, y, t]) in pair.into_iter().enumerate() {
+                assert_eq!(u * x + v * y, -step);
+                assert_eq!((u * y - v * x) / 25., if i == 0 { -t } else { t });
+                assert!((3e-7..=1.2e-6).contains(&t));
+            }
+        }
+        let (m, _) = lattice_pair(7., 24., 25., step, 1e-7, 1e-9).unwrap();
+        assert!(m > 1e-9);
+        assert!(lattice_pair(7., 24., 25., step, 1e-7, 1e-7).is_none());
+        let (m, _) = lattice_pair(33., 56., 65., 2_f64.powi(-26), 1e-7, 6e-11).unwrap();
+        assert!(m > 2_f64.powi(-26) / 65.);
+    }
 }

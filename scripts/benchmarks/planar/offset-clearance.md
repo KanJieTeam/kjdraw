@@ -74,3 +74,17 @@ tolerance and the native reported displacement. The decimal measurement
 is not an interval proof. The inputs must be rectangles in nesting order
 with exactly representable side lengths. The output must alternate
 between sharp and rounded convex loops.
+
+## Reading the rectangular area results
+
+The rectangular driver now integrates the emitted lines and arcs and
+compares both this integral and the returned area with the analytic
+parallel-body formula. It also counts errors above 10⁻⁷ square units
+separately in `area.aboveAbsoluteAreaTarget`. That fixed target is strict
+in the original 1,440 direction cases. In the extended rectangular report
+the geometric area allowance for each convex ring is Pε + πε² with an
+additional 64 binary64 epsilons times its area for numerical evaluation.
+Here P is the ideal offset perimeter and ε the absolute distance tolerance.
+The two bounding parallel bodies give the outer and inner area bounds.
+Allowances add over alternating rings. A successful distance check alone
+does not establish any fixed absolute area target. Inspect both columns.

@@ -261,3 +261,26 @@ The additional rectangular stress driver passed 1,887 of 2,520, with
 approaching cases gave 5,971 strictly nested pairs and maximum measured
 support error below 9.964 × 10⁻⁸. The remaining 210 accepted cases widened.
 The finite lattice search can fail even when other solutions exist.
+
+## Longer rectangles and lattice projection
+
+WASM `26a1ee3d2ab9b9b3c1c2aca8bd33b859354a4778aef2b7b02a153d3addea6e1c`.
+The old square search could miss both admissible tangent positions near
+19 million for normal (7,24). A primitive normal and an integer Bézout
+solution now generate candidate pairs along parallel lattice lines.
+For (33,56) at 99 million, the first support lacks a valid pair, so the
+second support matters. Long sides may require limiting the area fit
+by the support distance. The solver checks convexity, distance, area
+allowance and the representability of the resulting vertices.
+
+Reproduce with the [rectangular driver](../scripts/benchmarks/planar/offset-clearance.md).
+All 2,520 cases passed strict nesting and the perimeter-scaled area
+check, up from 1,887 at `612ad056`. The 2,310 approaching cases passed
+continuous support checks with 8,610 strictly nested adjacent pairs.
+Maximum measured support error was 9.999546 × 10⁻⁸ or less at 10⁻⁷.
+Only 1,973 met a separate fixed area target of 10⁻⁷ square units.
+547 exceeded it, up to 0.00020105 square units. The original 1,440
+direction cases retained their fixed area threshold and passed.
+The 1,128 nested operations, 95 Rust tests, 127 targeted Node tests
+and five-track gates passed. Arbitrary concave inputs and unbounded
+lattice searches remain outside this construction.
