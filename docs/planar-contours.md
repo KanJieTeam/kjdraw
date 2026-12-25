@@ -110,6 +110,18 @@ line can cancel when signed coverage vanishes and source supports witness
 the collapse. Ambiguous joins and sub-tolerance survivors can be refused.
 See [nested offset checks](../scripts/benchmarks/planar/offset-depth.md).
 
+One binary64 step before a rectangular band closes, rounding to world
+coordinates can erase the gap. In a lossless orthogonal frame the kernel
+can search for representable inward shifts of the straight supports and
+move the fillet endpoints along those supports. Axis-aligned boxes may
+use three circular pieces per corner. The optimization targets filled
+area subject to the original absolute boundary budget. A tangentially
+moved vertex may move farther than that budget. The reported contribution
+is for the boundary as a set. A new vertex count or a small tangent
+discontinuity is possible. This path requires strictly separated boxes,
+sufficient corner room and representable support shifts. See the
+[clearance and distance checks](../scripts/benchmarks/planar/offset-clearance.md).
+
 For circular regions with horizontal or vertical diameters, exact endpoint
 shifts support disjoint disks or a circular shell with disjoint holes.
 The specialized construction permits at most one overlapping sibling per

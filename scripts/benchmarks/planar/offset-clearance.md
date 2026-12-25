@@ -1,0 +1,76 @@
+# Strict clearance for nested line and arc offsets
+
+Run on Node 22 from the root of a checkout with a built WASM.
+
+```sh
+node --test scripts/benchmarks/planar/offset-clearance.test.mjs
+node scripts/benchmarks/planar/offset-directions.mjs ../directions.json
+node scripts/benchmarks/planar/offset-clearance.mjs ../directions.json ../clearance.json
+```
+
+The checker replays all 480 `below` requests with the same WASM.
+Each distance lies one binary64 step below the collapse threshold.
+The mathematical gap on a critical straight side is strictly positive.
+A regularized difference of zero area still admits boundary contact.
+This test checks strict containment of every adjacent pair in the nesting
+chain. The raw geometry is retained with the input row numbers.
+
+## Witness
+
+Each endpoint and bulge must lift without rounding onto the integer grid
+of step 2⁻⁹⁶. All support tests use BigInt. Ring order uses the reported
+area as a hint only. The nesting proof itself uses directed boundaries.
+
+- Orient each ring counterclockwise and check that its chords form a strictly
+  convex polygon. Require outward minor arcs. Certify that the open arc
+  stays strictly between rays from the vertex mean to the two endpoints.
+  Every wedge belongs to a single edge. This proves simplicity and ensures
+  the polygon lies within the curved ring.
+- Prove that the entire next ring lies in the open interior half-plane of
+  each outer chord. Every such half-plane has support F. At arc endpoints
+  a and b let A and B be its values. With k the bulge and D the projection
+  of the clockwise chord normal onto the support gradient, write
+  M = (1−k²)(A+B) + 2kD. The rational arc has positive denominator and
+  numerator A(1+k²)(1−t)² + M(1−t)t + B(1+k²)t². For A,B positive,
+  strict positivity on [0,1] is equivalent to M ≥ 0 or
+  M² < 4AB(1+k²)². Each wedge test has one zero endpoint, one positive
+  endpoint and requires M ≥ 0.
+- To quantify clearance, move each supporting line inward by a power of
+  two times the L1 norm of its normal in the support equation.
+  The L1 norm bounds the Euclidean norm from above. Repeating the strict
+  tests yields a conservative lower bound of 2^`clearancePower` drawing
+  units. It is capped at 1. A null exponent means only the strict test
+  was successful at the available grid resolution.
+
+This proves separation and nesting of the emitted rings for this family.
+It does not certify deviation from the ideal offset, curvature preservation
+or arbitrary nonconvex contours. A refused operation and an inconclusive
+certificate are separate nonpassing outcomes. The process exits nonzero
+for either. Output files must be new.
+
+## Independent support distances
+
+With Python 3 available, run the following commands from the same root.
+
+```sh
+node scripts/benchmarks/planar/offset-grid.mjs ../directions.json
+node scripts/benchmarks/planar/offset-rectangles.mjs ../rectangles.json
+```
+
+The first driver checks 216 approaching large-coordinate bands. The second
+generates 2,520 off-center rectangles in ten directions with two to seven
+alternating rings, unequal side lengths and cyclic reindexing. It retains
+all refusals and exits nonzero for any refusal or unproven result.
+The 210 widening two-ring cases use the strict nesting check alone.
+
+For the remaining approaching cases the Python verifier derives outward
+normal intervals of the emitted convex boundary. On each interval pair
+the support difference is a dot product with a unit normal plus a radius
+difference. Its extrema occur at interval endpoints or a stationary
+normal parallel to the center displacement. The checker uses rational
+comparisons for incidence, convexity and nesting, and 80-digit decimal
+arithmetic for the error measurement. It checks both the requested
+tolerance and the native reported displacement. The decimal measurement
+is not an interval proof. The inputs must be rectangles in nesting order
+with exactly representable side lengths. The output must alternate
+between sharp and rounded convex loops.

@@ -402,10 +402,13 @@ impl Frame {
     }
 }
 
+mod grid;
+
 // Conservative construction strictly before contact. For separated
 // rectangles, offsets act independently up to the first support collision.
 fn before_contact(
     input: &[Polyline],
+    origin: [f64; 2],
     local: &[Polyline],
     distance: f64,
     eps: f64,
@@ -516,6 +519,17 @@ fn before_contact(
             break;
         }
         if let Some(result) = build(1. - 2_f64.powi(-k), charge) {
+            if result.iter().any(|(p, _, _)| {
+                p.iter_vertexes().any(|a| {
+                    exact_sum(a.x, origin[0]).is_none() || exact_sum(a.y, origin[1]).is_none()
+                })
+            }) {
+                if let Some(grid) = build(1., 0.)
+                    .and_then(|base| grid::grid_fillets(input, base, origin, distance, eps, u, v))
+                {
+                    return Some(grid);
+                }
+            }
             return Some(result);
         }
     }
@@ -585,7 +599,7 @@ pub(super) fn reframe(
                         *level = 4;
                         return Some(Ok(out));
                     }
-                } else if let Some(out) = before_contact(input, &local, distance, eps, &f) {
+                } else if let Some(out) = before_contact(input, origin, &local, distance, eps, &f) {
                     *level = 4;
                     return Some(Ok(out));
                 }
@@ -932,6 +946,45 @@ mod tests {
                     let holes = result.contours.iter().filter(|r| r.hole).count();
                     let expected = if change < d { (3, 1) } else { (5, 0) };
                     assert_eq!((result.contours.len(), holes), expected);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn directed_world_fillets_preserve_open_bands_and_turns() {
+        let rects = [[-6., -6., 6., 6.], [-4., -4., 4., 4.], [-2., -2., 2., 2.]];
+        for (u, v, h) in [
+            (3., 4., 5_f64),
+            (-4., 3., 5.),
+            (5., -12., 13.),
+            (-8., -15., 17.),
+            (7., 24., 25.),
+            (20., 21., 29.),
+            (0., 5., 5.),
+            (5., 0., 5.),
+        ] {
+            for dir in [-1., 1.] {
+                let g = offset(angled(&rects, u, v, 99_000_000.), dir * h.next_down()).unwrap();
+                assert_eq!(g.contours.len(), 3);
+                assert_eq!(g.contours.iter().filter(|p| p.hole).count(), 1);
+                let expected = if dir < 0. {
+                    8. - std::f64::consts::PI
+                } else {
+                    188. + 2. * std::f64::consts::PI
+                };
+                assert!((g.area - expected * h * h).abs() < 1e-7);
+                let validation = g.validation.unwrap();
+                assert!(
+                    validation.max_translation_error > 0.
+                        && validation.max_translation_error <= 1e-7
+                );
+                for p in g.contours {
+                    for [_, _, k] in p.vertices {
+                        if k != 0. {
+                            assert_eq!(k < 0., p.hole);
+                        }
+                    }
                 }
             }
         }

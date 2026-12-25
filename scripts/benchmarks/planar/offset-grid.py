@@ -1,0 +1,166 @@
+"""Independent convex support checks for separated nested rectangular offsets.
+
+Accept [request, output] pairs on stdin, with raw output contours. The
+requests must have rectangular nested source loops, listed outside first.
+"""
+
+from decimal import Decimal, getcontext
+from fractions import Fraction as F
+import json
+import sys
+
+if not __debug__:
+    raise RuntimeError("Assertions are required")
+getcontext().prec = 80
+
+
+def add(p, q):
+    return (p[0] + q[0], p[1] + q[1])
+
+
+def sub(p, q):
+    return (p[0] - q[0], p[1] - q[1])
+
+
+def times(x, p):
+    return (x * p[0], x * p[1])
+
+
+def dot(p, q):
+    return p[0] * q[0] + p[1] * q[1]
+
+
+def cross(p, q):
+    return p[0] * q[1] - p[1] * q[0]
+
+
+def on(a, b, n):
+    return cross(a, n) >= 0 and cross(n, b) >= 0
+
+
+def dec(v):
+    return Decimal(v.numerator) / Decimal(v.denominator)
+
+
+def edge(p, q, k):
+    d = sub(q, p)
+    if not k:
+        n = (d[1], -d[0])
+        return (p, F(0), n, n)
+    assert 0 < k < 1
+    c = add(times(F(1, 2), add(p, q)), times((1 - k * k) / (4 * k), (-d[1], d[0])))
+    a, b = sub(p, c), sub(q, c)
+    assert dot(a, a) == dot(b, b) and cross(a, b) > 0
+    return c, dot(a, a), a, b
+
+
+def boundary(ring):
+    rows = ring["vertices"]
+    vertices = [(F(x), F(y)) for x, y, k in rows]
+    out = []
+    for i, (_, _, k) in enumerate(rows):
+        p, q = vertices[i], vertices[(i + 1) % len(rows)]
+        out.append(edge(q, p, -F(k)) if ring["hole"] else edge(p, q, F(k)))
+    if ring["hole"]:
+        out.reverse()
+        vertices = [vertices[0], *vertices[:0:-1]]
+    # The outward normals of a convex loop turn positively exactly once.
+    spans = []
+    for i, (c, r, a, b) in enumerate(out):
+        last = out[i - 1][3]
+        assert cross(last, a) >= 0 and (cross(last, a) > 0 or dot(last, a) > 0)
+        spans.append((vertices[i], F(0), last, a))
+        if r:
+            spans.append((c, r, a, b))
+    assert sum(a[1] <= 0 < b[1] for _, _, a, b in spans) == 1
+    return spans
+
+
+def separate(outer, inner):
+    # One of each adjacent pair is sharp. It suffices to check its face
+    # halfplanes against the other shape or all its vertices strictly
+    # inside the other shape, respectively.
+    if not any(r for _, r, _, _ in outer):
+        for p, _, _, n in outer:
+            for c, r, a, b in inner:
+                if r and not on(a, b, n):
+                    continue
+                d = dot(sub(p, c), n)
+                assert d > 0 and d * d > r * dot(n, n)
+    else:
+        for p, r0, _, _ in inner:
+            assert not r0
+            for c, r, a, b in outer:
+                d = sub(p, c)
+                for n in [a, b]:
+                    x = dot(d, n)
+                    assert x < 0 or x * x < r * dot(n, n)
+                if r and on(a, b, d):
+                    assert dot(d, d) < r
+
+
+def deviation(source, spans, distance):
+    # On each intersected cone of support normals the difference is
+    # delta.n + R1 - R0. Check endpoints and both stationary directions.
+    points = [tuple(map(F, v["point"][:2])) for v in source["vertices"]]
+    assert len(points) == 4
+    if distance < 0:
+
+        def inset(i):
+            p = points[i]
+            for j in [(i + 1) % 4, (i - 1) % 4]:
+                v = sub(points[j], points[i])
+                length = F(dec(dot(v, v)).sqrt())
+                assert length * length == dot(v, v)
+                p = add(p, times(-distance / length, v))
+            return p
+
+        points = [inset(i) for i in range(4)]
+    r0 = dec(max(distance, F(0)))
+    peak = Decimal(0)
+    for i, p in enumerate(points):
+        u, v = sub(p, points[i - 1]), sub(p, points[(i + 1) % 4])
+        if cross(u, v) < 0:
+            u, v = v, u
+        for c, r, a, b in spans:
+            delta = sub(c, p)
+            for n in (a, b, u, v, delta, times(-1, delta)):
+                if not on(a, b, n) or not on(u, v, n) or not dot(n, n):
+                    continue
+                error = dec(dot(n, delta)) / dec(dot(n, n)).sqrt() + dec(r).sqrt() - r0
+                peak = max(peak, abs(error))
+    return peak
+
+
+def verify(cases):
+    checked = 0
+    pairs = 0
+    peak = Decimal(0)
+    for request, output in cases:
+        sources = request["contours"]
+        rings = sorted(output["contours"], key=lambda r: -abs(r["area"]))
+        assert len(rings) == len(sources)
+        last = None
+        for i, (source, ring) in enumerate(zip(sources, rings)):
+            assert ring["hole"] == bool(i % 2)
+            spans = boundary(ring)
+            if last:
+                separate(last, spans)
+                pairs += 1
+            last = spans
+            d = F(request["distance"]) * (-1 if ring["hole"] else 1)
+            error = deviation(source, spans, d)
+            peak = max(peak, error)
+            assert error <= Decimal(request["tolerance"]), (i, error)
+            if output.get("validation"):
+                assert error <= Decimal(output["validation"]["maxTranslationError"]), (
+                    i,
+                    error,
+                    output["validation"],
+                )
+        checked += 1
+    return dict(checked=checked, strictPairs=pairs, maxError=float(peak))
+
+
+if __name__ == "__main__":
+    print(json.dumps(verify(json.load(sys.stdin))))

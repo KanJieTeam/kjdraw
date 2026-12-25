@@ -242,3 +242,22 @@ Of 1,968, 1,440 certified exactly and 528 differed in at least one open
 cell. No translated negative control certified. The full mixed corpus
 passes tolerance checks only. See [limits](planar-contours.md#mixed-line-and-arc-booleans).
 The Rust suite passed 93 tests and the focused Node run passed 124.
+
+## World-coordinate bands below the first collapse
+
+WASM `8fd5be920cb17554924aab27161ee9a46ccd2e334d01ea7ee70d7a828f8bedbb`.
+See [reproduction and limits](../scripts/benchmarks/planar/offset-clearance.md).
+At a distance one binary64 step below contact a valid local solution
+can round onto its neighbor near 99 million. Directed support shifts
+and native circular fillets resolved all 216 previous refusals.
+The direction corpus passed 1,440/1,440. The 480 pre-contact rows
+had 1,152 strictly nested adjacent pairs. The separate high-precision
+support check on 216 cases measured maximum error 8.820 × 10⁻⁸ or less
+against a 10⁻⁷ budget. The 1,128 nested operations, 94 Rust and
+127 focused Node tests passed, as did the five-track gates.
+
+The additional rectangular stress driver passed 1,887 of 2,520, with
+633 refusals and zero inconclusive nesting results. Its 1,677 accepted
+approaching cases gave 5,971 strictly nested pairs and maximum measured
+support error below 9.964 × 10⁻⁸. The remaining 210 accepted cases widened.
+The finite lattice search can fail even when other solutions exist.
