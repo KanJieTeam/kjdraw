@@ -113,7 +113,12 @@ WASM, adapter, CGAL executable and fixture hashes.
 A verified check is finite evidence. Sampling can miss a local deviation.
 The challenge does not establish exact symmetric difference, complete
 self-intersection detection or validity for arbitrary input. A nonempty
-sliver below the minimum writable edge length can lead to an explicit
+sliver can have a straight side shorter than tolerance. For short lines
+in either result, the current driver additionally requires exact set
+agreement against the original binary64 operands. It retains the original
+area, reference, topology and distance checks and records shortLineProof.
+Short arcs and zero lengths still fail the output length check.
+A sliver with unresolvable endpoints can lead to an explicit
 refusal. It remains outside checked coverage. Treat this separately from
 a wrong result returned as successful.
 

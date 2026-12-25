@@ -2,6 +2,7 @@
 // still round two distinct algebraic endpoints onto one binary64 coordinate.
 import assert from 'node:assert/strict'
 import {judge} from './mixed-check.mjs'
+import {certifyPlanarBoolean} from '../../../packages/kjdraw-sdk/src/planar-contours.js'
 
 export function oracleIssue(request,answer) {
   return judge(request,answer,answer).errors.oracle
@@ -79,14 +80,19 @@ export function regroup(reference,contours) {
 }
 
 export function assess(f,reference,engine) {
-  let verdict=judge(f.oracle,reference,engine)
+  const ring=vertices=>({closed:true,vertices:vertices.map(([x,y,k])=>({point:[x,y,0],bulge:k}))})
+  const certify=()=>certifyPlanarBoolean({
+    operation:f.request.operation, tolerance:f.request.tolerance,
+    contours:f.request.contours.map(ring),
+  },engine.contours.map(({vertices,hole})=>({...ring(vertices),hole})))
+  let verdict=judge(f.oracle,reference,engine,certify)
   if(verdict.errors.oracle) return {status:'oracle_unresolved',...verdict}
   if(engine.refusal) return {status:'refused',...verdict}
   if(engine.error) return {status:'engine_error',...verdict}
   if(verdict.errors.mismatch?.includes('topology')) {
     const alternate=regroup(reference,engine.contours)
     if(alternate) {
-      const result=judge(f.oracle,alternate,engine)
+      const result=judge(f.oracle,alternate,engine,certify)
       if(!Object.keys(result.errors).length) verdict={...result,rawMismatch:verdict.errors.mismatch,
         representation:'all directed edges regrouped at shared exact vertices'}
     }

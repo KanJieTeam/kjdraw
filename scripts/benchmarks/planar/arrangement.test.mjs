@@ -107,3 +107,38 @@ test('tight replay changes only the tolerance of the fixed 32 short-edge cases',
     assert.deepEqual({...f.oracle,tolerance:1e-7},standard.oracle)
   }
 })
+
+// Keep all original tolerances. An exactly represented result can
+// contain a nonzero straight chord shorter than the sampling tolerance.
+test('positive sub-tolerance lines need exact set agreement and the full reference checks',async()=>{
+  const {judge}=await import('./mixed-check.mjs')
+  let count=0
+  for(const f of fixtures) {
+    if(f.family!=='line-line-cross' || f.request.operation==='union') continue
+    const {scale:s,origin:o}=f, h=2**-25
+    const cap=[[-4*s,0,0],[4*s,0,1]]
+    const thin=[[-2*s,0,0],[2*s,0,0],[2*s,h,0],[-2*s,h,0]]
+    const cut=[[-4*s,0,0],[-2*s,0,0],[-2*s,h,0],[2*s,h,0],[2*s,0,0],[4*s,0,1]]
+    const intersection=f.request.operation==='intersection'
+    const area=intersection ? 4*s*h : 8*Math.PI*s*s-4*s*h
+    const engine=points=>({area,contours:[{hole:false,vertices:points.map(([x,y,k])=>[x+o,y-o,k])}]})
+    const correct=engine(intersection?thin:cut)
+    const oracle={id:f.oracle.id,ok:true,exteriors:1,holes:0,...correct}
+    assert.equal(f.request.tolerance,1e-7)
+    assert.equal(judge(f.oracle,oracle,correct).errors.engine,'collapsed segment')
+    const result=assess(f,oracle,correct)
+    assert.equal(result.status,'verified_checked',f.id)
+    assert.equal(result.shortLineProof.status,'verified_exact')
+    const forged=structuredClone(correct)
+    for(const p of forged.contours[0].vertices)p[1]+=2**-26
+    const omitted=intersection?{area:0,contours:[]}:engine(cap)
+    const wrongArea={...correct,area:area+1}
+    const shortArc=structuredClone(correct)
+    shortArc.contours[0].vertices[1][2]=0.5
+    for(const bad of [forged,omitted,wrongArea,shortArc]){
+      assert.equal(assess(f,oracle,bad).status,'silent_wrong',f.id)
+    }
+    count++
+  }
+  assert.equal(count,32)
+})

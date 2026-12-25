@@ -221,3 +221,24 @@ This stricter test does not revise the historical tolerance scores.
 The earlier 6,300 exact cases and their negative controls passed again.
 The five-track run passed its gates. These checks neither certify offsets
 nor establish a uniform bound for the 576 differing results.
+
+## Single tangencies and positive short Boolean spans
+
+WASM `e9dcfa9854f6a4dc7047fb90a342cc1b94b257baa003df9bec42886817d81d82`.
+Repeat the mixed arrangement, exact arrangement and orthogonal drivers
+on the same original requests. The 1,968 mixed and 120 orthogonal cases
+passed the CGAL checks with zero refusals. The 32 previously refused
+mixed cases also received zero symmetric difference certificates, at
+10⁻⁷ and with no tolerance retry. A separate 10⁻⁸ replay passed 32/32.
+The short-line rule adds a mandatory exact comparison for either side
+of the reference check. It rejected 128 mutations including a half-strip
+translation and a missing strip. Input minimum length remains unchanged.
+
+At isolated tangencies, restoring the source arc avoids approximating
+the contact with two rounded bulges. Retaining explicit junctions at
+multiple contacts preserves pinch decomposition. Compared with
+`b65322c6`, 48 tangent results and 32 thin regions newly certified.
+Of 1,968, 1,440 certified exactly and 528 differed in at least one open
+cell. No translated negative control certified. The full mixed corpus
+passes tolerance checks only. See [limits](planar-contours.md#mixed-line-and-arc-booleans).
+The Rust suite passed 93 tests and the focused Node run passed 124.

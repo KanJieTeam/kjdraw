@@ -321,19 +321,75 @@ fn check_straight_ring(p: &Polyline, level: &mut u8) -> Result<(), String> {
     Ok(())
 }
 
+// A positive Boolean strip may have two very short sides. Accept a short
+// straight span only if a source segment contains it and each end is either
+// a source vertex or an exact transverse intersection on another segment.
+// This certificate uses the lossless local input, before any arc splitting.
+fn anchored_span(
+    a: PlineVertex,
+    b: PlineVertex,
+    request: &Request,
+    level: &mut u8,
+    budget: &mut usize,
+) -> bool {
+    if a.bulge != 0. || (a.x == b.x && a.y == b.y) || request.operation == "offset" {
+        return false;
+    }
+    let mut support = false;
+    let mut fixed = [false; 2];
+    for ring in &request.contours {
+        for (i, &[x, y, k]) in ring.iter().enumerate() {
+            if *budget == 0 {
+                return false;
+            }
+            *budget -= 1;
+            let [u, v, _] = ring[(i + 1) % ring.len()];
+            let l = PlineVertex::new(x, y, 0.);
+            let r = PlineVertex::new(u, v, 0.);
+            let mut on = [false; 2];
+            for (j, p) in [a, b].into_iter().enumerate() {
+                fixed[j] |= p.x == x && p.y == y;
+                on[j] = k == 0.
+                    && x.min(u) <= p.x
+                    && p.x <= x.max(u)
+                    && y.min(v) <= p.y
+                    && p.y <= y.max(v)
+                    && turn(l, r, p, level).is_eq();
+            }
+            if on[0] && on[1] {
+                support = true;
+            } else if on[0] && !turn(l, r, b, level).is_eq() {
+                fixed[0] = true;
+            } else if on[1] && !turn(l, r, a, level).is_eq() {
+                fixed[1] = true;
+            }
+        }
+    }
+    support && fixed[0] && fixed[1]
+}
+
 fn check_world_ring(
     p: &Polyline,
     before: &Polyline,
     level: &mut u8,
     eps: f64,
-) -> Result<(), String> {
+    mut proof: Option<(&Request, &mut usize)>,
+) -> Result<bool, String> {
+    let mut short = false;
     let n = p.vertex_count();
     for i in 0..n {
         let j = (i + 1) % n;
         let k = (i + 2) % n;
         let (a, b, c) = (p.at(i), p.at(j), p.at(k));
         if (a.x - b.x).hypot(a.y - b.y) <= eps {
-            return Err("World writeback collapsed a boundary edge".into());
+            let certified = proof.as_mut().is_some_and(|(request, budget)| {
+                (a.x != b.x || a.y != b.y)
+                    && anchored_span(before.at(i), before.at(j), request, level, budget)
+            });
+            if !certified {
+                return Err("World writeback collapsed a boundary edge".into());
+            }
+            short = true;
         }
         if a.bulge == 0.0
             && b.bulge == 0.0
@@ -342,7 +398,7 @@ fn check_world_ring(
             return Err("World writeback changed a straight boundary turn".into());
         }
     }
-    Ok(())
+    Ok(short)
 }
 
 fn offset_regions(
@@ -746,6 +802,7 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
     let multiple = output.len() > 1;
     let mut frames = Vec::new();
     let mut costs = Vec::new();
+    let mut proof_budget = 250_000;
     for (mut pline, hole, used_error) in output {
         if (stable_area(&pline) < 0.0) != hole {
             pline.invert_direction_mut();
@@ -761,7 +818,10 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
         {
             return Err("Result outside writeback coordinate bounds".into());
         }
-        check_world_ring(&pline, &before, &mut level, eps)?;
+        // A zero total cost means all coordinates survived writeback exactly.
+        let proof =
+            (cost == 0. && request.operation != "offset").then_some((&request, &mut proof_budget));
+        let short = check_world_ring(&pline, &before, &mut level, eps, proof)?;
         if pline.iter_vertexes().all(|v| v.bulge == 0.0) {
             check_straight_ring(&pline, &mut level)?;
         } else {
@@ -770,7 +830,8 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
             let mut local = pline.clone();
             let a = local.at(0);
             let exact = translate(&mut local, -a.x, -a.y) == 0.0;
-            if offset_guard::conditioned_intersects(if exact { &local } else { &pline }, eps)
+            if (short
+                || offset_guard::conditioned_intersects(if exact { &local } else { &pline }, eps))
                 && (request.operation == "offset"
                     || arrangement::self_crossing(&pline, &mut level)?)
             {

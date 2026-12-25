@@ -243,17 +243,30 @@ fn stitch(spans: &[Span], edges: &[Edge]) -> Result<Output, String> {
         }
         // Tangencies along an unswitched edge do not need to introduce a
         // tiny sub-arc. Restore that source interval, including across index 0.
+        // Even at a multi-way contact the directed walk already chose its
+        // successor. An extra vertex would round an exact parent semicircle
+        // into two different circles at a tangent, creating a gap or lens.
         let pivot = (0..path.len())
             .find(|&j| path[j].edge != path[(j + path.len() - 1) % path.len()].edge)
             .ok_or("Degenerate arrangement result cycle")?;
         path.rotate_left(pivot);
+        // Retain explicit junctions for repeated contacts. These can
+        // enclose holes between the walks or mark a pinch that the later
+        // simple-cycle decomposition must cut. A single isolated contact
+        // needs no vertex if the walk continues on the same parent.
+        let multiple = path
+            .iter()
+            .filter(|s| outgoing[&key(s.to)].len() > 1)
+            .take(2)
+            .count()
+            == 2;
         let mut p = Polyline::new_closed();
         let mut j = 0;
         while j < path.len() {
             let first = path[j];
             let mut end = j;
             while end + 1 < path.len()
-                && outgoing[&key(path[end].to)].len() == 1
+                && (!multiple || outgoing[&key(path[end].to)].len() == 1)
                 && path[end + 1].edge == first.edge
                 && path[end].hi == path[end + 1].lo
             {
@@ -411,6 +424,29 @@ mod tests {
         ]
     }
     #[test]
+    fn short_boolean_segments_need_exact_endpoints() {
+        let gap = 2.0_f64.powi(-25);
+        let cutter = vec![[-2., -3., 0.], [2., -3., 0.], [2., gap, 0.], [-2., gap, 0.]];
+        let strip = op(arch(), cutter.clone(), "intersection");
+        assert_eq!(strip.area, 4. * gap);
+        let req = Request {
+            operation: "intersection".into(),
+            contours: vec![arch(), cutter],
+            tolerance: 1e-7,
+            distance: None,
+        };
+        let test = |x, y, k| {
+            let a = super::PlineVertex::new(2., gap, k);
+            let b = super::PlineVertex::new(x, y, 0.);
+            crate::anchored_span(a, b, &req, &mut 2, &mut 100)
+        };
+        assert!(test(2., 0., 0.));
+        assert!(!test(2., gap, 0.));
+        assert!(!test(2., gap * 0.5, 0.));
+        assert!(!test(2_f64.next_up(), 0., 0.));
+        assert!(!test(2., 0., 1.));
+    }
+    #[test]
     fn a_gap_never_creates_a_tangent_vertex() {
         let gap = 2.0_f64.powi(-25);
         let r = op(arch(), upper(4. + gap), "union");
@@ -422,7 +458,9 @@ mod tests {
         assert!(op(arch(), upper(4. + gap), "intersection")
             .contours
             .is_empty());
-        assert_eq!(op(arch(), upper(4.), "union").contours.len(), 2);
+        let tangent = op(arch(), upper(4.), "union");
+        assert_eq!(tangent.contours.len(), 2);
+        assert!(tangent.contours.iter().any(|r| r.vertices == arch()));
         let lens = op(arch(), upper(4. - gap), "intersection");
         assert_eq!(lens.contours.len(), 1);
         assert!(lens.area > 0. && lens.area < 1e-9);

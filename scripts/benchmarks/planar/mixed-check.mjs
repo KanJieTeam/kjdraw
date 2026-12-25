@@ -2,7 +2,7 @@
 // world-coordinate rounding at every probe. No KJDraw helper is imported.
 import assert from 'node:assert/strict'
 
-function inspect(contours, [ox,oy], tolerance) {
+function inspect(contours, [ox,oy], tolerance, exactLines) {
   assert.ok(Array.isArray(contours), 'missing contours')
   const segments = []
   let holes = 0, area = 0, perimeter = 0, arcs = 0
@@ -16,7 +16,7 @@ function inspect(contours, [ox,oy], tolerance) {
     for (const [i,[x,y,k]] of vertices.entries()) {
       const [u,v] = vertices[(i+1) % vertices.length]
       const dx = u-x, dy = v-y, length = Math.hypot(dx,dy)
-      assert.ok(length > tolerance,'collapsed segment')
+      assert.ok(length > tolerance || (exactLines && k===0 && length>0),'collapsed segment')
       signed += ((x-ox)*(v-oy) - (y-oy)*(u-ox))/2
       const a = 4*Math.atan(k)
       const e = {x:x-ox, y:y-oy, dx, dy, k, hole, length}
@@ -78,10 +78,20 @@ function directed(from,to) {
   return max
 }
 
-export function judge(request, oracle, output) {
+// A tiny reference *line* also needs a check when the engine deleted
+// it. CGAL may split arcs at their extrema, so those reference pieces
+// do not themselves imply a short line. Engine arcs keep the old floor.
+function hasShortLine(contours,tolerance) {
+  return contours.some(({vertices:v})=>v.some(([x,y,k],i)=>{
+    const [u,w]=v[(i+1)%v.length]
+    return k===0 && Math.hypot(u-x,w-y)<=tolerance
+  }))
+}
+
+export function judge(request, oracle, output, certifyShortLines) {
   const {id,tolerance,contours} = request
   const anchor = contours[0][0]
-  let expected, actual
+  let expected, actual, shortLineProof
   const errors = {}
   try {
     assert.equal(oracle.id,id,'CGAL id mismatch')
@@ -97,7 +107,12 @@ export function judge(request, oracle, output) {
     else {
       assert.ok(!output.error,output.error)
       assert.ok(Number.isFinite(output.area) && output.area >= 0,'invalid area')
-      actual = inspect(output.contours,anchor,tolerance)
+      if (certifyShortLines && !errors.oracle &&
+          (hasShortLine(output.contours,tolerance) || hasShortLine(oracle.contours,tolerance))) {
+        shortLineProof=certifyShortLines()
+        assert.equal(shortLineProof.status,'verified_exact','uncertified short line')
+      }
+      actual = inspect(output.contours,anchor,tolerance,shortLineProof?.status==='verified_exact')
     }
   } catch (err) { errors.engine = err.message }
   if (errors.oracle || errors.engine || errors.refusal) return {errors}
@@ -112,7 +127,7 @@ export function judge(request, oracle, output) {
   if (!(forward <= tolerance)) failures.push('engine to CGAL')
   if (!(reverse <= tolerance)) failures.push('CGAL to engine')
   if (failures.length) errors.mismatch = failures
-  return {errors,areaError,integralError,areaBudget,forward,reverse,
+  return {errors,...(shortLineProof?{shortLineProof}:{}),areaError,integralError,areaBudget,forward,reverse,
     arcs:actual.arcs,holes:actual.holes,exteriors:actual.exteriors}
 }
 

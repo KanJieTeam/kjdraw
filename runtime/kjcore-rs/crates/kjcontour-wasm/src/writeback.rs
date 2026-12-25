@@ -522,7 +522,7 @@ pub(super) fn finish(
             continue;
         }
         let mut attempt = (*level).max(3);
-        if check_world_ring(&moved, &frames[i].0, &mut attempt, eps).is_err()
+        if check_world_ring(&moved, &frames[i].0, &mut attempt, eps, None).is_err()
             || stable_area(&moved) <= eps * eps
             || stable_area(&moved) != stable_area(&frames[i].1)
             || offset_guard::conditioned_intersects(&moved, eps)

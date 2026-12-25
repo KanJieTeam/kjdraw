@@ -50,7 +50,18 @@ The event solver filters pairs using bounded two-component arithmetic.
 Ambiguous events use dyadic coefficients and quadratic roots. Classification
 uses interval tests with exact rational probes on the parent curve. Split parameters, arc bulges, areas and output
 coordinates still round. Degeneracies can be refused, including indistinguishable
-roots, ambiguous spans and positive regions with edges at or below tolerance.
+roots, ambiguous spans and positive regions with unresolved short edges.
+An isolated contact can retain the entire original circular span. Multiple
+contacts keep their explicit junctions for loop decomposition.
+
+A positive straight Boolean output edge at or below tolerance may survive
+when both endpoints are anchored to original vertices or exact transverse
+line intersections on a source segment and the ring translates without
+loss. The additional scan is bounded at 250,000 source segments across
+the result. The ordinary winding, area, contact and crossing checks still
+apply. A zero-length edge never qualifies. The input minimum length stays
+in effect. For reuse as a new operand, select a supported tolerance smaller
+than its shortest edge. Very small outputs may be outside that domain.
 The fallback permits 250,000 candidate pairs and 65,536 incidences. These
 limits apply to two simple operands. It does not polygonize arbitrary
 self-crossing input. See the [adversarial cases](../scripts/benchmarks/planar/arrangement.md)

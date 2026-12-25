@@ -4,7 +4,7 @@ import {writeFileSync,readFileSync} from 'node:fs'
 import {createHash} from 'node:crypto'
 import {pathToFileURL} from 'node:url'
 import {runContourWasm} from '../../../packages/kjdraw-sdk/src/geometry/contour-wasm.js'
-import {judge} from './mixed-check.mjs'
+import {assess} from './arrangement-check.mjs'
 
 const tolerance=1e-7
 const operations=['union','intersection','difference']
@@ -59,10 +59,12 @@ export async function evaluate(run,oracle) {
         if(!e.message.startsWith('Contour operation refused:'))throw e
         result={refusal:e.message}
       }
-      const verdict=judge(request,ref,result)
-      // Width below the minimum writable edge cannot be called empty.
+      const verdict=assess({request,oracle:request},ref,result)
+      // Report historical refusals separately. A positive narrow strip
+      // also needs an exact equality certificate at the original tolerance.
       const expectedRefusal=!!(refuse && ref.area>0 && result.refusal?.includes('collapsed a boundary edge') && !verdict.errors.oracle)
-      const checked=!refuse && !Object.keys(verdict.errors).length
+      const checked=verdict.status==='verified_checked' &&
+        (!refuse || verdict.shortLineProof?.status==='verified_exact')
       rows.push({id,expectedRefusal,checked,exteriors:ref.exteriors,holes:ref.holes,...verdict,
         ...(!expectedRefusal&&!checked ? {request,result}: {})})
     }
@@ -80,5 +82,5 @@ if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url){
   writeFileSync(process.argv[2],JSON.stringify(report,null,2)+'\n',{flag:'wx'})
   const {rows,...summary}=report
   console.log(summary)
-  if(report.failed)process.exitCode=1
+  if(report.failed || report.expectedRefusals)process.exitCode=1
 }

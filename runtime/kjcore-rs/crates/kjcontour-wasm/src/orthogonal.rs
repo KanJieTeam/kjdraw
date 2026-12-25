@@ -177,8 +177,10 @@ mod tests {
             assert_eq!(run("difference", gap).unwrap().area, 1.);
             assert_eq!(run("union", -gap).unwrap().area, 2.);
             assert_eq!(run("intersection", gap).unwrap().area, 0.);
-            // A positive strip below the minimum output edge is a refusal.
-            assert!(run("intersection", -gap).is_err());
+            // The strip is narrower than eps, but both boundaries are exact.
+            let strip = run("intersection", -gap).unwrap();
+            assert_eq!(strip.area, gap);
+            assert_eq!(strip.contours[0].vertices.len(), 4);
         }
     }
 
