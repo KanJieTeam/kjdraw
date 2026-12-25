@@ -82,30 +82,91 @@ pub(crate) fn complement(p: &[Polyline], level: &mut u8) -> Option<Polyline> {
             return None;
         }
     }
-    let [a, b] = chord?;
     *level = 4;
-    if let Some(k) = disk_sweep(&circle, [a, b], 1.).filter(|k| *k <= 1.) {
-        return Some(ring([a, b], (0., k)));
-    }
-    // If the opposite minor arc has bulge c, the desired major bulge
-    // 1/c need not be dyadic. Try two positive bulges u+v=1, uv=1-c.
-    // The quadratic only proposes candidates. The support checks below
-    // reject even a one-ulp discrepancy in the seam or either bulge.
-    let c = -disk_sweep(&circle, [a, b], -1.)?;
-    if !(0.75..1.).contains(&c) {
+    let result = cap(&circle, chord?)?;
+    if p[0].vertex_count() + p[1].vertex_count() > 120
+        && result.iter_vertexes().any(|v| v.bulge.abs() > 1.)
+    {
         return None;
     }
-    let root = (4. * c - 3.).sqrt();
-    for t in [root, -root] {
-        let u = 0.5 * (1. + t);
-        let v = 1. - u;
+    Some(result)
+}
+
+// For a strictly convex linear cutter, all but one of its half-planes
+// must strictly contain the disk. The remaining finite side must contain
+// both crossings exactly. This also handles a difference in disk-first order.
+pub(crate) fn clip_disk(p: &[Polyline], op: &str, level: &mut u8) -> Option<Polyline> {
+    if op != "intersection" && op != "difference" {
+        return None;
+    }
+    let i = usize::from(op == "intersection" && p[0].at(0).bulge == 0.);
+    let (disk, poly) = (&p[i], &p[1 - i]);
+    if disk.at(0).bulge <= 0.
+        || poly.vertex_count() < 3
+        || disk.vertex_count() + poly.vertex_count() > 120
+        || poly.iter_vertexes().any(|v| v.bulge != 0.)
+    {
+        return None;
+    }
+    let circle = Edge::support(disk.at(0), disk.at(1)).ok()?;
+    for (a, b) in disk.iter_segments() {
+        if a.bulge <= 0. || !circle.same(&Edge::support(a, b).ok()?) {
+            return None;
+        }
+    }
+    let mut side = None;
+    for (j, (s, t)) in poly.iter_segments().enumerate() {
+        if crate::turn(s, t, poly.at((j + 2) % poly.vertex_count()), level) != Ordering::Greater {
+            return None;
+        }
+        if !contains(s, t, &circle) && side.replace((s, t)).is_some() {
+            return None;
+        }
+    }
+    let (s, t) = side?;
+    let line = Edge::new(s, t).ok()?;
+    let mut chord = intersections(disk, poly)?;
+    for q in chord {
+        if cross(&line.dir, &minus(&q.map(d), &line.start)).sign != 0 {
+            return None;
+        }
+    }
+    let orientation = dot(&line.dir, &minus(&chord[1].map(d), &chord[0].map(d))).sign;
+    // Intersection keeps the left cap. Its closing chord follows the
+    // cutter. Difference reverses the closing chord.
+    if (orientation > 0) == (op == "intersection") {
+        chord.swap(0, 1);
+    }
+    *level = 4;
+    cap(&circle, chord)
+}
+
+fn cap(circle: &Edge, [a, b]: [XY; 2]) -> Option<Polyline> {
+    if let Some(k) = disk_sweep(circle, [a, b], 1.) {
+        return Some(ring([a, b], (0., k)));
+    }
+    let c = -disk_sweep(circle, [a, b], -1.)?;
+    // For equal halves u, the opposite bulge is (1-u²)/(2u).
+    // Test the stable positive root first. Otherwise try asymmetric
+    // seams with u+v=1, uv=1-c. These are candidates only.
+    let half = 1. / (1f64.hypot(c) + c);
+    let mut pairs = vec![(half, half)];
+    if (0.75..1.).contains(&c) {
+        let root = (4. * c - 3.).sqrt();
+        for t in [root, -root] {
+            let u = 0.5 * (1. + t);
+            pairs.push((u, 1. - u));
+        }
+    }
+    for (u, v) in pairs {
         if u.min(v) < 1e-8 {
             continue;
         }
         let Some(m) = seam(a, b, u, v) else {
             continue;
         };
-        if on_circle(vertex(a, u), vertex(m, v)) && on_circle(vertex(m, v), vertex(b, 0.)) {
+        let same = |s, t| Edge::support(s, t).is_ok_and(|e| circle.same(&e));
+        if same(vertex(a, u), vertex(m, v)) && same(vertex(m, v), vertex(b, 0.)) {
             let mut out = Polyline::new_closed();
             out.add(a[0], a[1], u);
             out.add(m[0], m[1], v);
@@ -296,6 +357,26 @@ pub(crate) fn boolean(req: &Request, p: &[Polyline], level: &mut u8) -> Option<O
 mod tests {
     use super::*;
 
+    #[test]
+    fn one_active_half_plane_has_two_exact_complements() {
+        let disk = ring([[-0.78125, -0.78125], [0.78125, -0.78125]], (-1., 1.));
+        let clip = |x| {
+            let mut p = Polyline::new_closed();
+            for [a, b] in [[-2., -1.], [x, -1.], [x, 1.], [-2., 1.]] {
+                p.add(a, b, 0.);
+            }
+            p
+        };
+        let upper = clip_disk(&[clip(2.), disk.clone()], "intersection", &mut 2).unwrap();
+        assert_eq!(upper.vertex_count(), 3);
+        assert_eq!(xy(upper.at(1)), [0., 0.]);
+        assert_eq!(upper.at(0).bulge, 0.5);
+        let lower = clip_disk(&[disk.clone(), clip(2.)], "difference", &mut 2).unwrap();
+        assert_eq!(lower.at(0).bulge, 0.75);
+        assert!(clip_disk(&[clip(2.), disk.clone()], "difference", &mut 2).is_none());
+        assert!(clip_disk(&[disk.clone(), clip(0.5)], "intersection", &mut 2).is_none());
+        assert!(clip_disk(&[disk, clip(2.)], "union", &mut 2).is_none());
+    }
     #[test]
     fn exact_complements_ignore_diameter_seams_and_decline_nearby_circles() {
         let disk = ring(

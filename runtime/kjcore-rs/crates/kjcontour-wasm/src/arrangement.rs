@@ -428,6 +428,9 @@ pub(super) fn boolean(rings: &[Polyline], op: &str, level: &mut u8) -> Result<Ou
             return Ok(vec![(p, false, 0.)]);
         }
     }
+    if let Some(p) = super::arrangement_events::chord::clip_disk(rings, op, level) {
+        return Ok(vec![(p, false, 0.)]);
+    }
     let n = rings[0].vertex_count();
     let mut edges: Vec<_> = rings
         .iter()

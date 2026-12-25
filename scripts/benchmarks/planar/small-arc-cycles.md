@@ -25,3 +25,21 @@ The set has 11 parameter choices, five alternative disk boundaries and 11 Boolea
 ## Baseline
 
 KJDraw a510dcf3, WASM 8bb04e99656b93125c8ddc296697924cf920cdb2d4296a499dc2c9abbdbd4aad. All 2,420 reference answers were accepted. There were 2,044 exact engine answers and 376 cell disagreements, all from complement requests. No refusals or ring-count discrepancies occurred. The expected baseline exit status is 1.
+
+## Exact disk cuts
+
+Set `KJDRAW_DISK_CLIPS=1` and run the same script with a fresh output
+name for a separate set of 528 cases. For k in {1/2, 1/4, 1/8, 1/16,
+1/128, 1/256}, use the chord endpoints (±(1−k²),−2k). The circle with
+centre (0,−r) and radius r = (1+k²)²/(4k) passes through both endpoints
+and the origin. The cap through the origin has two bulges k. Its
+complement has one bulge (1−k²)/(2k). Three disk representations,
+a horizontal cutter and four transformations test both sides of the
+cut, set identities and the union of the two segments.
+
+The exact clipping path requires a strictly convex polygon with one
+active side. All other half-planes must strictly contain the entire
+disk. Both chord endpoints must lie exactly on the clipping line
+and the circle. The 120 input edge limit reserves space for output
+edges in the SDK certificate. Failed candidates fall back to the
+arrangement algorithm.

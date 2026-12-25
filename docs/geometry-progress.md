@@ -538,3 +538,22 @@ circle. It does not guarantee a representable seam for every chord.
 The 222 seam cases remained exact. All 1,440 general cuts passed the
 CGAL checks with 233 exact sets. The Rust and Node suites passed 110
 and 151 tests respectively.
+
+## Exact clipping of disks by one active polygon side
+
+On `6174a53c` the separate [disk clip tests](../scripts/benchmarks/planar/small-arc-cycles.md#exact-disk-cuts)
+had 420 exact sets in 528 requests. For instance a disk with centre
+(0, −0.78125) and radius 0.78125 clipped above y = −1 has a cap
+that can be represented by two half-sweeps of bulge 0.5. The other
+part uses one bulge of 0.75. A horizontal or vertical disk seam can
+produce unnecessary rounded fragments on either side.
+
+WASM `40bc35b5` recovered all 108 discrepancies. All 528 analytical
+witnesses and actual outputs passed the exact verifier. The single
+active side restriction excludes corner cuts. Candidate seams use
+equal halves or the existing asymmetric construction. Every emitted
+support in the shortcut must agree exactly with the source circle.
+
+The 2,420 small-arc cases, 222 major seam cases, and 1,440 sampled
+CGAL cuts (233 exact) retained their results. The Rust and focused
+Node suites passed 111 and 151 tests respectively.

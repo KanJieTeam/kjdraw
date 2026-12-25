@@ -14,6 +14,7 @@ const wasm=resolve(sdk,'assets/kjcontour.wasm'), wasmSha256=sha(wasm)
 assert.ok(process.argv[2],'Supply a new output filename')
 const wasmBytes=process.argv[4]?readFileSync(process.argv[4]):undefined
 const actualSha=wasmBytes?createHash('sha256').update(wasmBytes).digest('hex'):wasmSha256
+const clips=process.env.KJDRAW_DISK_CLIPS==='1'
 const cases=[]
 function add(name,operation,a,b,outs,holes=0,reference) {
   cases.push({name,operation,a,b,outs,holes,reference})
@@ -24,7 +25,29 @@ const reverse=p=>p.map((_,i)=>{
  return [p[j][0],p[j][1],-p[(j+p.length-1)%p.length][2]]
 })
 const ring=p=>({closed:true,vertices:p.map(([x,y,bulge])=>({point:[x,y,0],bulge}))})
-for(const a of [1/2,1/4,1/8,3/8,1/16,3/16,5/16,7/16,1/32,9/32,15/32]){
+if(clips){
+  const box=(l,b,r,t)=>[[l,b,0],[r,b,0],[r,t,0],[l,t,0]]
+  for(const k of [.5,.25,.125,.0625,2**-7,2**-8]){
+   // From the top vertex to each endpoint the chord is (+/-x,-h)
+   // with bulge magnitude k. The two halves have the same circle.
+   const x=1-k*k,h=2*k,r=(1+k*k)**2/(4*k),c=x/h
+   const upper=[[-x,-h,0],[x,-h,k],[0,0,k]]
+   const lower=[[-x,-h,c],[x,-h,0]]
+   const tri=[[-x,-h,c],[x,-h,k],[0,0,k]]
+   const horizontal=circle(0,-r,r),vertical=[[0,0,1],[0,-2*r,1]]
+   const cutter=box(-2*r,-h,2*r,r)
+   for(const [label,a] of [['H',horizontal],['V',vertical],['3',tri]]) {
+    add('disk-cut-'+label+'-'+k,'intersection',a,cutter,1,0,[upper])
+    add('disk-bottom-'+label+'-'+k,'difference',a,cutter,1,0,[lower])
+    add('disk-less-cap-'+label+'-'+k,'difference',a,upper,1,0,[lower])
+    add('cap-subset-'+label+'-'+k,'intersection',a,upper,1,0,[upper])
+    for(const op of ['union','intersection','difference']){
+     add('same-carrier-'+label+'-'+k,op,a,tri,op==='difference'?0:1,0,op==='difference'?[]:[horizontal])
+    }
+   }
+   add('join-split-'+k,'union',upper,lower,1,0,[tri])
+  }
+}else for(const a of [1/2,1/4,1/8,3/8,1/16,3/16,5/16,7/16,1/32,9/32,15/32]){
   const b=1-a,c=1-a*b,d=[2,4,8,16,32,64].find(j=>Number.isInteger(a*j))
   const s=2**Math.max(0,8*Math.log2(d)-24),r=s*(1+a*a)**2*(1+b*b)**2
   // The three positive bulges sum to one full turn because
@@ -53,12 +76,12 @@ for(const a of [1/2,1/4,1/8,3/8,1/16,3/16,5/16,7/16,1/32,9/32,15/32]){
   }
 }
 const out=[]
-assert.equal(cases.length,605)
+assert.equal(cases.length,clips?132:605)
 const tally={}
 const transform=(p,i)=>{
  const [m,n,o]=[[1,0,0],[3,4,0],[-4,3,99000000],[1,0,-99000000]][i]
  const q=p.map(([x,y,z])=>{
-  assert.ok(Math.abs(z)<=1)
+  if(!clips)assert.ok(Math.abs(z)<=1)
   const a=m*x-n*y,b=n*x+m*y
   assert.ok(o+a-o===a && -o+b+o===b)
   return [o+a,-o+b,z]
@@ -91,7 +114,7 @@ for(const i of [0,1,2,3])for(const f of cases){
  out.push(row)
 }
 if(!wasmBytes)assert.equal(wasmSha256,sha(wasm))
-assert.equal(out.length,2420)
+assert.equal(out.length,clips?528:2420)
 console.log(actualSha,cases.length,tally)
-writeFileSync(process.argv[2],JSON.stringify({schema:"kjdraw.small-arc-cycles.v1",node:process.version,wasmSha256:actualSha,scriptSha256:sha(new URL(import.meta.url)),tally,rows:out})+'\n',{flag:'wx'})
+writeFileSync(process.argv[2],JSON.stringify({schema:clips?"kjdraw.disk-clips.v1":"kjdraw.small-arc-cycles.v1",node:process.version,wasmSha256:actualSha,scriptSha256:sha(new URL(import.meta.url)),tally,rows:out})+'\n',{flag:'wx'})
 if(tally.verified_exact!==out.length)process.exitCode=1
