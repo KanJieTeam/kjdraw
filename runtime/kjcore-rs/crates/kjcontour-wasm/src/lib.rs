@@ -504,7 +504,12 @@ fn offset_regions(
     Ok(output)
 }
 
-fn read_contour(rows: &[[f64; 3]], eps: f64, level: &mut u8) -> Result<Polyline, String> {
+fn read_contour(
+    rows: &[[f64; 3]],
+    eps: f64,
+    level: &mut u8,
+    keep_major: bool,
+) -> Result<Polyline, String> {
     if rows.len() < 2 {
         return Err("Each closed contour needs at least two vertices".into());
     }
@@ -539,6 +544,17 @@ fn read_contour(rows: &[[f64; 3]], eps: f64, level: &mut u8) -> Result<Polyline,
             pline.add(x, y, bulge);
             continue;
         }
+        // Keep a single exact support through Boolean event construction.
+        // A rounded subdivision changes even coincident and tangent circles.
+        if keep_major {
+            if !coordinate_valid((x + ex + bulge * dy) * 0.5)
+                || !coordinate_valid((y + ey - bulge * dx) * 0.5)
+            {
+                return Err("Arc extent exceeds supported coordinate bounds".into());
+            }
+            pline.add(x, y, bulge);
+            continue;
+        }
         // Cavalier Contours accepts arcs of at most PI radians. Split larger
         // CAD bulges into exact circular arcs rather than tessellating them.
         let sweep = 4.0 * bulge.atan();
@@ -570,6 +586,8 @@ fn read_contour(rows: &[[f64; 3]], eps: f64, level: &mut u8) -> Result<Polyline,
             Err(error) if error.contains("budget") => return Err(error),
             Err(_) => true,
         }
+    } else if pline.iter_vertexes().any(|v| v.bulge.abs() > 1.) {
+        arrangement::self_crossing(&pline, level)?
     } else {
         offset_guard::conditioned_intersects(&pline, eps)
     };
@@ -626,7 +644,16 @@ fn validate_region(plines: &[Polyline], eps: f64) -> Result<(), String> {
     Ok(())
 }
 
-fn output_contour(mut pline: Polyline, hole: bool, eps: f64) -> Result<Contour, String> {
+fn output_contour(pline: Polyline, hole: bool, eps: f64) -> Result<Contour, String> {
+    checked_output_contour(pline, hole, eps, false)
+}
+
+fn checked_output_contour(
+    mut pline: Polyline,
+    hole: bool,
+    eps: f64,
+    certified_small: bool,
+) -> Result<Contour, String> {
     if (stable_area(&pline) < 0.0) != hole {
         pline.invert_direction_mut();
     }
@@ -645,7 +672,7 @@ fn output_contour(mut pline: Polyline, hole: bool, eps: f64) -> Result<Contour, 
     let vertices: Vec<_> = pline.iter_vertexes().map(|v| [v.x, v.y, v.bulge]).collect();
     if vertices.len() < 2
         || !area.is_finite()
-        || area.abs() <= eps * eps
+        || (area.abs() <= eps * eps && !certified_small)
         || vertices
             .iter()
             .any(|v| !coordinate_valid(v[0]) || !coordinate_valid(v[1]) || !v[2].is_finite())
@@ -721,11 +748,14 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
     let mut plines = request
         .contours
         .iter()
-        .map(|p| read_contour(p, eps, &mut level))
+        .map(|p| read_contour(p, eps, &mut level, request.operation != "offset"))
         .collect::<Result<Vec<_>, _>>()?;
     if plines.iter().map(|p| p.vertex_count()).sum::<usize>() > MAX_EXPANDED_VERTICES {
         return Err("Expanded contours exceed the vertex limit".into());
     }
+    let has_major = plines
+        .iter()
+        .any(|p| p.iter_vertexes().any(|v| v.bulge.abs() > 1.));
     let mut exact_chord = false;
     let output = if request.operation == "offset" {
         let distance = request.distance.ok_or("Offset requires distance")?;
@@ -768,6 +798,8 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
         if let Some(result) = arrangement_events::chord::boolean(&request, &plines, &mut level) {
             exact_chord = true;
             result
+        } else if has_major {
+            arrangement::boolean(&plines, &request.operation, &mut level)?
         } else if let Some(mut result) =
             disks::boolean(&plines, &request.operation, eps, &mut level)?
         {
@@ -841,6 +873,7 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
             let a = local.at(0);
             let exact = translate(&mut local, -a.x, -a.y) == 0.0;
             if (short
+                || has_major
                 || offset_guard::conditioned_intersects(if exact { &local } else { &pline }, eps))
                 && (request.operation == "offset"
                     || arrangement::self_crossing(&pline, &mut level)?)
@@ -854,18 +887,28 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
                     .into(),
             );
         }
+        // A sub-tolerance intersection may still have a positive, exactly
+        // representable area. Require lossless writeback and prove every
+        // span, including long sides of a thin sliver, against the inputs.
+        let area = stable_area(&pline);
+        let certified_small = area.abs() <= eps * eps
+            && cost == 0.
+            && request.operation != "offset"
+            && arrangement_events::exact_linear_area(&pline, area)
+            && before
+                .iter_segments()
+                .all(|(a, b)| anchored_span(a, b, &request, &mut level, &mut proof_budget));
+        if certified_small {
+            level = level.max(3);
+        }
         // The chord solver establishes disjoint intervals or strict convex
-        // containment. Exact translation preserves both, including major arcs
-        // outside the domain of the minor-arc writeback validator.
+        // containment. Exact translation preserves both, including major arcs.
         if multiple && !exact_chord {
             costs.push(cost);
             frames.push((before, pline.clone()));
         }
-        let contour = output_contour(pline, hole, eps)?;
-        if !contour.area.is_finite()
-            || contour.area.abs() <= eps * eps
-            || (contour.area < 0.0) != contour.hole
-        {
+        let contour = checked_output_contour(pline, hole, eps, certified_small)?;
+        if !contour.area.is_finite() || (contour.area < 0.0) != contour.hole {
             return Err(
                 "Final world coordinates have invalid region area or boundary classification"
                     .into(),

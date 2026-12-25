@@ -486,3 +486,33 @@ finds 384 requiring irrational vertices, 80 requiring irrational
 half-angle components and 16 more with that obstruction under the simple
 ring requirement. These limits apply to the current finite binary64
 line and bulge representation. They do not apply to algebraic coordinates.
+
+## Major arcs through arrangement and writeback
+
+WASM `a340f5e6` keeps original major supports until Boolean faces have
+been classified. Line and arc cuts use the signed chord side. The
+ordered probes use bounds on the ratio of the two endpoint distances.
+Offset subdivision is unchanged. See the [reproduction commands and
+fixtures](../scripts/benchmarks/planar/major-seams.md).
+
+On `9c667c0c` the 222 seam cases had 32 exact answers, 23 wrong ring
+counts, seven lost contacts, 111 further unverified results and 49
+refusals. For example, subtracting the same cap expressed as bulges
+1.25 and 0.75 from bulge 32 could leave a spurious component. Now
+all 222 are exact, including four tiny straight tab intersections.
+Both SDK and WASM agree with the witnesses and CGAL checks.
+
+A separate 1,440 general cuts passed the CGAL comparisons with no
+refusals at length tolerance 1e-7. Of these, 233 were exact. The
+other 1,207 have cell discrepancies. Their sampled boundary checks
+cannot certify an everywhere distance bound. The structural gate
+also caught an extra near-tangent crossing missed by those samples.
+A partial sweep over a half turn in a rounded walk can use two
+native arcs, with no splitting during intersection discovery.
+The SDK still requires exact set equality for unsplit major outputs.
+
+The original 1,968 cases retained 1,488 exact sets and 480 bounded
+discrepancies. The 32 tight replays, 88 major and 3,948 minor cases,
+109 Rust tests and 151 focused Node tests passed. The remaining
+limits include finite precision at irrational cuts, the SDK certificate
+budget and small curved regions below the area floor.

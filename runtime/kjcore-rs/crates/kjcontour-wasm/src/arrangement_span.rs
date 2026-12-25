@@ -1,4 +1,4 @@
-//! Directed line/arc spans for a split arrangement. All sweeps are at most PI.
+//! Directed line/arc spans for a split arrangement. Bulges may span more than PI.
 use super::{PlineSource, PlineVertex, Polyline};
 
 const UNCERTAIN: &str = "Arrangement cannot preserve an unambiguous boundary classification";
@@ -6,7 +6,6 @@ const PARAMETER: &str = "Arrangement cannot preserve a distinct parameter on the
 
 // Evaluate (a+b + k*(c-d))/2. Retain the addition residuals through
 // cancellation between the chord midpoint and the signed sagitta.
-#[cfg(test)]
 fn component(a: f64, b: f64, c: f64, d: f64, k: f64) -> f64 {
     fn sum(a: f64, b: f64) -> (f64, f64) {
         let s = a + b;
@@ -18,7 +17,6 @@ fn component(a: f64, b: f64, c: f64, d: f64, k: f64) -> f64 {
     0.5 * (k.mul_add(v, m) + k.mul_add(f, e))
 }
 
-#[cfg(test)]
 pub(super) fn midpoint(a: PlineVertex, b: PlineVertex) -> [f64; 2] {
     [
         component(a.x, b.x, b.y, a.y, a.bulge),
@@ -38,7 +36,7 @@ pub(super) fn bulge(k: f64, t0: f64, t1: f64) -> f64 {
 pub(super) fn parameter(a: PlineVertex, b: PlineVertex, p: [f64; 2]) -> Result<f64, String> {
     let (dx, dy) = (b.x - a.x, b.y - a.y);
     let length = dx.hypot(dy);
-    if !length.is_finite() || length == 0. || !a.bulge.is_finite() || a.bulge.abs() > 1. {
+    if !length.is_finite() || length == 0. || !a.bulge.is_finite() || a.bulge.abs() > 1e6 {
         return Err(PARAMETER.into());
     }
     if p == [a.x, a.y] {
@@ -55,6 +53,24 @@ pub(super) fn parameter(a: PlineVertex, b: PlineVertex, p: [f64; 2]) -> Result<f
     // t*alpha using atan2, without constructing a distant circle center.
     let t = if k == 0. {
         u / (u + v)
+    } else if k > 1. {
+        // Avoid subtracting nearly equal k²-scaled chord lengths on
+        // nearly complete circles. The angle from the initial tangent
+        // to the secant is half the directed sweep. Use the nearer end.
+        let angle = |x: f64, y: f64, sign: f64| {
+            let dot = dx.mul_add(x, dy * y);
+            let cross = dx.mul_add(y, -dy * x) * sign;
+            let h = 1. - k * k;
+            (2. * k)
+                .mul_add(dot, h * cross)
+                .atan2(h.mul_add(dot, -2. * k * cross))
+                / (2. * k.atan())
+        };
+        if u <= v {
+            angle(p[0] - a.x, p[1] - a.y, a.bulge.signum())
+        } else {
+            1. - angle(b.x - p[0], b.y - p[1], -a.bulge.signum())
+        }
     } else {
         (2. * k * u).atan2((1. + k * k) * v + (1. - k * k) * u) / (2. * k.atan())
     };
@@ -67,12 +83,13 @@ pub(super) fn parameter(a: PlineVertex, b: PlineVertex, p: [f64; 2]) -> Result<f
     let reach = if half == 0. {
         t
     } else {
-        (t * half).sin() / half.sin()
+        (t * half).sin() * (1. + k * k) / (2. * a.bulge)
     };
     let (s, c) = ((t - 1.) * half).sin_cos();
     let ex = reach.mul_add(dx * c - dy * s, a.x - p[0]);
     let ey = reach.mul_add(dx * s + dy * c, a.y - p[1]);
     let scale = length
+        .max(length * k * 0.5)
         .max(a.x.abs())
         .max(a.y.abs())
         .max(b.x.abs())
@@ -254,7 +271,7 @@ pub(super) fn inside_subspan_with_level(
     level: &mut u8,
 ) -> Result<bool, String> {
     let k = source.bulge;
-    if !(lo >= 0. && lo < hi && hi <= 1. && k.abs() <= 1.)
+    if !(lo >= 0. && lo < hi && hi <= 1. && k.abs() <= 1e6)
         || ![a.x, a.y, b.x, b.y, source.x, source.y, end.x, end.y]
             .iter()
             .all(|x| x.is_finite())
@@ -295,10 +312,30 @@ pub(super) fn inside_subspan_with_level(
         [x + along * dx + normal * dy, y + along * dy - normal * dx]
     };
     let cell = |v: f64| Bound(v.next_down(), v.next_up());
-    let from = (point[0] - cell(a.x)) * dx + (point[1] - cell(a.y)) * dy;
-    let to = (cell(b.x) - point[0]) * dx + (cell(b.y) - point[1]) * dy;
-    if !(from.0 > 0. && to.0 > 0. && from.1.is_finite() && to.1.is_finite()) {
-        return Err("Arrangement cannot certify interior probe on source edge".into());
+    if k.abs() > 1. {
+        // On the directed circular arc the chord distance ratio is
+        // sin(f*alpha)/sin((1-f)*alpha), strictly increasing for
+        // 0 < alpha < PI. The rational probe has ratio t/(1-t).
+        // Bound both cut cells before accepting its ordering.
+        let u = exact(t);
+        let s = exact(1.) - u;
+        let compare = |v: PlineVertex| {
+            let distance2 = |p: PlineVertex| {
+                let dx = cell(v.x) - exact(p.x);
+                let dy = cell(v.y) - exact(p.y);
+                dx * dx + dy * dy
+            };
+            s * s * distance2(source) - u * u * distance2(end)
+        };
+        if !(compare(a).1 < 0. && compare(b).0 > 0.) {
+            return Err("Arrangement cannot certify interior probe on source edge".into());
+        }
+    } else {
+        let from = (point[0] - cell(a.x)) * dx + (point[1] - cell(a.y)) * dy;
+        let to = (cell(b.x) - point[0]) * dx + (cell(b.y) - point[1]) * dy;
+        if !(from.0 > 0. && to.0 > 0. && from.1.is_finite() && to.1.is_finite()) {
+            return Err("Arrangement cannot certify interior probe on source edge".into());
+        }
     }
     classify(point, ring, level, 4, || Probe::on_arc(source, end, t))
 }
@@ -439,6 +476,30 @@ mod tests {
         }
     }
 
+    #[test]
+    fn near_full_circle_retains_both_horizontal_extrema() {
+        let k = 65536.;
+        let a = PlineVertex::new(-1., 0., k);
+        let b = PlineVertex::new(1., 0., 0.);
+        let r = (k + 1. / k) / 2.;
+        let y = (1. / k - k) / 2.;
+        let t = parameter(a, b, [-r, y]).unwrap();
+        let u = parameter(a, b, [r, y]).unwrap();
+        assert!(t > 0. && t < 0.5 && u > 0.5 && u < 1.);
+        assert!((t + u - 1.).abs() <= f64::EPSILON);
+    }
+    #[test]
+    fn major_probe_follows_distance_ratio_beyond_the_chord_ends() {
+        let a = PlineVertex::new(-100., 75., 2.);
+        let b = PlineVertex::new(100., 75., 0.);
+        let q = PlineVertex::new(44., -117., 0.);
+        let p = PlineVertex::new(-125., 0., 0.);
+        let region = ring(&[[-126., 0., 1.], [126., 0., 1.]]);
+        let lo = parameter(a, b, [-125., 0.]).unwrap();
+        let hi = parameter(a, b, [44., -117.]).unwrap();
+        assert!(inside_subspan_with_level(p, q, a, b, [lo, hi], &region, &mut 2).unwrap());
+        assert!(inside_subspan_with_level(q, p, a, b, [lo, hi], &region, &mut 2).is_err());
+    }
     #[test]
     fn subspan_uses_parent_circle_and_refuses_a_misplaced_probe() {
         let a = PlineVertex::new(-5., 0., 1.);

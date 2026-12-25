@@ -1,8 +1,8 @@
 //! Boundary arrangement of two oriented simple rings. Input arcs are native
-//! circular bulges of at most a half turn. No positional snapping is used.
+//! circular bulges, including sweeps beyond a half turn. No positional snapping is used.
 use super::{
-    arrangement_events::{events_with_level, same_support, subarc_bulge},
-    arrangement_span::{bulge, inside_subspan_with_level, inside_with_level, parameter},
+    arrangement_events::{contacts, events_with_level, same_support, subarc_bulge, Support},
+    arrangement_span::{bulge, inside_subspan_with_level, inside_with_level, midpoint, parameter},
     stable_area, PlineSource, PlineSourceMut, PlineVertex, Polyline, MAX_OUTPUT_LOOPS,
     MAX_OUTPUT_VERTICES,
 };
@@ -25,7 +25,8 @@ struct Edge {
 }
 impl Edge {
     fn new((a, b): (PlineVertex, PlineVertex)) -> Self {
-        // The minor circular arc lies in the chord strip of width
+        // Minor arcs stay within the chord strip. Major arcs lie in a disk
+        // about the chord midpoint with radius equal to the sagitta
         // |bulge| * chord / 2. Round outwards and use L1 for an upper bound.
         let width = ((a.x - b.x).abs().next_up() + (a.y - b.y).abs().next_up()).next_up();
         let pad = (width * (0.5 * a.bulge.abs())).next_up();
@@ -208,6 +209,29 @@ fn boundary(
     Ok((result, intact))
 }
 
+// Nearest rounding can put a second root immediately beside a tangent
+// join. An adjacent float toward the chord keeps both endpoints fixed.
+// Require an exact tangent on the parent and just the prescribed root on
+// the emitted span. A general intersection cannot be repaired this way.
+fn tangent_join(mut arc: Span, line: Span, join: Point, src: &Edge) -> Result<Span, String> {
+    // In a two-edge cap both endpoints belong to the chord by design.
+    if line.k != 0. || (line.from == arc.to && line.to == arc.from) {
+        return Ok(arc);
+    }
+    let one = |s: Span| matches!(contacts(s.vertex(), s.end(), line.vertex(), line.end()), Ok((ps, _)) if ps == [join]);
+    if one(arc) {
+        return Ok(arc);
+    }
+    let (points, kind) = contacts(src.a, src.b, line.vertex(), line.end())?;
+    if kind == Support::Tangent && points == [join] {
+        arc.k = arc.k.abs().next_down().copysign(arc.k);
+        if arc.k.abs() >= 1e-8 && one(arc) {
+            return Ok(arc);
+        }
+    }
+    Err("Arrangement cannot preserve a boundary join".into())
+}
+
 fn stitch(spans: &[Span], edges: &[Edge], level: &mut u8) -> Result<Output, String> {
     let mut outgoing = HashMap::<Key, Vec<usize>>::new();
     for (i, s) in spans.iter().enumerate() {
@@ -236,8 +260,9 @@ fn stitch(spans: &[Span], edges: &[Edge], level: &mut u8) -> Result<Output, Stri
         next.push(id);
     }
     let mut seen = vec![false; spans.len()];
-    let mut output = Vec::new();
-    let mut vertices = 0;
+    let mut walks = Vec::new();
+    let has_major = edges.iter().any(|e| e.a.bulge.abs() > 1.);
+    let mut rounded = false;
     for start in 0..spans.len() {
         if seen[start] {
             continue;
@@ -273,7 +298,7 @@ fn stitch(spans: &[Span], edges: &[Edge], level: &mut u8) -> Result<Output, Stri
             }
         }
         let multiple = visited.len() > 1 || !repeated.is_empty();
-        let mut p = Polyline::new_closed();
+        let mut walk = Vec::new();
         let mut j = 0;
         while j < path.len() {
             let first = path[j];
@@ -332,8 +357,57 @@ fn stitch(spans: &[Span], edges: &[Edge], level: &mut u8) -> Result<Output, Stri
             if k != 0. && k.abs() < 1e-8 {
                 return Err("Arrangement cannot preserve a short arc".into());
             }
-            p.add(first.from[0], first.from[1], k);
+            let s = Span {
+                k,
+                hi: last.hi,
+                to: last.to,
+                ..first
+            };
+            if has_major && !rounded && (s.lo.min(s.hi) > 0. || s.lo.max(s.hi) < 1.) {
+                let src = &edges[s.edge];
+                rounded = !same_support(src.a, src.b, s.vertex(), s.end())?;
+            }
+            walk.push(s);
             j = end + 1;
+        }
+        walks.push(walk);
+    }
+    // The SDK requires an exact set certificate for an unsplit major
+    // anywhere in the result. If a cut changed a support, emit minor
+    // spans only after choosing every face and tracing every walk.
+    let mut output = Vec::new();
+    let mut vertices = 0;
+    for walk in walks {
+        let mut p = Polyline::new_closed();
+        for (i, mut s) in walk.iter().copied().enumerate() {
+            if rounded
+                && s.k != 0.
+                && s.k.abs() <= 1.
+                && (s.lo.min(s.hi) > 0. || s.lo.max(s.hi) < 1.)
+            {
+                let n = walk.len();
+                let src = &edges[s.edge];
+                s = tangent_join(s, walk[(i + n - 1) % n], s.from, src)?;
+                s = tangent_join(s, walk[(i + 1) % n], s.to, src)?;
+            }
+            if rounded && s.k.abs() > 1. {
+                let src = &edges[s.edge];
+                // A span wider than PI necessarily contains the parent
+                // midpoint and either side is shorter than a half turn.
+                if !(s.lo.min(s.hi) < 0.5 && s.lo.max(s.hi) > 0.5) {
+                    return Err("Inconsistent major arc interval".into());
+                }
+                let [x, y] = midpoint(src.a, src.b);
+                let u = bulge(src.a.bulge, s.lo, 0.5);
+                let v = bulge(src.a.bulge, 0.5, s.hi);
+                if ![u, v].iter().all(|q| (1e-8..=1.).contains(&q.abs())) {
+                    return Err("Arrangement cannot represent major arc fragments".into());
+                }
+                p.add(s.from[0], s.from[1], u);
+                p.add(x, y, v);
+            } else {
+                p.add(s.from[0], s.from[1], s.k);
+            }
         }
         vertices += p.vertex_count();
         if vertices > MAX_OUTPUT_VERTICES || output.len() >= MAX_OUTPUT_LOOPS {
@@ -476,6 +550,79 @@ mod tests {
             [1., y + 2., 0.],
             [-1., y + 2., 0.],
         ]
+    }
+    #[test]
+    fn a_cap_has_two_prescribed_contacts_with_its_chord() {
+        let a = vec![[-6., 8., 3.], [6., 8., 0.]];
+        let b = vec![[-4., 13., 2.], [4., 13., 0.]];
+        let result = op(a, b, "intersection");
+        assert_eq!(result.contours.len(), 1);
+        assert_eq!(result.contours[0].vertices.len(), 2);
+    }
+    #[test]
+    fn rounded_tangent_join_does_not_create_a_second_root() {
+        let a = vec![[-4., 3., 2.], [4., 3., 0.]];
+        let b = vec![[8., -5., 2.], [0., -5., 0.]];
+        let result = op(a, b, "difference");
+        assert_eq!(result.contours.len(), 1);
+        let mut p = crate::Polyline::new_closed();
+        use crate::PlineSourceMut;
+        for &[x, y, k] in &result.contours[0].vertices {
+            p.add(x, y, k);
+        }
+        assert!(!super::self_crossing(&p, &mut 2).unwrap());
+        assert!((result.area - 32.).abs() < 1e-12);
+    }
+    #[test]
+    fn irrational_cut_uses_two_minor_spans_after_classification() {
+        let a = vec![[-4., 3., 2.], [4., 3., 0.]];
+        let b = vec![[-2., -4., 2.], [-2., 4., 0.]];
+        let result = op(a, b, "union");
+        assert_eq!(result.contours.len(), 1);
+        assert!(result.contours[0].vertices.iter().all(|p| p[2].abs() <= 1.));
+        assert!(result.contours[0]
+            .vertices
+            .iter()
+            .any(|p| p[0] == 0.5 && (p[1] + 99f64.sqrt() / 2.).abs() < 1e-14));
+    }
+    #[test]
+    fn coincident_major_arcs_cancel_without_a_trigonometric_seam() {
+        let a = vec![[-8000., 127875., 32.], [8000., 127875., 0.]];
+        let b = vec![
+            [-8000., 127875., 1.25],
+            [62000., -112125., 0.75],
+            [8000., 127875., 0.],
+        ];
+        for (p, q) in [(a.clone(), b.clone()), (b, a)] {
+            assert!(op(p.clone(), q.clone(), "difference").contours.is_empty());
+            assert_eq!(op(p, q, "intersection").contours.len(), 1);
+        }
+    }
+    #[test]
+    fn exact_positive_sub_tolerance_intersection_is_retained() {
+        use crate::{arrangement_events::exact_linear_area, PlineSourceMut, Polyline};
+        let d = 2f64.powi(-32);
+        let a = vec![
+            [-4., 3., 2.],
+            [4., 3., 0.],
+            [1., 3., 0.],
+            [1., 6., 0.],
+            [-1., 6., 0.],
+            [-1., 3., 0.],
+        ];
+        let b = a
+            .iter()
+            .map(|&[x, y, k]| [2. - d - x, 12. - d - y, k])
+            .collect();
+        let result = op(a, b, "intersection");
+        assert_eq!(result.area, d * d);
+        let mut p = Polyline::new_closed();
+        for &[x, y, k] in &result.contours[0].vertices {
+            p.add(x, y, k);
+        }
+        assert!(exact_linear_area(&p, d * d));
+        assert!(!exact_linear_area(&p, (d * d).next_up()));
+        assert!(!exact_linear_area(&p, 0.));
     }
     #[test]
     fn short_boolean_segments_need_exact_endpoints() {

@@ -1,4 +1,4 @@
-//! Intersections of closed line and minor-arc segments, with no proximity
+//! Intersections of closed line and circular-arc segments, with no proximity
 //! tolerance. Use exact binary rationals for the supports and the signs
 //! of quadratic surds. Round just the final coordinates, never the roots
 //! used for incidence, tangency or trimming.
@@ -35,6 +35,23 @@ fn d(x: f64) -> D {
         exp: biased.max(1) - 1075 + shift as i32,
         words: vec![mant >> shift],
     }
+}
+
+// Compare the signed double area of a straight ring to the reported
+// value without losing small cross products in the summation.
+pub(super) fn exact_linear_area(p: &super::Polyline, area: f64) -> bool {
+    use super::PlineSource;
+    if area == 0. || !area.is_finite() {
+        return false;
+    }
+    let mut residual = d(-2. * area);
+    for (a, b) in p.iter_segments() {
+        if a.bulge != 0. {
+            return false;
+        }
+        residual = &residual + &cross(&xy(a).map(d), &xy(b).map(d));
+    }
+    residual.sign == 0
 }
 
 impl D {
@@ -265,7 +282,7 @@ struct Edge {
 
 impl Edge {
     fn new(a: PlineVertex, b: PlineVertex) -> Result<Self, String> {
-        if a.bulge.abs() > 1. {
+        if a.bulge.abs() > 1e6 {
             return Err("Invalid arrangement edge".into());
         }
         Self::support(a, b)
@@ -298,7 +315,7 @@ impl Edge {
         })
     }
 
-    // Solve on the infinite support first. For minor arcs the signed
+    // Solve on the infinite support first. For either sweep the signed
     // chord half-plane selects precisely the closed circular segment.
     fn accepts(&self, r: &Root) -> bool {
         let rel = minus(&r.p, &scale(&self.start, &r.w));
@@ -377,9 +394,9 @@ impl Root {
     }
 }
 
-// Reconstruct a minor subarc from two points on its exact parent circle.
+// Reconstruct a directed subarc from two points on its exact parent circle.
 // For radius vectors U,V in a common scale, let D=|V-U|² and
-// S=2|cross(U,V)|. Then D*k² + 2*S*k - D = 0 for k=tan(|sweep|/4).
+// S=2*turn*cross(U,V). Then D*k² + 2*S*k - D = 0 for k=tan(|sweep|/4).
 // Compare against binary64 midpoints before rounding the positive root.
 // Projected event coordinates can be off-circle. Those are outside the
 // scope of this construction and must not be silently projected back.
@@ -411,14 +428,14 @@ pub(super) fn subarc_bulge(
     let chord = minus(&v, &u);
     let length2 = dot(&chord, &chord);
     let cr = cross(&u, &v);
-    if cr.sign != 0 && cr.sign != circle.turn {
+    if a.bulge.abs() <= 1. && cr.sign != 0 && cr.sign != circle.turn {
         return Err("Inconsistent subarc orientation".into());
     }
     let s = &cr * &d(-2. * circle.turn as f64);
     let delta = &s.sq() + &length2.sq();
     *level = 4;
     let magnitude = rounded(&s, &d(1.), &delta, &length2)?;
-    if !(0. < magnitude && magnitude <= 1.) {
+    if !(0. < magnitude && magnitude <= a.bulge.abs()) {
         return Err("Unrepresentable subarc bulge".into());
     }
     Ok(Some(magnitude * circle.turn as f64))

@@ -229,7 +229,7 @@ mod tests {
                         if straight { 2 } else { 4 }
                     );
                     let mut level = 2;
-                    crate::read_contour(&contour.vertices, 1e-7, &mut level).unwrap();
+                    crate::read_contour(&contour.vertices, 1e-7, &mut level, true).unwrap();
                     if !straight && x == 1. && y == 0. && o == 0. {
                         assert!((contour.area - 2.15381643e-5).abs() < 1e-11);
                     }

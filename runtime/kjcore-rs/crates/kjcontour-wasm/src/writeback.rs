@@ -141,6 +141,11 @@ struct Envelope([f64; 4]);
 impl Envelope {
     fn edge(a: PlineVertex, b: PlineVertex) -> Self {
         fn range(x: f64, y: f64, u: f64, v: f64, k: f64) -> [f64; 2] {
+            if k.abs() > 1. {
+                let width = ((x - y).abs().next_up() + (u - v).abs().next_up()).next_up();
+                let pad = (width * (0.5 * k.abs())).next_up();
+                return [(x.min(y) - pad).next_down(), (x.max(y) + pad).next_up()];
+            }
             let width = ((u - v).abs().next_up() * k.abs().next_up() * 0.5).next_up();
             let sign = (u > v) == (k > 0.);
             let lo = if sign { 0. } else { width };
@@ -195,15 +200,16 @@ fn node(
         return Ok(None);
     }
     if points.len() > 1 {
-        // Two complementary semicircles can share just the diameter
+        // Two complementary arcs can share just the chord
         // endpoints on the same supporting circle.
         let same = position(a) == position(c) && position(b) == position(d);
         let reverse = position(a) == position(d) && position(b) == position(c);
         if ((same || reverse) && kind != Support::Coincident)
             || (kind == Support::Coincident
-                && a.bulge.abs() == 1.
-                && c.bulge.abs() == 1.
-                && ((same && a.bulge == -c.bulge) || (reverse && a.bulge == c.bulge)))
+                && a.bulge != 0.
+                && c.bulge != 0.
+                && ((same && a.bulge.signum() != c.bulge.signum())
+                    || (reverse && a.bulge.signum() == c.bulge.signum())))
         {
             // Both incidences are already prescribed by the vertex map.
             return Ok(Some((15, kind, points[0])));
