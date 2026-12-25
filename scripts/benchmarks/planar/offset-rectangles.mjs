@@ -39,7 +39,11 @@ const digest=()=>createHash('sha256').update(readFileSync(wasm)).digest('hex')
 const wasmSha256=digest(), rows=[], critical=[]
 const summary={checked:0,refused:0,unproven:0}
 const point=([x,y,bulge])=>({point:[x,y,0],bulge})
-for(const row of nested()){
+const world=process.argv[3]==='--world'
+const fixtures=world ? JSON.parse(execFileSync(process.env.KJDRAW_PYTHON || 'python',
+  ['-B',fileURLToPath(new URL('./offset-grid.py',import.meta.url)),'--world'],
+  {encoding:'utf8',windowsHide:true,maxBuffer:8*1024*1024})).map((r,id)=>({...r,id})) : nested()
+for(const row of fixtures){
   const {request}=row
   rows.push(row)
   try{
@@ -76,11 +80,16 @@ for(const row of nested()){
   }
   summary[row.status]++
 }
-assert.equal(rows.length,2520)
+assert.equal(rows.length,world ? 1100 : 2520)
 assert.equal(digest(),wasmSha256)
 const measured=rows.filter(r=>r.status==='checked')
 const area={aboveAbsoluteAreaTarget:measured.filter(r=>r.areaError>1e-7).length,
   maxError:Math.max(0,...measured.map(r=>r.areaError)),maxBudgetFraction:Math.max(0,...measured.map(r=>r.areaError/r.areaBudget))}
+if(world){
+  summary.areaMismatch=area.aboveAbsoluteAreaTarget
+  summary.checked-=summary.areaMismatch
+  for(const row of measured) if(row.areaError>1e-7)row.status='areaMismatch'
+}
 console.log(summary,area)
 const geometry=JSON.parse(execFileSync(process.env.KJDRAW_PYTHON || 'python',
   ['-B',fileURLToPath(new URL('./offset-grid.py',import.meta.url))],
@@ -89,6 +98,6 @@ assert.equal(geometry.checked,critical.length)
 assert.equal(digest(),wasmSha256)
 console.log(geometry)
 if(process.argv[2])writeFileSync(process.argv[2],JSON.stringify({
-  schema:'kjdraw.rectangular-clearance.v1',wasmSha256,summary,geometry,area,rows,
+  schema:'kjdraw.rectangular-clearance.v1',world,wasmSha256,summary,geometry,area,rows,
 })+'\n',{flag:'wx'})
-if(summary.refused || summary.unproven)process.exitCode=1
+if(summary.refused || summary.unproven || (world && area.aboveAbsoluteAreaTarget))process.exitCode=1

@@ -124,7 +124,10 @@ is for the boundary as a set. A new vertex count or a small tangent
 discontinuity is possible. This path requires strictly separated boxes,
 sufficient corner room and representable support shifts. The lattice
 solver tries up to 128 parallel supports using the primitive integer
-normal. It declines a primitive component greater than 2²⁰. On long
+normal. It declines a primitive component greater than 2²⁰. Even if the
+world-coordinate spacing exceeds the tolerance, the displacement along
+an oblique normal can be smaller. The coarse-grid path additionally
+requires numerical area agreement per rounded ring. On long
 sides, preserving the gap can preclude exact area matching. The kernel
 limits the fillet by support distance and checks the resulting area
 against a perimeter-scaled allowance. Absolute distance and area have

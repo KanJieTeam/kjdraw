@@ -88,3 +88,19 @@ Here P is the ideal offset perimeter and ε the absolute distance tolerance.
 The two bounding parallel bodies give the outer and inner area bounds.
 Allowances add over alternating rings. A successful distance check alone
 does not establish any fixed absolute area target. Inspect both columns.
+
+## Coarser world grids
+
+Run the extra stress set with Python 3.10 or newer.
+
+```sh
+node scripts/benchmarks/planar/offset-rectangles.mjs ../world.json --world
+```
+
+This mode uses 1,100 seeded cases at five origins up to 901 million.
+All have approaching sides. For this corpus both support error and
+absolute filled area error must stay at or below 10⁻⁷, in drawing units
+and square drawing units respectively. The Python support count includes
+all emitted boundaries. The summary excludes area mismatches from the
+pass count. Any refusal, area mismatch or missing proof fails the run.
+The file is written before the nonzero exit, so failures can be replayed.

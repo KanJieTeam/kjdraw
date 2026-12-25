@@ -40,6 +40,15 @@ fn lattice_pair(
     let stride = (a * a + b * b) as f64;
     let unit = exact_product(d, step)?;
     let offset = (a * j - b * i) as f64;
+    // A coordinate ULP can exceed the tolerance while its projection
+    // on an oblique support is much smaller. Allow a longer tangential
+    // search only in this case. The support and area checks below still
+    // apply to the entire constructed fillet.
+    let limit = if step >= eps {
+        (128. * eps).min((0.1 * eps * h).sqrt())
+    } else {
+        12. * eps
+    };
     // A projection can be too close to the pad or have no admissible
     // tangential shift on one side. Try successive parallel lattice
     // lines, checking the actual dot product after construction.
@@ -67,7 +76,7 @@ fn lattice_pair(
                     return None;
                 }
                 let tangent = dir * exact_sum(exact_product(u, y)?, -exact_product(v, x)?)? / h;
-                if (3. * eps..=12. * eps).contains(&tangent) {
+                if (3. * eps..=limit).contains(&tangent) {
                     return Some([x, y, tangent]);
                 }
             }
@@ -123,10 +132,10 @@ pub(super) fn grid_fillets(
         }
     }
     let pad = 4096. * f64::EPSILON * h;
-    if !(step > pad && step < eps && eps <= h * 1e-5) {
+    if !(step > pad && eps <= h * 1e-5) {
         return None;
     }
-    if (u == 0. || v == 0.) && h > eps {
+    if step < eps && (u == 0. || v == 0.) && h > eps {
         if let Some(grid) = grid_transitions(input, &rings, origin, distance, eps, step) {
             return Some(grid);
         }
@@ -222,7 +231,10 @@ pub(super) fn grid_fillets(
             let bound = (src.path_length() + 2. * std::f64::consts::PI * h) * e
                 + std::f64::consts::PI * e * e
                 + 64. * f64::EPSILON * target;
-            if (stable_area(ring).abs() - target).abs() > bound {
+            // If the world lattice is coarser than the budget, require
+            // area agreement within numerical integration error as well.
+            let residual = (stable_area(ring).abs() - target).abs();
+            if residual > bound || (step >= eps && residual > 64. * f64::EPSILON * target) {
                 return None;
             }
         }
@@ -505,6 +517,23 @@ fn grid_transitions(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn coarse_lattice_needs_an_oblique_projection() {
+        let step = 2_f64.powi(-23);
+        let eps = 1e-7;
+        assert!(step > eps);
+        assert!(lattice_pair(5., 0., 5., step, eps, 1e-10).is_none());
+        for (u, v, h) in [(33., 56., 65.), (16., 63., 65.), (8., -15., 17.)] {
+            let (m, pair) = lattice_pair(u, v, h, step, eps, 1e-10).unwrap();
+            assert!(0. < m && m < eps);
+            for [x, y, _] in pair {
+                assert_eq!(-(u * x + v * y) / h, m);
+                assert_eq!(x % step, 0.);
+                assert_eq!(y % step, 0.);
+            }
+        }
+    }
 
     #[test]
     fn lattice_witnesses_are_exact_on_both_sides() {

@@ -162,5 +162,41 @@ def verify(cases):
     return dict(checked=checked, strictPairs=pairs, maxError=float(peak))
 
 
+def world_frames():
+    # A separate corpus. Adjacent distances stay one binary64 step below
+    # contact, even where a world ULP is larger than the caller's tolerance.
+    import math
+    import random
+
+    rng = random.Random(270918)
+    directions = [(5, 0), (4, 3), (8, -15), (-7, 24), (21, 20),
+                  (9, -40), (11, 60), (16, 63), (28, 45), (33, 56)]
+    for u, v in directions:
+        h = math.hypot(u, v)
+        assert h == int(h)
+        for origin in (2**20, 13000000, 77000000, 99000000, 901000000):
+            for n in range(2, 8):
+                for direction in (1, -1):
+                    if n == 2 and direction > 0:
+                        continue
+                    for width in (0, 1):
+                        cx, cy = rng.randint(-100, 100), rng.randint(-100, 100)
+                        loops = []
+                        for i in range(n):
+                            r = 2 * (n - i)
+                            points = [(-r, -r), (r + width, -r), (r + width, r), (-r, r)]
+                            if i % 2:
+                                points.reverse()
+                            j = rng.randrange(4)
+                            loops.append([[origin + cx + u*x - v*y, origin + cy + v*x + u*y, 0]
+                                          for x, y in points[j:] + points[:j]])
+                        req = dict(operation="offset", distance=direction*math.nextafter(h, 0),
+                                   contours=loops, tolerance=1e-7)
+                        yield dict(origin=origin, u=u, v=v, request=req)
+
+
 if __name__ == "__main__":
-    print(json.dumps(verify(json.load(sys.stdin))))
+    if sys.argv[1:] == ["--world"]:
+        print(json.dumps(list(world_frames())))
+    else:
+        print(json.dumps(verify(json.load(sys.stdin))))

@@ -319,3 +319,29 @@ This checks fidelity to the emitted representation. All 1,456 exact
 results remained exact. The same 512 rounded results still differed
 from their mathematical targets. The test uses closed LWPOLYLINE
 entities and makes no claims about styles or other entity types.
+
+## Coarse world grids with oblique supports
+
+WASM `d4cbd9236a6dedf838d91c7368a8b22819cc3d3517f6521291634ee39e7d2ecc`.
+At 901 million, one coordinate step is about 1.19 × 10⁻⁷. A support
+normal proportional to (33,56) can move by just one sixty-fifth of a
+step. The solver now considers longer tangential moves in this regime
+and checks the final normal error and per-ring area. For the axis-aligned
+normal (5,0) the projection still cannot fit within 10⁻⁷.
+
+In the [world-grid stress test](../scripts/benchmarks/planar/offset-clearance.md#coarser-world-grids),
+the original solver at `5d6583ff` had 870 passes, 220 refusals and 10
+area mismatches. Now 1,024 pass, 66 refuse and the same 10 exceed the
+absolute area target. All 154 newly accepted cases passed both limits.
+The run still exits 1. The 1,034 emitted cases had 3,824 strictly nested
+pairs. The 2,520 rectangular results retained their previous counts,
+including 547 above the separate fixed area target. The 1,440 direction
+cases and 1,128 nested operations passed.
+
+All five track gates, 97 Rust and 128 focused Node tests passed. The
+1,968 mixed comparisons and file reopens, 120 orthogonal cases, 3,456
+writeback checks, 6,300 exact controls and 224 independent interchange
+cases were rerun. Exact mixed coverage remains 1,456 of 1,968.
+An isolated full build and Node run on the earlier intermediate WASM
+`99ca9cc8` passed 5,727 tests with 21 skips. Later changes received
+focused runs only.
