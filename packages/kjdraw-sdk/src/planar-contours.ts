@@ -50,6 +50,14 @@ export interface KJPlanarContourReceipt {
   readonly inputDigest: string
   readonly geometryDigest: string
   readonly resultCount: number
+  /** Runtime guards only. Independent verification is scoped to the external benchmark. */
+  readonly validation?: {
+    readonly status: 'unverified'
+    readonly escalationLevel: 2 | 3
+    readonly maxTranslationError: number
+    readonly checksPassed: readonly string[]
+    readonly omitted: readonly string[]
+  }
 }
 
 export interface KJPlanarContourGeometry {
@@ -185,7 +193,17 @@ function normalizeRequest(input: KJPlanarContourRequest): { operation: KJPlanarC
 export async function computePlanarContours(input: KJPlanarContourRequest, options: KJContourBackendOptions = {}): Promise<KJPlanarContourGeometry> {
   const request = normalizeRequest(input)
   const raw = await runContourWasm({ ...request, contours: request.contours.map(contour => contour.vertices.map(vertex => [vertex.point[0], vertex.point[1], vertex.bulge ?? 0])) }, options)
-  keys(raw, ['contours', 'area'], 'Native contour result')
+  keys(raw, ['contours', 'area', 'validation'], 'Native contour result')
+  let validation: KJPlanarContourReceipt['validation']
+  if (raw.validation !== undefined) {
+    const data = raw.validation
+    keys(data, ['escalationLevel', 'maxTranslationError'], 'Native contour validation')
+    const { escalationLevel, maxTranslationError } = data
+    if ((escalationLevel !== 2 && escalationLevel !== 3) || typeof maxTranslationError !== 'number' || !Number.isFinite(maxTranslationError) || maxTranslationError < 0 || maxTranslationError > request.tolerance) throw new KJValidationError('Invalid native precision report')
+    validation = { status: 'unverified', escalationLevel, maxTranslationError,
+      checksPassed: ['source-localization', 'translation-budget', 'world-edge-length', 'straight-turns', 'ring-area', 'ring-intersections'],
+      omitted: ['independent-set-equivalence', 'cross-ring-topology', 'dxf-readback'] }
+  }
   if (!Array.isArray(raw.contours) || raw.contours.length > MAX_RESULT_CONTOURS) throw new KJValidationError('Native contour result exceeds the 256 contour budget')
   const contours: KJPlanarContourResult[] = raw.contours.map((entry: unknown) => {
     keys(entry, ['vertices', 'area', 'hole'], 'Native contour')
@@ -204,7 +222,7 @@ export async function computePlanarContours(input: KJPlanarContourRequest, optio
   const summed = contours.reduce((sum, contour) => sum + contour.area, 0)
   if (Math.abs(summed - area) > Math.max(request.tolerance ** 2, Math.abs(area) * 1e-10)) throw new KJValidationError('Native contour ring areas do not match the filled area')
   const geometryDigest = stableHash({ contours, area })
-  return deepFreeze({ contours, area, receipt: { schema: 'kjdraw.planar-contours.v1', backend: 'cavalier-contours-wasm', abi: KJ_CONTOUR_WASM_ABI, operation: request.operation, tolerance: request.tolerance, sourceBoundaryError: 0, backendTolerance: request.tolerance, inputDigest: stableHash(request), geometryDigest, resultCount: contours.length } }) as KJPlanarContourGeometry
+  return deepFreeze({ contours, area, receipt: { schema: 'kjdraw.planar-contours.v1', backend: 'cavalier-contours-wasm', abi: KJ_CONTOUR_WASM_ABI, operation: request.operation, tolerance: request.tolerance, sourceBoundaryError: 0, backendTolerance: request.tolerance, inputDigest: stableHash(request), geometryDigest, resultCount: contours.length, ...(validation ? { validation } : {}) } }) as KJPlanarContourGeometry
 }
 
 function normalizeEditRequest(input: KJPlanarContourEditRequest): KJPlanarContourEditRequest {

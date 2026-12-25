@@ -146,8 +146,37 @@ export async function computePlanarContours(input, options = {}) {
     }, options);
     keys(raw, [
         'contours',
-        'area'
+        'area',
+        'validation'
     ], 'Native contour result');
+    let validation;
+    if (raw.validation !== undefined) {
+        const data = raw.validation;
+        keys(data, [
+            'escalationLevel',
+            'maxTranslationError'
+        ], 'Native contour validation');
+        const { escalationLevel, maxTranslationError } = data;
+        if (escalationLevel !== 2 && escalationLevel !== 3 || typeof maxTranslationError !== 'number' || !Number.isFinite(maxTranslationError) || maxTranslationError < 0 || maxTranslationError > request.tolerance) throw new KJValidationError('Invalid native precision report');
+        validation = {
+            status: 'unverified',
+            escalationLevel,
+            maxTranslationError,
+            checksPassed: [
+                'source-localization',
+                'translation-budget',
+                'world-edge-length',
+                'straight-turns',
+                'ring-area',
+                'ring-intersections'
+            ],
+            omitted: [
+                'independent-set-equivalence',
+                'cross-ring-topology',
+                'dxf-readback'
+            ]
+        };
+    }
     if (!Array.isArray(raw.contours) || raw.contours.length > MAX_RESULT_CONTOURS) throw new KJValidationError('Native contour result exceeds the 256 contour budget');
     const contours = raw.contours.map((entry)=>{
         keys(entry, [
@@ -198,7 +227,10 @@ export async function computePlanarContours(input, options = {}) {
             backendTolerance: request.tolerance,
             inputDigest: stableHash(request),
             geometryDigest,
-            resultCount: contours.length
+            resultCount: contours.length,
+            ...validation ? {
+                validation
+            } : {}
         }
     });
 }

@@ -11,6 +11,26 @@ into exact circular segments. Offset corners use round joins. Computation uses
 floating point coordinates and an explicit absolute tolerance, not symbolic
 arithmetic.
 
+## Precision diagnostics in this checkout
+
+See [Geometry Specification v0.1](geometry-specification.md) for the acceptance
+contract. For a single offset the kernel can preserve a local axis in place
+when centering would lose source bits. Multi-ring and Boolean operations still
+require exact source localization. Repeated contact vertices split into
+simple loops only when their winding is consistent. After conversion to
+world coordinates the kernel checks edge lengths, straight turns, winding
+and intersections within each ring. Straight rings use filtered determinants
+and exact binary64 sign fallback. Mixed rings use the native intersection
+routine. The straight-ring sweep refuses after two million candidate pairs.
+
+New backends expose optional `receipt.validation` via a separate diagnostic
+entry point. A runtime success is labelled `unverified` until independently
+checked. `maxTranslationError` covers the output frame changes in drawing
+units. It excludes source conversion and construction error. The old ABI
+still returns its original JSON. A native refusal can include a category in
+`KJValidationError.details.code`. Preflight SDK errors retain their existing
+details. See the [independent geometry benchmark](../scripts/benchmarks/planar/README.md).
+
 ## Compute without changing a drawing
 
 ```js

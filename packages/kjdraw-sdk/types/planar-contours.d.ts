@@ -40,6 +40,14 @@ export interface KJPlanarContourReceipt {
     readonly inputDigest: string;
     readonly geometryDigest: string;
     readonly resultCount: number;
+    /** Runtime guards only. Independent verification is scoped to the external benchmark. */
+    readonly validation?: {
+        readonly status: 'unverified';
+        readonly escalationLevel: 2 | 3;
+        readonly maxTranslationError: number;
+        readonly checksPassed: readonly string[];
+        readonly omitted: readonly string[];
+    };
 }
 export interface KJPlanarContourGeometry {
     readonly contours: readonly KJPlanarContourResult[];

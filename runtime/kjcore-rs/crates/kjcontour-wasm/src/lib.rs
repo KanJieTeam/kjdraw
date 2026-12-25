@@ -41,8 +41,17 @@ struct Contour {
 
 #[derive(Debug, Serialize)]
 struct ResultGeometry {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    validation: Option<Validation>,
     contours: Vec<Contour>,
     area: f64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Validation {
+    escalation_level: u8,
+    max_translation_error: f64,
 }
 
 fn coordinate_valid(value: f64) -> bool {
@@ -215,6 +224,187 @@ fn translate(pline: &mut Polyline, x: f64, y: f64) -> f64 {
     translation_boundary_error(&rows, &errors)
 }
 
+// For a single offset only, keep an already local axis unchanged if
+// centring it would lose bits. Every chosen frame is still checked by TwoSum.
+// The size filter bounds the rounding scale. Never relax multi-ring topology.
+fn offset_origin(mut mid: [f64; 2], rows: impl Iterator<Item = [f64; 2]>, eps: f64) -> [f64; 2] {
+    let mut exact = [true; 2];
+    let mut scale = [0.0_f64; 2];
+    for [x, y] in rows {
+        let (_, residual) = checked_translation(x, y, -mid[0], -mid[1]);
+        for axis in 0..2 {
+            exact[axis] &= residual[axis] == 0.0;
+            scale[axis] = scale[axis].max([x, y][axis].abs());
+        }
+    }
+    for axis in 0..2 {
+        if !exact[axis] && scale[axis] * (32.0 * f64::EPSILON) <= eps {
+            mid[axis] = 0.0;
+        }
+    }
+    mid
+}
+
+// Exact sign of six products of bounded binary64 coordinates. A significand
+// has at most 53 bits. The least possible product is 2^-2148. Even the sum
+// of six products below 2^64 fits in 35 limbs (2240 bits). This path runs
+// only when the floating-point filter cannot certify the determinant.
+fn exact_turn(a: PlineVertex, b: PlineVertex, c: PlineVertex) -> std::cmp::Ordering {
+    fn parts(x: f64) -> (u128, usize) {
+        let bits = x.abs().to_bits();
+        let e = (bits >> 52) as usize;
+        let mantissa = (bits & ((1u64 << 52) - 1)) | if e == 0 { 0 } else { 1u64 << 52 };
+        (mantissa as u128, e.saturating_sub(1))
+    }
+    let mut sums = [[0u64; 35]; 2];
+    for (x, y, minus) in [
+        (a.x, b.y, false),
+        (b.x, c.y, false),
+        (c.x, a.y, false),
+        (a.y, b.x, true),
+        (b.y, c.x, true),
+        (c.y, a.x, true),
+    ] {
+        let side = (minus ^ x.is_sign_negative() ^ y.is_sign_negative()) as usize;
+        let (m, i) = parts(x);
+        let (n, j) = parts(y);
+        let product = m * n;
+        for k in 0..2 {
+            let word = (product >> (64 * k)) as u64;
+            let mut carry = (word as u128) << ((i + j) % 64);
+            let mut index = (i + j) / 64 + k;
+            while carry != 0 {
+                carry += sums[side][index] as u128;
+                sums[side][index] = carry as u64;
+                carry >>= 64;
+                index += 1;
+            }
+        }
+    }
+    sums[0].iter().rev().cmp(sums[1].iter().rev())
+}
+
+fn turn(a: PlineVertex, b: PlineVertex, c: PlineVertex, level: &mut u8) -> std::cmp::Ordering {
+    let left = (b.x - a.x) * (c.y - a.y);
+    let right = (b.y - a.y) * (c.x - a.x);
+    let det = left - right;
+    let size = left.abs() + right.abs();
+    if size >= f64::MIN_POSITIVE && det.abs() > 8.0 * f64::EPSILON * size {
+        return det.partial_cmp(&0.0).unwrap();
+    }
+    *level = 3;
+    exact_turn(a, b, c)
+}
+
+// Only split exact repeated vertices. Close-but-distinct points can bound
+// real slivers. Moving bulges would also change which arc leaves a vertex.
+fn simple_walks(p: Polyline) -> Result<Vec<Polyline>, String> {
+    let mut stack = Vec::<PlineVertex>::new();
+    let mut positions = HashMap::new();
+    let mut rings = Vec::new();
+    let clockwise = stable_area(&p) < 0.0;
+    let key = |v: PlineVertex| {
+        (
+            if v.x == 0.0 { 0 } else { v.x.to_bits() },
+            if v.y == 0.0 { 0 } else { v.y.to_bits() },
+        )
+    };
+    for v in p.iter_vertexes() {
+        if let Some(&start) = positions.get(&key(v)) {
+            let part = stack.split_off(start);
+            for item in &part {
+                positions.remove(&key(*item));
+            }
+            rings.push(Polyline::from_iter(part.into_iter(), true));
+        }
+        positions.insert(key(v), stack.len());
+        stack.push(v);
+    }
+    rings.push(Polyline::from_iter(stack.into_iter(), true));
+    if rings.len() > 1
+        && rings
+            .iter()
+            .any(|ring| ring.vertex_count() < 2 || (stable_area(ring) < 0.0) != clockwise)
+    {
+        return Err("Cannot separate a pinched boundary without changing winding".into());
+    }
+    Ok(rings)
+}
+
+// Direct sign tests avoid comparing a determinant (length squared) with
+// a drawing-unit epsilon on tiny line fragments. Sweep the x intervals and
+// bound work even if every interval overlaps on an adversarial input.
+fn check_straight_ring(p: &Polyline, level: &mut u8) -> Result<(), String> {
+    use std::cmp::Ordering::Equal;
+    let n = p.vertex_count();
+    let mut edges = Vec::with_capacity(n);
+    for i in 0..n {
+        let a = p.at(i);
+        let b = p.at((i + 1) % n);
+        let c = p.at((i + 2) % n);
+        if turn(a, b, c, level) == Equal
+            && !(a.x.min(c.x) <= b.x
+                && b.x <= a.x.max(c.x)
+                && a.y.min(c.y) <= b.y
+                && b.y <= a.y.max(c.y))
+        {
+            return Err("World writeback produced a backtracking edge".into());
+        }
+        edges.push((a.x.min(b.x), a.x.max(b.x), i, a, b));
+    }
+    edges.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    let mut budget = 2_000_000;
+    for (idx, &(_, hi, i, a, b)) in edges.iter().enumerate() {
+        for &(lo, _, j, c, d) in &edges[idx + 1..] {
+            if lo > hi {
+                break;
+            }
+            if budget == 0 {
+                return Err("Result exceeds straight intersection check budget".into());
+            }
+            budget -= 1;
+            if (i + 1) % n == j
+                || (j + 1) % n == i
+                || a.y.max(b.y) < c.y.min(d.y)
+                || c.y.max(d.y) < a.y.min(b.y)
+            {
+                continue;
+            }
+            let across = |s, t| s == Equal || t == Equal || s != t;
+            if across(turn(a, b, c, level), turn(a, b, d, level))
+                && across(turn(c, d, a, level), turn(c, d, b, level))
+            {
+                return Err("World writeback produced a line intersection".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_world_ring(
+    p: &Polyline,
+    before: &Polyline,
+    level: &mut u8,
+    eps: f64,
+) -> Result<(), String> {
+    let n = p.vertex_count();
+    for i in 0..n {
+        let j = (i + 1) % n;
+        let k = (i + 2) % n;
+        let (a, b, c) = (p.at(i), p.at(j), p.at(k));
+        if (a.x - b.x).hypot(a.y - b.y) <= eps {
+            return Err("World writeback collapsed a boundary edge".into());
+        }
+        if a.bulge == 0.0
+            && b.bulge == 0.0
+            && turn(a, b, c, level) != turn(before.at(i), before.at(j), before.at(k), level)
+        {
+            return Err("World writeback changed a straight boundary turn".into());
+        }
+    }
+    Ok(())
+}
+
 fn offset_regions(
     plines: Vec<Polyline>,
     distance: f64,
@@ -267,6 +457,11 @@ fn offset_regions(
             }
         }
         let origin = [(min[0] + max[0]) / 2.0, (min[1] + max[1]) / 2.0];
+        let origin = if plines.len() == 1 {
+            offset_origin(origin, members[0].iter_vertexes().map(|v| [v.x, v.y]), eps)
+        } else {
+            origin
+        };
         let mut group_error = 0.0_f64;
         let input_area: f64 = members.iter().map(stable_area).sum();
         let area_tolerance = members.iter().map(|p| p.path_length()).sum::<f64>() * eps * 8.0;
@@ -373,6 +568,16 @@ fn read_contour(rows: &[[f64; 3]], eps: f64) -> Result<Polyline, String> {
     if pline.vertex_count() > MAX_EXPANDED_VERTICES {
         return Err("Expanded contour exceeds the vertex limit".into());
     }
+    if self_intersects(&pline, eps) {
+        return Err("Self-intersecting contours are not supported".into());
+    }
+    if !stable_area(&pline).is_finite() || stable_area(&pline).abs() <= eps * eps {
+        return Err("Contour is degenerate or has no area at this tolerance".into());
+    }
+    Ok(pline)
+}
+
+fn self_intersects(pline: &Polyline, eps: f64) -> bool {
     let mut self_intersection = false;
     pline.visit_self_intersects_opt(
         &mut |_: PlineIntersect<f64>| {
@@ -384,13 +589,7 @@ fn read_contour(rows: &[[f64; 3]], eps: f64) -> Result<Polyline, String> {
             ..Default::default()
         },
     );
-    if self_intersection {
-        return Err("Self-intersecting contours are not supported".into());
-    }
-    if !stable_area(&pline).is_finite() || stable_area(&pline).abs() <= eps * eps {
-        return Err("Contour is degenerate or has no area at this tolerance".into());
-    }
-    Ok(pline)
+    self_intersection
 }
 
 fn validate_region(plines: &[Polyline], eps: f64) -> Result<(), String> {
@@ -487,6 +686,15 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
         }
     }
     let origin = [(bounds[0] + bounds[2]) / 2.0, (bounds[1] + bounds[3]) / 2.0];
+    let origin = if request.operation == "offset" && request.contours.len() == 1 {
+        offset_origin(
+            origin,
+            request.contours[0].iter().map(|v| [v[0], v[1]]),
+            eps,
+        )
+    } else {
+        origin
+    };
     for vertices in &mut request.contours {
         let mut errors = Vec::with_capacity(vertices.len());
         for vertex in vertices.iter_mut() {
@@ -569,6 +777,15 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
             )
             .collect()
     };
+    let mut simple = Vec::new();
+    for (p, hole, error) in output {
+        for ring in simple_walks(p)? {
+            simple.push((ring, hole, error));
+        }
+    }
+    let output = simple;
+    let mut level = 2u8;
+    let mut max_error = 0.0_f64;
     if output.len() > MAX_OUTPUT_LOOPS
         || output
             .iter()
@@ -583,8 +800,29 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
         if (stable_area(&pline) < 0.0) != hole {
             pline.invert_direction_mut();
         }
+        let before = pline.clone();
         let error = translate(&mut pline, origin[0], origin[1]);
-        add_translation_error(used_error, error, eps)?;
+        max_error = max_error.max(add_translation_error(used_error, error, eps)?);
+        if before
+            .iter_vertexes()
+            .chain(pline.iter_vertexes())
+            .any(|v| !v.x.is_finite() || !v.y.is_finite() || v.x.abs() > 4e9 || v.y.abs() > 4e9)
+        {
+            return Err("Result outside writeback coordinate bounds".into());
+        }
+        check_world_ring(&pline, &before, &mut level, eps)?;
+        if pline.iter_vertexes().all(|v| v.bulge == 0.0) {
+            check_straight_ring(&pline, &mut level)?;
+        } else {
+            // Recheck the emitted coordinates near the first vertex when that
+            // change of frame is lossless. A rounded frame could hide a crossing.
+            let mut local = pline.clone();
+            let a = local.at(0);
+            let exact = translate(&mut local, -a.x, -a.y) == 0.0;
+            if self_intersects(if exact { &local } else { &pline }, eps) {
+                return Err("World writeback produced a self-intersection".into());
+            }
+        }
         if (stable_area(&pline) < 0.0) != hole {
             return Err(
                 "Final world coordinates have invalid region area or boundary classification"
@@ -610,13 +848,24 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
     if !area.is_finite() || area < -eps * eps {
         return Err("Kernel produced invalid region area".into());
     }
-    Ok(ResultGeometry { contours, area })
+    Ok(ResultGeometry {
+        contours,
+        area,
+        validation: Some(Validation {
+            escalation_level: level,
+            max_translation_error: max_error,
+        }),
+    })
 }
 
 /// Parse and evaluate one bounded request. Errors use the same JSON envelope in
 /// Rust tests and the wasm ABI, so invalid requests cannot be mistaken for an
 /// empty (but valid) geometric result.
 pub fn evaluate_json(bytes: &[u8]) -> Vec<u8> {
+    evaluate(bytes, false).0
+}
+
+fn evaluate(bytes: &[u8], diagnostics: bool) -> (Vec<u8>, i32) {
     let result = if bytes.len() > MAX_BYTES {
         Err("Request exceeds the byte limit".to_owned())
     } else {
@@ -625,8 +874,38 @@ pub fn evaluate_json(bytes: &[u8]) -> Vec<u8> {
             .and_then(run_geometry)
     };
     match result {
-        Ok(value) => serde_json::to_vec(&value).expect("finite contour results are serializable"),
-        Err(error) => serde_json::to_vec(&serde_json::json!({ "error": error })).unwrap(),
+        Ok(mut value) => {
+            if !diagnostics {
+                value.validation = None;
+            }
+            (
+                serde_json::to_vec(&value).expect("finite contour results are serializable"),
+                0,
+            )
+        }
+        Err(error) if !diagnostics => (
+            serde_json::to_vec(&serde_json::json!({"error":error})).unwrap(),
+            1,
+        ),
+        Err(error) => {
+            let code = if error.contains("translation") || error.contains("cannot preserve") {
+                "precision_exhausted"
+            } else if error.contains("Result")
+                || error.contains("result")
+                || error.starts_with("World ")
+                || error.starts_with("Final ")
+                || error.contains("pinched")
+            {
+                "validation_failed"
+            } else if error.starts_with("Unsupported") || error.contains("numerical contract") {
+                "unsupported_geometry"
+            } else {
+                "invalid_input"
+            };
+            (serde_json::to_vec(
+                &serde_json::json!({"error":error,"diagnostic":{"status":"refused","code":code}}),
+            ).unwrap(),1)
+        }
     }
 }
 
@@ -668,16 +947,29 @@ pub extern "C" fn kjcontour_free(pointer: usize, len: usize) {
 
 #[no_mangle]
 pub extern "C" fn kjcontour_run(pointer: usize, len: usize) -> i32 {
-    let result = INPUTS.with(|inputs| {
+    run_buffer(pointer, len, false)
+}
+
+// Optional extension. The v1 entry point preserves its exact JSON shape.
+// Status is computed before serialization and is independent of object key order.
+#[no_mangle]
+pub extern "C" fn kjcontour_run_diagnostic(pointer: usize, len: usize) -> i32 {
+    run_buffer(pointer, len, true)
+}
+
+fn run_buffer(pointer: usize, len: usize, diagnostics: bool) -> i32 {
+    let (result, status) = INPUTS.with(|inputs| {
         let inputs = inputs.borrow();
         match inputs.get(&pointer).filter(|b| b.len() == len) {
-            Some(bytes) => evaluate_json(bytes),
-            None => br#"{"error":"Invalid or unowned request buffer"}"#.to_vec(),
+            Some(bytes) => evaluate(bytes, diagnostics),
+            None => (
+                br#"{"error":"Invalid or unowned request buffer"}"#.to_vec(),
+                1,
+            ),
         }
     });
-    let failed = result.starts_with(b"{\"error\"");
     RESULT.with(|buffer| *buffer.borrow_mut() = result);
-    i32::from(failed)
+    status
 }
 
 #[no_mangle]
@@ -1111,6 +1403,78 @@ mod tests {
                 .unwrap()
                 .contains("Result arc radius")
         );
+    }
+
+    #[test]
+    fn filtered_turn_matches_exact_integer_determinants() {
+        use std::cmp::Ordering;
+        let v = |x, y| PlineVertex::new(x, y, 0.0);
+        let mut level = 2;
+        let a = v(0.0, 0.0);
+        let b = v(1.0, 1.0 - f64::EPSILON);
+        let c = v(1.0 + f64::EPSILON, 1.0);
+        assert_eq!(turn(a, b, c, &mut level), Ordering::Greater);
+        assert_eq!(level, 3);
+        assert_eq!(turn(a, c, b, &mut level), Ordering::Less);
+        assert_eq!(turn(a, b, b, &mut level), Ordering::Equal);
+        let t = f64::from_bits(1);
+        assert_eq!(turn(a, v(t, 0.0), v(0.0, t), &mut level), Ordering::Greater);
+        for i in 1..1025i128 {
+            let n = 999_000_000 - i;
+            let b = v(n as f64, (n - 1) as f64);
+            let c = v((n + 1) as f64, n as f64);
+            assert_eq!(turn(a, b, c, &mut level), (n * n).cmp(&((n + 1) * (n - 1))));
+        }
+    }
+
+    #[test]
+    fn inexact_center_is_optional_for_small_single_outlines_only() {
+        let rows = json!([[[0.1, 0, 0], [8.0, 0, 0], [8.0, 4, 0], [0.1, 4, 0]]]);
+        let r = evaluate("offset", rows, 1.0);
+        assert!((r["area"].as_f64().unwrap() - (7.9 * 4.0 + 23.8 + PI)).abs() < 1e-7);
+        let refused = evaluate(
+            "offset",
+            json!([[[0.1, 0, 0], [8.0, 0, 0], [8.0, 0, 0], [0.1, 4, 0]]]),
+            1.0,
+        );
+        assert!(refused["error"].as_str().unwrap().contains("zero-length"));
+    }
+
+    #[test]
+    fn tangent_exteriors_are_separate_and_keep_arc_directions() {
+        let r = evaluate(
+            "union",
+            json!([[[-1, 0, 1], [1, 0, 1]], [[1, 0, 1], [3, 0, 1]]]),
+            0.0,
+        );
+        let loops = r["contours"].as_array().unwrap();
+        assert_eq!(loops.len(), 2);
+        for ring in loops {
+            assert!((ring["area"].as_f64().unwrap() - PI).abs() < 1e-12);
+            assert!(ring["vertices"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|v| v[2].as_f64().unwrap() > 0.0));
+        }
+    }
+
+    #[test]
+    fn writeback_retains_tiny_simple_fragments_but_refuses_crossings() {
+        let mut level = 2;
+        let mut ring = Polyline::new_closed();
+        for (x, y) in [(0., 1.), (1., 0.), (2., 1.), (1., 2.)] {
+            ring.add(x * 1e-5, y * 1e-5, 0.);
+        }
+        assert!(check_straight_ring(&ring, &mut level).is_ok());
+        ring.set(0, 1e-5, 0., 0.);
+        ring.set(1, 0., 1e-5, 0.);
+        assert!(check_straight_ring(&ring, &mut level).is_err());
+        let mut flat = Polyline::new_closed();
+        for (x, y) in [(0., 0.), (10., 0.), (2., 0.), (0., 10.)] {
+            flat.add(x, y, 0.);
+        }
+        assert!(check_straight_ring(&flat, &mut level).is_err());
     }
 
     #[test]

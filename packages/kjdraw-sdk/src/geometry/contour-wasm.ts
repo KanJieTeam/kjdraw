@@ -18,6 +18,7 @@ interface ContourExports extends WebAssembly.Exports {
   kjcontour_alloc: (length: number) => number
   kjcontour_free: (pointer: number, length: number) => void
   kjcontour_run: (pointer: number, length: number) => number
+  kjcontour_run_diagnostic?: (pointer: number, length: number) => number
   kjcontour_result_ptr: () => number
   kjcontour_result_len: () => number
 }
@@ -94,14 +95,20 @@ export async function runContourWasm(request: unknown, options: KJContourBackend
   if (!Number.isSafeInteger(pointer) || pointer <= 0 || pointer + input.byteLength > exports.memory.buffer.byteLength) throw new KJValidationError('Contour WASM allocation is invalid')
   try {
     new Uint8Array(exports.memory.buffer, pointer, input.byteLength).set(input)
-    const status = exports.kjcontour_run(pointer, input.byteLength)
+    const run = typeof exports.kjcontour_run_diagnostic === 'function' ? exports.kjcontour_run_diagnostic : exports.kjcontour_run
+    const status = run(pointer, input.byteLength)
     const resultPointer = exports.kjcontour_result_ptr(), length = exports.kjcontour_result_len()
     if (!Number.isSafeInteger(length) || length <= 0 || length > MAX_BYTES || !Number.isSafeInteger(resultPointer) || resultPointer < 0 || resultPointer + length > exports.memory.buffer.byteLength) throw new KJValidationError('Contour WASM returned an invalid result buffer')
     let result: unknown
     try {
       result = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(exports.memory.buffer, resultPointer, length)))
     } catch { throw new KJValidationError('Contour WASM returned invalid JSON') }
-    if (result && typeof result === 'object' && 'error' in result) throw new KJValidationError(`Contour operation refused: ${String((result as { error: unknown }).error)}`)
+    if (result && typeof result === 'object' && 'error' in result) {
+      const detail = 'diagnostic' in result ? result.diagnostic : null
+      const code = detail && typeof detail === 'object' && 'code' in detail ? detail.code : null
+      const known = typeof code === 'string' && ['invalid_input', 'precision_exhausted', 'unsupported_geometry', 'validation_failed'].includes(code)
+      throw new KJValidationError(`Contour operation refused: ${String(result.error)}`, known ? { status: 'refused', code } : null)
+    }
     if (status !== 0) throw new KJValidationError(`Contour WASM failed with status ${status}`)
     return result
   } catch (error) {
