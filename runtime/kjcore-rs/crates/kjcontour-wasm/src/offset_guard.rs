@@ -63,7 +63,7 @@ fn check_survivors(
 ) -> Result<(), String> {
     let holes = distance > 0.;
     let shells = input.iter().filter(|p| stable_area(*p) > 0.).count();
-    if input.len() < 2 || shells != if holes { 1 } else { input.len() } {
+    if (input.len() == 1 && holes) || shells != if holes { 1 } else { input.len() } {
         return Ok(());
     }
     let mut expected = 0;
@@ -229,12 +229,22 @@ pub(super) fn compute(
     eps: f64,
     level: &mut u8,
 ) -> Result<Rings, String> {
+    if let Some(output) = super::offset_depth::decompose(input, distance, level, |p, d, level| {
+        simple(p, d, eps, level)
+    })? {
+        verify(input, &output, distance, eps)?;
+        return Ok(output);
+    }
+    simple(input, distance, eps, level)
+}
+
+fn simple(input: &[Polyline], distance: f64, eps: f64, level: &mut u8) -> Result<Rings, String> {
     if let Some(output) = circular_regions(input, distance, eps, level)? {
         verify(input, &output, distance, eps)?;
         return Ok(output);
     }
     let factor = scale_for(input, distance, eps);
-    let output = if factor == 1.0 {
+    let mut output = if factor == 1.0 {
         offset_regions(input, distance, eps)?
     } else {
         let mut normalized = input.to_vec();
@@ -251,6 +261,7 @@ pub(super) fn compute(
         }
         rings
     };
+    super::offset_depth::remove_seams(input, distance, &mut output, level)?;
     check_survivors(input, &output, distance)?;
     verify(input, &output, distance, eps)?;
     Ok(output)

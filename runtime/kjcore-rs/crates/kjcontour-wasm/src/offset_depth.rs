@@ -1,0 +1,421 @@
+//! Component-wise offsetting via erosion of either material or its complement.
+//! The source rings are already validated, simple, disjoint and alternating.
+use super::{
+    arrangement_span::inside_with_level, PlineSource, PlineSourceMut, Polyline, MAX_OUTPUT_LOOPS,
+    MAX_OUTPUT_VERTICES,
+};
+type Rings = Vec<(Polyline, bool, f64)>;
+
+pub(super) fn decompose(
+    input: &[Polyline],
+    distance: f64,
+    level: &mut u8,
+    mut offset: impl FnMut(&[Polyline], f64, &mut u8) -> Result<Rings, String>,
+) -> Result<Option<Rings>, String> {
+    if input.len() < 3 {
+        return Ok(None);
+    }
+    // Each test needs only one point, since input boundaries cannot cross.
+    // Strict nesting makes the containing rings a chain. Select its deepest
+    // member without comparing nearly equal floating point areas.
+    let mut parents = vec![Vec::new(); input.len()];
+    for (i, a) in input.iter().enumerate() {
+        let p = a.at(0);
+        for (j, b) in input.iter().enumerate() {
+            if i != j && inside_with_level([p.x, p.y], b, level)? {
+                parents[i].push(j);
+            }
+        }
+    }
+    if parents.iter().all(|p| p.len() <= 1) {
+        return Ok(None);
+    }
+    let mut children = vec![Vec::new(); input.len()];
+    let mut roots = Vec::new();
+    for (i, chain) in parents.iter().enumerate() {
+        if (super::stable_area(&input[i]) > 0.) != (chain.len() % 2 == 0) {
+            return Err("Offset cannot preserve the input nesting hierarchy".into());
+        }
+        if let Some(&j) = chain.iter().max_by_key(|&&j| parents[j].len()) {
+            if parents[j].len() + 1 != chain.len() || !parents[j].iter().all(|k| chain.contains(k))
+            {
+                return Err("Offset cannot preserve a unique containment chain".into());
+            }
+            children[j].push(i);
+        } else {
+            roots.push(input[i].clone());
+        }
+    }
+
+    // Every erosion disk is connected. It lies in one connected face of
+    // the source, so distinct faces can never exchange boundary pieces.
+    // For dilation erode the complement, including its unbounded face.
+    let complement = distance > 0.;
+    let mut output = if complement {
+        offset(&roots, distance, level)?
+    } else {
+        Vec::new()
+    };
+    for (i, kids) in children.iter().enumerate() {
+        if (parents[i].len() % 2 == 1) != complement {
+            continue;
+        }
+        let face: Vec<_> = std::iter::once(i)
+            .chain(kids.iter().copied())
+            .map(|j| {
+                let mut p = input[j].clone();
+                if complement {
+                    p.invert_direction_mut();
+                }
+                p
+            })
+            .collect();
+        let mut pieces = offset(&face, -distance.abs(), level)?;
+        if complement {
+            for (p, hole, _) in &mut pieces {
+                p.invert_direction_mut();
+                *hole = !*hole;
+            }
+        }
+        output.extend(pieces);
+        if output.len() > MAX_OUTPUT_LOOPS
+            || output.iter().map(|r| r.0.vertex_count()).sum::<usize>() > MAX_OUTPUT_VERTICES
+        {
+            return Err("Offset result exceeds contour or vertex limits".into());
+        }
+    }
+    Ok(Some(output))
+}
+// Project a candidate onto its varying coordinate. A candidate can consist
+// of one long segment and multiple shorter reversals in several rings.
+struct Carrier {
+    vertical: bool,
+    fixed: f64,
+    lo: f64,
+    hi: f64,
+}
+
+impl Carrier {
+    fn project(&self, p: super::PlineVertex) -> (f64, f64) {
+        if self.vertical {
+            (p.x, p.y)
+        } else {
+            (p.y, p.x)
+        }
+    }
+
+    fn certify(
+        &self,
+        input: &[Polyline],
+        distance: f64,
+        level: &mut u8,
+        budget: &mut usize,
+    ) -> Result<bool, String> {
+        let mut strips = Vec::new();
+        let mut cuts = vec![self.lo, self.hi];
+        let d = distance.abs();
+        let t = self.fixed;
+        let mut directions = 0;
+        for (a, b) in input.iter().flat_map(|p| p.iter_segments()) {
+            *budget = budget
+                .checked_sub(1)
+                .ok_or("Offset result exceeds seam probe budget")?;
+            if a.bulge != 0. {
+                continue;
+            }
+            let ((x, u), (y, v)) = (self.project(a), self.project(b));
+            let (lo, hi, mask) = if x == y {
+                // Parallel boundary, exactly displaced onto this support.
+                let delta = distance * (v - u).signum() * (if self.vertical { 1. } else { -1. });
+                let ([q, _], [err, _]) = super::checked_translation(x, 0., delta, 0.);
+                if q != t {
+                    continue;
+                }
+                if err != 0. {
+                    return Ok(false);
+                }
+                (u.min(v), u.max(v), if u < v { 1 } else { 2 })
+            } else if u == v && x.min(y) < t && t < x.max(y) {
+                // Inside this open interval every point is strictly closer
+                // than d to a transverse edge, so none can be exposed.
+                let ([lo, hi], err) = super::checked_translation(u, u, -d, d);
+                if err != [0., 0.] {
+                    continue;
+                }
+                (lo, hi, 4)
+            } else {
+                continue;
+            };
+            let (lo, hi) = (lo.max(self.lo), hi.min(self.hi));
+            if lo >= hi {
+                continue;
+            }
+            directions |= mask;
+            strips.push((lo, hi, mask));
+            cuts.extend([lo, hi]);
+        }
+        if directions & 3 != 3 {
+            return Ok(false);
+        }
+        cuts.sort_unstable_by(f64::total_cmp);
+        cuts.dedup();
+        for pair in cuts.windows(2) {
+            let (lo, hi) = (pair[0], pair[1]);
+            *budget = budget
+                .checked_sub(strips.len())
+                .ok_or("Offset result exceeds seam probe budget")?;
+            let mut mask = 0;
+            for &(a, b, m) in &strips {
+                if a <= lo && b >= hi {
+                    mask |= m;
+                }
+            }
+            if mask >= 3 {
+                continue;
+            }
+            // Any remaining gap must already be wholly inside the growing
+            // region or outside the eroding one. Certify no source edge
+            // meets its box, then a single point establishes the entire gap.
+            if mask != 0 {
+                return Ok(false);
+            }
+            let y = lo + (hi - lo) * 0.5;
+            let mut parity = false;
+            for p in input {
+                *budget = budget
+                    .checked_sub(p.vertex_count() * 2)
+                    .ok_or("Offset result exceeds seam probe budget")?;
+                for (a, b) in p.iter_segments() {
+                    let ((x, u), (z, v)) = (self.project(a), self.project(b));
+                    let span = ((z - x).abs().next_up() + (v - u).abs().next_up()).next_up();
+                    let pad = (span * (a.bulge.abs() * 0.5)).next_up();
+                    if (x.min(z) - pad).next_down() <= t
+                        && (x.max(z) + pad).next_up() >= t
+                        && (u.min(v) - pad).next_down() <= hi
+                        && (u.max(v) + pad).next_up() >= lo
+                    {
+                        return Ok(false);
+                    }
+                }
+                let point = if self.vertical { [t, y] } else { [y, t] };
+                parity ^= inside_with_level(point, p, level)?;
+            }
+            if parity != (distance > 0.) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+}
+
+// Exact cancellation preserves winding. Require zero signed coverage on
+// every interval of a connected carrier and an independent source witness.
+pub(super) fn remove_seams(
+    input: &[Polyline],
+    distance: f64,
+    output: &mut Rings,
+    level: &mut u8,
+) -> Result<(), String> {
+    use super::{stable_area, PlineVertex};
+    use std::collections::HashMap;
+    if output.len() > MAX_OUTPUT_LOOPS
+        || output.iter().map(|r| r.0.vertex_count()).sum::<usize>() > MAX_OUTPUT_VERTICES
+    {
+        return Err("Offset result exceeds contour or vertex limits".into());
+    }
+    let bits = |x: f64| if x == 0. { 0 } else { x.to_bits() };
+    let key = |p: PlineVertex| (bits(p.x), bits(p.y));
+    let all: Vec<_> = output
+        .iter()
+        .flat_map(|(p, _, _)| p.iter_segments())
+        .collect();
+    let mut lines = HashMap::new();
+    for (i, &(a, b)) in all.iter().enumerate() {
+        if a.bulge != 0. {
+            continue;
+        }
+        let (vertical, x, u, v) = if a.x == b.x {
+            (true, a.x, a.y, b.y)
+        } else if a.y == b.y {
+            (false, a.y, a.x, b.x)
+        } else {
+            continue;
+        };
+        if u == v {
+            return Err("Degenerate offset result segment".into());
+        }
+        lines
+            .entry((vertical, bits(x)))
+            .or_insert_with(Vec::new)
+            .push((u.min(v), u.max(v), i));
+    }
+    let mut removed = vec![false; all.len()];
+    let mut any = false;
+    let mut budget = 1_000_000;
+    for ((vertical, fixed), mut segments) in lines {
+        if segments.len() < 2 {
+            continue;
+        }
+        segments.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        let mut start = 0;
+        while start < segments.len() {
+            let mut hi = segments[start].1;
+            let mut end = start + 1;
+            while end < segments.len() && segments[end].0 < hi {
+                hi = hi.max(segments[end].1);
+                end += 1;
+            }
+            let span = &segments[start..end];
+            start = end;
+            if span.len() < 2 {
+                continue;
+            }
+            let mut balance = HashMap::new();
+            for &(_, _, i) in span {
+                let (a, b) = all[i];
+                *balance.entry(key(a)).or_insert(0i32) += 1;
+                *balance.entry(key(b)).or_insert(0i32) -= 1;
+            }
+            if !balance.values().all(|&v| v == 0) {
+                continue;
+            }
+            let carrier = Carrier {
+                vertical,
+                fixed: f64::from_bits(fixed),
+                lo: span[0].0,
+                hi,
+            };
+            if !carrier.certify(input, distance, level, &mut budget)? {
+                continue;
+            }
+            for &(_, _, i) in span {
+                removed[i] = true;
+            }
+            any = true;
+        }
+    }
+    if !any {
+        return Ok(());
+    }
+    let mut next = HashMap::new();
+    for (i, &(a, _)) in all.iter().enumerate() {
+        if !removed[i] && next.insert(key(a), i).is_some() {
+            return Ok(()); // Multiple possible cycles, leave it to existing guards.
+        }
+    }
+    let mut rebuilt = Vec::new();
+    let error = output.iter().map(|r| r.2).fold(0., f64::max);
+    for (i, &(a, _)) in all.iter().enumerate() {
+        if removed[i] {
+            continue;
+        }
+        let mut p = Polyline::new_closed();
+        let mut j = i;
+        loop {
+            let (u, v) = all[j];
+            if removed[j] {
+                return Err("Offset result repeats a directed edge".into());
+            }
+            p.add(u.x, u.y, u.bulge);
+            removed[j] = true;
+            if key(v) == key(a) {
+                break;
+            }
+            j = *next.get(&key(v)).ok_or("Offset result has an open seam")?;
+        }
+        let area = stable_area(&p);
+        if !area.is_finite() || area == 0. {
+            return Err("Offset result has a degenerate seam loop".into());
+        }
+        rebuilt.push((p, area < 0., error));
+    }
+    *output = rebuilt;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{run_geometry, Request, ResultGeometry};
+
+    type Ring = Vec<[f64; 3]>;
+    fn offset(contours: Vec<Ring>, d: f64) -> Result<ResultGeometry, String> {
+        run_geometry(Request {
+            operation: "offset".into(),
+            distance: Some(d),
+            tolerance: 1e-7,
+            contours,
+        })
+    }
+    fn circle(r: f64, sign: f64) -> Ring {
+        vec![[-r, 0., sign], [r, 0., sign]]
+    }
+    fn square(r: f64, hole: bool) -> Ring {
+        let mut p = vec![[-r, -r, 0.], [r, -r, 0.], [r, r, 0.], [-r, r, 0.]];
+        if hole {
+            p.reverse();
+        }
+        p
+    }
+
+    #[test]
+    fn deep_stack_merges_or_disappears_independently_of_input_order() {
+        let mut rs: Vec<_> = (0..64)
+            .map(|i| circle((64 - i) as f64 * 2., if i % 2 == 0 { 1. } else { -1. }))
+            .collect();
+        rs.rotate_left(17);
+        assert!(offset(rs.clone(), -1.).unwrap().contours.is_empty());
+        let expanded = offset(rs, 1.).unwrap();
+        assert_eq!(expanded.contours.len(), 2);
+        assert_eq!(expanded.contours.iter().filter(|c| c.hole).count(), 1);
+        assert!((expanded.area - std::f64::consts::PI * (129. * 129. - 1.)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn exact_frame_splits_into_four_corner_islands_and_keeps_the_center() {
+        let rings = vec![square(4., true), square(2., false), square(6., false)];
+        let r = offset(rings, -1.).unwrap();
+        assert_eq!(r.contours.len(), 5);
+        assert!(r.contours.iter().all(|p| !p.hole));
+        assert!((r.area - (8. - std::f64::consts::PI)).abs() < 1e-12);
+        assert_eq!(
+            r.contours.iter().filter(|p| p.vertices.len() == 3).count(),
+            4
+        );
+    }
+
+    #[test]
+    fn a_surviving_sub_tolerance_leaf_is_not_a_valid_empty_region() {
+        for n in [3, 4, 5] {
+            let mut stack: Vec<_> = (1..n)
+                .map(|i| circle(8. * (n - i) as f64, if i % 2 == 1 { 1. } else { -1. }))
+                .collect();
+            let direction = if n % 2 == 0 { 1. } else { -1. };
+            stack.push(circle(1., -direction));
+            let d = 1. - 2.0_f64.powi(-26);
+            assert!(offset(stack.clone(), direction * d)
+                .unwrap_err()
+                .contains("cannot preserve"));
+            assert_eq!(offset(stack, direction).unwrap().contours.len(), n - 1);
+        }
+    }
+
+    #[test]
+    fn two_nearby_but_distinct_supports_are_not_cancelled() {
+        use super::*;
+        let make = |x, reverse| {
+            let mut p = Polyline::new_closed();
+            p.add(x, 0., 0.);
+            p.add(x, 1., 0.);
+            if reverse {
+                p.invert_direction_mut();
+            }
+            p
+        };
+        // Both output directions are present but only the first source
+        // carrier lands exactly on x=1 after a +1 offset.
+        let source = [make(0., false), make(2.0_f64.next_up(), true)];
+        let mut bogus = vec![(make(1., false), false, 0.)];
+        remove_seams(&source, 1., &mut bogus, &mut 2).unwrap();
+        assert_eq!(bogus.len(), 1);
+    }
+}

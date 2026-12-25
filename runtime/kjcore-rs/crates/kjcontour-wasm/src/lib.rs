@@ -17,6 +17,7 @@ mod arrangement_span;
 mod disk_separation;
 mod disks;
 mod localization;
+mod offset_depth;
 mod offset_guard;
 mod orthogonal;
 mod writeback;

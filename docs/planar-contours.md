@@ -92,6 +92,13 @@ Intersecting a three-edge crescent with a disk has a dedicated path for a
 nearly coincident concave notch and two crossing shoulders. It can explicitly
 refuse a positive overlap with unwritable short arcs.
 
+Arbitrarily nested alternating rings within the 64-ring input budget can
+be decomposed into material faces for erosion and complement faces for
+dilation. Boundaries must be disjoint. Exact retracing on an axis-aligned
+line can cancel when signed coverage vanishes and source supports witness
+the collapse. Ambiguous joins and sub-tolerance survivors can be refused.
+See [nested offset checks](../scripts/benchmarks/planar/offset-depth.md).
+
 For circular regions with horizontal or vertical diameters, exact endpoint
 shifts support disjoint disks or a circular shell with disjoint holes.
 The specialized construction permits at most one overlapping sibling per

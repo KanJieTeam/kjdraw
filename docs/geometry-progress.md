@@ -64,3 +64,20 @@ in `exact_caps_resolve_equal_rounded_midpoints_on_distinct_supports`.
 No universal guarantee applies to offset construction, area integration,
 trigonometric bulges, DXF output or resource-limit refusals. Precision level
 is a record of work performed, independent of verification status.
+
+## 3. Nested offsets and changes of topology
+
+Predecessor `3f959202`. WASM
+`133e879aa8edbe7d0510a8e361a4bfa791c0f67b9c6c45a63e58d82265eeda38`.
+Eroding concentric square boundaries of half-widths 6, 4 and 2 by one
+unit produces four corner islands plus a central square. The signed
+area is 8 − π. A surviving sub-tolerance circle must never silently vanish.
+
+The [nested suite](../scripts/benchmarks/planar/offset-depth.md) checked
+640 circular stacks, 120 square stacks and 96 chains (368 steps), with no
+refusals or observed mismatches. Repeated GEOS buffers initially disagreed
+in 48 chains. The linked reference documents the counterexample and the
+parallel-strip calculation used on fixed reversal prefixes. The original
+thresholds are unchanged. All five tracks, 82 Rust and 101 targeted Node
+tests passed. General diagonal or curved seams and arbitrary repeated
+offsets remain outside these checks.
