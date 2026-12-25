@@ -1,3 +1,5 @@
+import { checkExactBoolean, type KJPlanarBooleanCertificate } from './geometry/planar-certificate.js'
+export type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js'
 import { KJRevisionConflictError, KJValidationError } from './errors.js'
 import { createCommandEditScope } from './edit-policy.js'
 import { clone, deepFreeze, stableHash } from './utils.js'
@@ -497,4 +499,19 @@ export function comparePlanarContourReadback(expected: readonly KJPlanarContour[
     omitted: ['source-validity', 'units', 'widths', 'styles', 'independent-set-equivalence'],
     missingExpected, unmatchedReadback,
   }) as KJPlanarReadbackReport
+}
+
+/** Independently compare a regularized Boolean result with the supplied
+ * binary64 source rings. Supports up to 128 straight edges in total or
+ * two disks without transverse intersections. No tolerance-based snapping. */
+export function certifyPlanarBoolean(input: KJPlanarContourRequest, contours: readonly KJPlanarContour[]): KJPlanarBooleanCertificate {
+  try {
+    plainData(input, 4096)
+    plainData(contours, 4096)
+    input = clone(input)
+    contours = clone(contours)
+  } catch {
+    return {status:'unverified', reason:'invalid-data', slabs:0, checksPassed:[], omitted:['exact-set-equivalence']}
+  }
+  return checkExactBoolean(input, contours)
 }

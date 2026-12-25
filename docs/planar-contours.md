@@ -343,3 +343,37 @@ XY/bulge cycles. Inspect `readback` and `geometry.receipt.validation`
 separately. An exact file round trip cannot establish that the source
 operation was geometrically correct. This helper creates no objects in
 the active document.
+
+## Exact Boolean certificates
+
+```ts
+import { computePlanarContours, certifyPlanarBoolean } from '@kanjieteam/kjdraw'
+
+const geometry = await computePlanarContours(request)
+const proof = certifyPlanarBoolean(request, geometry.contours)
+if (proof.status === 'verified_exact') console.log(proof.area)
+```
+
+The separate checker compares regularized sets of the supplied binary64
+boundaries. No positional tolerance is applied. For straight edges it
+accepts two simple input polygons and an oriented result with at most
+128 edges total across inputs and output. Coordinates lift to a common
+integer grid without loss. All vertex and segment intersection abscissas
+partition the plane into vertical slabs. Edge order is fixed inside each
+slab. Sweeping an exact rational cross section between successive critical
+values visits every open cell. Input parity gives the intended Boolean
+occupancy. The oriented output winding must equal that occupancy everywhere.
+Closed regularized regions are determined by their interiors, including
+when adjacent regions share isolated contact points.
+
+Two full disks represented by pairs of signed semicircles have a separate
+test. Squared integer distances and radii distinguish disjoint, tangent,
+nested and coincident disks. For these cases the entire resulting boundary
+is a multiset of oriented circles or empty. Transverse lenses are excluded.
+
+A positive certificate bounds symmetric difference area by zero. Exact
+area equals the integer string `coefficient` times two raised to `exponent`,
+with an extra factor of π when `multiplier` is `'pi'`. Reported floating
+area, pre-conversion geometry and file fidelity remain separate. Unsupported
+or mismatched results return `unverified` with a reason. The default
+computation receipt is unchanged.

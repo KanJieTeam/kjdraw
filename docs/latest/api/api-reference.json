@@ -3,7 +3,7 @@
   "package": "@kanjieteam/kjdraw",
   "version": "1.1.1",
   "source": "packages/kjdraw-sdk/types",
-  "sourceDigest": "sha256:79d4251c02da3bba5390b7c7f5c9dd4e26f53435f63d28542ea88c00de8c13ce",
+  "sourceDigest": "sha256:71e57a7ffcb7fff79b714a3652b588d40eeb34b8e47a2c3bfea8bc604655ee16",
   "modules": [
     {
       "exportPath": "./planar-boundaries",
@@ -112,6 +112,13 @@
           "anchor": "planar-contours-function-applyplanarcontouredit"
         },
         {
+          "name": "certifyPlanarBoolean",
+          "kind": "function",
+          "declaration": "export declare function certifyPlanarBoolean(input: KJPlanarContourRequest, contours: readonly KJPlanarContour[]): KJPlanarBooleanCertificate;",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-function-certifyplanarboolean"
+        },
+        {
           "name": "comparePlanarContourReadback",
           "kind": "function",
           "declaration": "export declare function comparePlanarContourReadback(expected: readonly KJPlanarContour[], reopened: readonly KJPlanarContour[]): KJPlanarReadbackReport;",
@@ -135,7 +142,7 @@
         {
           "name": "default",
           "kind": "type",
-          "declaration": "export type { KJContourBackendOptions } from './geometry/contour-wasm.js';",
+          "declaration": "export type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js';\nexport type { KJContourBackendOptions } from './geometry/contour-wasm.js';",
           "source": "planar-contours.d.ts",
           "anchor": "planar-contours-type-default"
         },
@@ -6785,6 +6792,13 @@
           "anchor": "root-function-capabilityreference"
         },
         {
+          "name": "certifyPlanarBoolean",
+          "kind": "function",
+          "declaration": "export declare function certifyPlanarBoolean(input: KJPlanarContourRequest, contours: readonly KJPlanarContour[]): KJPlanarBooleanCertificate;",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-function-certifyplanarboolean"
+        },
+        {
           "name": "chamferLinePair",
           "kind": "function",
           "declaration": "export declare function chamferLinePair(first: KJEditingEntity, second: KJEditingEntity, options?: KJLinePairOptions): KJLinePairEditResult;",
@@ -7228,7 +7242,7 @@
         {
           "name": "default",
           "kind": "type",
-          "declaration": "export type { KJWorkbenchLayout } from './workbench.js';\nexport type { KJNativeCurveQueryOptions, KJNativeCurveNeighborhoodOptions, KJNativeCurveBoundsPage, KJNativeCurveNeighborhoodPage } from './agent-native-geometry-query.js';\nexport type { KJAgentInputAssetDescriptor, KJAgentInputAssetReference, KJAgentInputAssetRegistration } from './input-assets.js';\nexport type { KJAgentRoadRevisionInput, KJAgentRoadRevisionProposal } from './agent-road-revision.js';\nexport type { KJAgentRoadDrawingInput } from './agent-road-drawing.js';\nexport type { KJAgentTopologyQuery } from './agent-topology-context.js';\nexport type { KJEraseImpact, KJEraseImpactBlocker, KJEraseImpactQuery } from './erase-impact.js';\nexport type { KJAgentDrawingInput, KJAgentPoint } from './agent-drawing.js';\nexport type { KJAgentCompactDrawingInput } from './agent-drawing-compact.js';\nexport type { KJAgentGeometryPreview, KJAgentPreviewEntity } from './agent-preview.js';\nexport type { KJContourBackendOptions } from './geometry/contour-wasm.js';\nexport type { KJDxfPlotSettings } from './plot-settings.js';\nexport type { KJBoxSelectionMode, KJSpatialSelectionOptions } from './selection-geometry.js';\nexport type { KJBoxSelectionMode, KJSpatialSelectionOptions } from './selection-geometry.js';",
+          "declaration": "export type { KJWorkbenchLayout } from './workbench.js';\nexport type { KJNativeCurveQueryOptions, KJNativeCurveNeighborhoodOptions, KJNativeCurveBoundsPage, KJNativeCurveNeighborhoodPage } from './agent-native-geometry-query.js';\nexport type { KJAgentInputAssetDescriptor, KJAgentInputAssetReference, KJAgentInputAssetRegistration } from './input-assets.js';\nexport type { KJAgentRoadRevisionInput, KJAgentRoadRevisionProposal } from './agent-road-revision.js';\nexport type { KJAgentRoadDrawingInput } from './agent-road-drawing.js';\nexport type { KJAgentTopologyQuery } from './agent-topology-context.js';\nexport type { KJEraseImpact, KJEraseImpactBlocker, KJEraseImpactQuery } from './erase-impact.js';\nexport type { KJAgentDrawingInput, KJAgentPoint } from './agent-drawing.js';\nexport type { KJAgentCompactDrawingInput } from './agent-drawing-compact.js';\nexport type { KJAgentGeometryPreview, KJAgentPreviewEntity } from './agent-preview.js';\nexport type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js';\nexport type { KJContourBackendOptions } from './geometry/contour-wasm.js';\nexport type { KJDxfPlotSettings } from './plot-settings.js';\nexport type { KJBoxSelectionMode, KJSpatialSelectionOptions } from './selection-geometry.js';\nexport type { KJBoxSelectionMode, KJSpatialSelectionOptions } from './selection-geometry.js';",
           "source": "editor.d.ts",
           "anchor": "root-type-default"
         },

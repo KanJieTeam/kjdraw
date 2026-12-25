@@ -85,8 +85,10 @@ Cross-ring guards cover vertex collisions, straight edge contacts and supported
 disk relations as well as mixed line/arc contacts and containment.
 The separate readback check compares exact directed bulge cycles
 after decoding. It cannot certify the source set or unrelated DXF attributes.
-The independent benchmark checks bounded synthetic families. No v0.1 run
-claims verified_exact. The offline CGAL reference is a separate process with
+The independent benchmark checks bounded synthetic families. A separate
+[Boolean certificate](planar-contours.md#exact-boolean-certificates) can
+report verified_exact for the stated straight and disk profiles only.
+The historical track scores remain unchanged. The offline CGAL reference is a separate process with
 its own build and license requirements.
 
 Background: [Regularized operations](https://doc.cgal.org/6.0.1/Boolean_set_operations_2/index.html),

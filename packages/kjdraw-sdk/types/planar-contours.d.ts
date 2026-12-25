@@ -1,3 +1,5 @@
+import { type KJPlanarBooleanCertificate } from './geometry/planar-certificate.js';
+export type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js';
 import { type KJContourBackendOptions } from './geometry/contour-wasm.js';
 import type { KJDocument } from './document.js';
 import type { KJCommandEnvelopeContext } from './commands.js';
@@ -129,3 +131,7 @@ export interface KJPlanarReadbackReport {
  * further review, even if a renderer would hide it. No fuzzy vertex snapping.
  */
 export declare function comparePlanarContourReadback(expected: readonly KJPlanarContour[], reopened: readonly KJPlanarContour[]): KJPlanarReadbackReport;
+/** Independently compare a regularized Boolean result with the supplied
+ * binary64 source rings. Supports up to 128 straight edges in total or
+ * two disks without transverse intersections. No tolerance-based snapping. */
+export declare function certifyPlanarBoolean(input: KJPlanarContourRequest, contours: readonly KJPlanarContour[]): KJPlanarBooleanCertificate;

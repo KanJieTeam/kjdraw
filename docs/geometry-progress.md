@@ -102,3 +102,23 @@ passed. Arrangement counts matched stage 1 including 32 refusals.
 Repair is restricted to two separate offset islands of up to 128 vertices
 each. More complex contact changes can be refused. File readback covers
 the exported standalone geometry and canonical units only.
+
+## 5. Independent evidence for Boolean results
+
+Predecessor `e9de22b1`. This change uses the same WASM as stage 4.
+The verifier operates on decoded binary64 coordinates independently of
+the native solver. See [scope and proof](planar-contours.md#exact-boolean-certificates).
+
+Run `node scripts/benchmarks/planar/exact-boolean.mjs ../proof.json` in the
+repository root. This separate run certified 6,000 linear and 300 disk
+results. None of the 6,300 deliberately changed controls received an exact
+certificate. No engine refusals occurred in this family. Run
+`node --test tests/planar-exact.spec.mjs` with `KJDRAW_EXACT_STRESS=64`
+for affine transforms, holes, contacts, wrong answers and tiny areas.
+116 targeted Node tests passed and all five benchmark tracks ran.
+
+A triangular clip with an intersection at 1/3 has no exact binary64
+vertex there. The nearest rounded polygon remains unverified even if
+its drawing error is acceptable. The checker also declines unsupported
+profiles or budgets. This is a property-specific result, not a claim of
+formal program verification or exactness for all Boolean operations.

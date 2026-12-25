@@ -2,7 +2,7 @@
   "schema": "com.kanjie.kjdraw.api-search-index@1",
   "package": "@kanjieteam/kjdraw",
   "version": "1.1.1",
-  "sourceDigest": "sha256:79d4251c02da3bba5390b7c7f5c9dd4e26f53435f63d28542ea88c00de8c13ce",
+  "sourceDigest": "sha256:71e57a7ffcb7fff79b714a3652b588d40eeb34b8e47a2c3bfea8bc604655ee16",
   "entries": [
     {
       "name": "KJPlanarBoundary",
@@ -101,6 +101,14 @@
       "summary": "export declare function applyPlanarContourEdit(document: KJDocument, input: KJPlanarContourEditRequest, options?: KJPlanarContourApplyOptions): Promise<KJPlanarContourEditResult>;"
     },
     {
+      "name": "certifyPlanarBoolean",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-function-certifyplanarboolean",
+      "anchor": "planar-contours-function-certifyplanarboolean",
+      "summary": "export declare function certifyPlanarBoolean(input: KJPlanarContourRequest, contours: readonly KJPlanarContour[]): KJPlanarBooleanCertificate;"
+    },
+    {
       "name": "comparePlanarContourReadback",
       "kind": "function",
       "module": "@kanjieteam/kjdraw/planar-contours",
@@ -130,7 +138,7 @@
       "module": "@kanjieteam/kjdraw/planar-contours",
       "href": "./api/reference/#planar-contours-type-default",
       "anchor": "planar-contours-type-default",
-      "summary": "export type { KJContourBackendOptions } from './geometry/contour-wasm.js';"
+      "summary": "export type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js'; export type { KJContourBackendOptions } from './geometry/contour-wasm.js';"
     },
     {
       "name": "KJPlanarContour",
@@ -7451,6 +7459,14 @@
       "href": "./api/reference/#root-function-capabilityreference",
       "anchor": "root-function-capabilityreference",
       "summary": "export declare function capabilityReference(descriptor: ReadonlyDeep<KJDrawBuiltinCapabilityDescriptor>): KJAgentCapabilityReference;"
+    },
+    {
+      "name": "certifyPlanarBoolean",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-certifyplanarboolean",
+      "anchor": "root-function-certifyplanarboolean",
+      "summary": "export declare function certifyPlanarBoolean(input: KJPlanarContourRequest, contours: readonly KJPlanarContour[]): KJPlanarBooleanCertificate;"
     },
     {
       "name": "chamferLinePair",
