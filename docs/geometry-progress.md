@@ -392,3 +392,21 @@ All 1,456 exact results remained exact and all 512 mismatches remained
 unverified. Run the [mixed comparison](../scripts/benchmarks/planar/arrangement.md)
 and `node --test tests/planar-difference-bounds.spec.mjs`. The two-comb
 case deliberately exhausts the distance budget, retaining area only.
+
+## Exact shared-chord arrangements
+
+Subtract a disk centered at (0, −16383) with radius 16385 from the
+two-edge region joining (−256, 0) and (256, 0) with both bulges 128.
+WASM `90311c9d` returned a spurious hole. The correct result is a
+single crescent with bulges −1/128 and 128. The previous split into
+half angles changed a coincident support.
+
+The [major-arc supplement](../scripts/benchmarks/planar/major-arcs.md)
+previously had 1 exact result, 50 approximations, 36 refusals and
+1 topology error. On `2645b7d4` all 88 agreed with the CGAL checks
+and exact cell checker, including after file interchange. The independent
+DXF reader recovered 128 arcs. All 1,056 transformed comparisons passed.
+This covers exact two-node constructions, with no claim for general
+arrangements of multiple major arcs. The original 1,968 comparisons
+still passed with 1,456 exact. A separate 3,948-case minor-arc probe
+found 42 non-exact results when combining a disk and its subarc.

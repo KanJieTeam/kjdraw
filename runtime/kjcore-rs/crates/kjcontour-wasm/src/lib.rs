@@ -726,6 +726,7 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
     if plines.iter().map(|p| p.vertex_count()).sum::<usize>() > MAX_EXPANDED_VERTICES {
         return Err("Expanded contours exceed the vertex limit".into());
     }
+    let mut exact_chord = false;
     let output = if request.operation == "offset" {
         let distance = request.distance.ok_or("Offset requires distance")?;
         if !distance.is_finite() || distance.abs() > MAX_COORDINATE {
@@ -764,7 +765,12 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
                 pline.invert_direction_mut();
             }
         }
-        if let Some(mut result) = disks::boolean(&plines, &request.operation, eps, &mut level)? {
+        if let Some(result) = arrangement_events::chord::boolean(&request, &plines, &mut level) {
+            exact_chord = true;
+            result
+        } else if let Some(mut result) =
+            disks::boolean(&plines, &request.operation, eps, &mut level)?
+        {
             if request.operation == "difference" {
                 disks::round_difference(&mut result, &plines[1], origin, eps, &mut level);
             }
@@ -809,6 +815,9 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
         }
         let before = pline.clone();
         let error = translate(&mut pline, origin[0], origin[1]);
+        if exact_chord && error != 0. {
+            return Err("Chord construction requires exact world coordinates".into());
+        }
         let cost = add_translation_error(used_error, error, eps)?;
         max_error = max_error.max(cost);
         if before
@@ -824,7 +833,8 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
         let short = check_world_ring(&pline, &before, &mut level, eps, proof)?;
         if pline.iter_vertexes().all(|v| v.bulge == 0.0) {
             check_straight_ring(&pline, &mut level)?;
-        } else {
+        } else if !exact_chord {
+            // Two distinct members of a chord family meet only at the nodes.
             // Recheck the emitted coordinates near the first vertex when that
             // change of frame is lossless. A rounded frame could hide a crossing.
             let mut local = pline.clone();
@@ -844,7 +854,10 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
                     .into(),
             );
         }
-        if multiple {
+        // The chord solver establishes disjoint intervals or strict convex
+        // containment. Exact translation preserves both, including major arcs
+        // outside the domain of the minor-arc writeback validator.
+        if multiple && !exact_chord {
             costs.push(cost);
             frames.push((before, pline.clone()));
         }

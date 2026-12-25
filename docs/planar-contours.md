@@ -6,8 +6,15 @@ It requires the contour WASM asset included with this source build; an older npm
 release does not include these APIs.
 
 The kernel uses pinned Cavalier Contours Rust types and offset routines.
-Circular segments remain native DXF bulges. Arcs larger than a semicircle
-are subdivided before processing. Offset corners use round joins. Input
+Circular segments remain native DXF bulges. Boolean results may now
+retain arcs larger than a semicircle. For two-edge rings on a shared
+chord the kernel orders their signed bulges directly. A disk may move
+its seam to that chord when the resulting arcs reproduce its circle
+exactly. Other cases include strict containment by a convex polygon
+and a disk clipped by a single active side (up to 62 polygon edges).
+This construction requires lossless world writeback. The SDK separately
+checks set equality for every result containing a major arc. Other
+paths still subdivide large arcs and can introduce rounding. Offset corners use round joins. Input
 and output use binary64 coordinates and an absolute length tolerance.
 
 ## Precision diagnostics in this checkout

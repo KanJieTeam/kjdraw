@@ -14,7 +14,7 @@ export type KJPlanarContourOperation = 'offset' | 'union' | 'intersection' | 'di
 
 export interface KJPlanarContourVertex {
   readonly point: readonly [number, number, number]
-  /** Native DXF bulge. Major arcs are split into native arcs by the kernel. */
+  /** Native DXF bulge. Exact Boolean constructions can retain major arcs. Other paths may split them. */
   readonly bulge?: number
 }
 
@@ -226,6 +226,12 @@ export async function computePlanarContours(input: KJPlanarContourRequest, optio
   if (area < 0 || (!contours.length && area !== 0)) throw new KJValidationError('Native contour filled area is invalid')
   const summed = contours.reduce((sum, contour) => sum + contour.area, 0)
   if (Math.abs(summed - area) > Math.max(request.tolerance ** 2, Math.abs(area) * 1e-10)) throw new KJValidationError('Native contour ring areas do not match the filled area')
+  // Only exact two-node constructions may emit an unsplit major arc.
+  // Check the supplied binary64 rings independently before accepting it.
+  if (contours.some(r => r.vertices.some(v => Math.abs(v.bulge ?? 0) > 1)) &&
+      certifyPlanarBoolean(request, contours).status !== 'verified_exact') {
+    throw new KJValidationError('Major arc failed exact Boolean validation', { status: 'refused', code: 'validation_failed' })
+  }
   const independent = checkDiskBoolean(request.operation, request.contours, contours, area, request.tolerance)
   if (validation && independent) {
     validation = {

@@ -36,10 +36,11 @@
     "runtime/kjcore-rs/Cargo.toml": "0c9f4153046f58412cdb4e64e1d490859708df8498309ac09e4c8e5737c4b6c5",
     "runtime/kjcore-rs/Cargo.lock": "4459741374534bbb1e06beb0f51f96167b442fea290d354a0aa948b614dab074",
     "runtime/kjcore-rs/crates/kjcontour-wasm/Cargo.toml": "ef64300834b534b308527df2d486ae8cc4b747ce00002dab25c81b55179ddb02",
-    "runtime/kjcore-rs/crates/kjcontour-wasm/src/lib.rs": "6b4483676523fa92b2e22e4df6f33ce15550eba59306651faf4a18d3fcf5c1f0",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/lib.rs": "8b8cf548bfcca4f68fa8b11aeac37acdd1d2cda20d1f53cb6476b24699d8d5a3",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement.rs": "fda178ac1aebfd7c0a606bda84ff868b6a169fdf68730358677fa061d8702a0c",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement_span.rs": "accc78464e6a841450938e4a4484dd7b65a2150ee83b3372b1e32700eccde4cc",
-    "runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement_events.rs": "00a481439151a4753d2c09aecbb9b5faa640465a5b652364f91ef2ac46666670",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement_events.rs": "24129e2d4d06ce6e1896414294034e9b8e8f8af786ba304431374e454b00313a",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/chord.rs": "434e5ea5149a08981f4aefad8d6c4724b519298786f110dbcddc9f3e1db0fb52",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/disks.rs": "a41e0b5a7d942b0e3f703506d1c69100da59714ac30200e71891289147a06e53",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/disk_clip.rs": "5793172fe328aa6baeba4a2b5a94936d2bd446bb196017a5ffa642d8fdb3b404",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/localization.rs": "44932060b504dc82a48979d835d19ab470b0634b4f924cc0bd6202465f6af416",
@@ -49,8 +50,8 @@
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_depth/grid.rs": "1515ec4932ff366d3be083145f679eea4e9d69e018d6a72e2aa3f744f18e7b44",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard.rs": "7c6ab016636dbf4cd264d6978e7afcec34375d6c9ae147e4363cd67dd6632391",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/writeback.rs": "c488ddf745685f095e74b8fa549e4329a734320b75ac8c1fbdebb25cffe0504b",
-    "scripts/build-contour-wasm.mjs": "e8e55b9a6b3b1c63ae8a81557555dfc7faf67b2c67ae7166f662aa3b311d6326"
+    "scripts/build-contour-wasm.mjs": "ca1a98e7422e0190c6196c648d323e024acd57d603f77c04463774faa9208994"
   },
   "licensesSha256": "b50533042045984033d7e201333ca47f32181145d5da814166fccfb59aa92f1d",
-  "sha256": "90311c9d04c93a6657941edd590bdf1e8be40c3762b44acdbb29471b1458eeb3"
+  "sha256": "2645b7d409aee6defafd0c90d888d50da9e081e7fbe65f27d84b4e6f18c85220"
 }

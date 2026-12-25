@@ -2,7 +2,7 @@
   "schema": "com.kanjie.kjdraw.api-search-index@1",
   "package": "@kanjieteam/kjdraw",
   "version": "1.1.1",
-  "sourceDigest": "sha256:899732e7b089a07dc67e86c3b308d81100faf8af2d3cecc856b0adb68971f2c0",
+  "sourceDigest": "sha256:faf26660f5188b7482895ac3a2ce5b7e81f1ebc387bcd029424a6df9eb5c6745",
   "entries": [
     {
       "name": "KJPlanarBoundary",
@@ -250,7 +250,7 @@
       "module": "@kanjieteam/kjdraw/planar-contours",
       "href": "./api/reference/#planar-contours-interface-kjplanarcontourvertex",
       "anchor": "planar-contours-interface-kjplanarcontourvertex",
-      "summary": "export interface KJPlanarContourVertex { readonly point: readonly [number, number, number]; /** Native DXF bulge. Major arcs are split into native arcs by the kernel. */ readonly bulge?: number; }"
+      "summary": "export interface KJPlanarContourVertex { readonly point: readonly [number, number, number]; /** Native DXF bulge. Exact Boolean constructions can retain major arcs. Other paths may split them. */ readonly bulge?: number;"
     },
     {
       "name": "KJPlanarReadbackReport",
@@ -13546,7 +13546,7 @@
       "module": "@kanjieteam/kjdraw",
       "href": "./api/reference/#root-interface-kjplanarcontourvertex",
       "anchor": "root-interface-kjplanarcontourvertex",
-      "summary": "export interface KJPlanarContourVertex { readonly point: readonly [number, number, number]; /** Native DXF bulge. Major arcs are split into native arcs by the kernel. */ readonly bulge?: number; }"
+      "summary": "export interface KJPlanarContourVertex { readonly point: readonly [number, number, number]; /** Native DXF bulge. Exact Boolean constructions can retain major arcs. Other paths may split them. */ readonly bulge?: number;"
     },
     {
       "name": "KJPlanarReadbackReport",

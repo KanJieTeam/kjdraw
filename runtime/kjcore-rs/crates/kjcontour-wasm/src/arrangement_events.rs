@@ -2,6 +2,8 @@
 //! tolerance. Use exact binary rationals for the supports and the signs
 //! of quadratic surds. Round just the final coordinates, never the roots
 //! used for incidence, tangency or trimming.
+#[path = "chord.rs"]
+pub(crate) mod chord;
 use super::PlineVertex;
 use std::cmp::Ordering;
 use std::ops::{Add, Mul, Sub};
@@ -263,10 +265,13 @@ struct Edge {
 
 impl Edge {
     fn new(a: PlineVertex, b: PlineVertex) -> Result<Self, String> {
-        if ![a.x, a.y, b.x, b.y, a.bulge].iter().all(|x| x.is_finite())
-            || xy(a) == xy(b)
-            || a.bulge.abs() > 1.
-        {
+        if a.bulge.abs() > 1. {
+            return Err("Invalid arrangement edge".into());
+        }
+        Self::support(a, b)
+    }
+    fn support(a: PlineVertex, b: PlineVertex) -> Result<Self, String> {
+        if ![a.x, a.y, b.x, b.y, a.bulge].iter().all(|x| x.is_finite()) || xy(a) == xy(b) {
             return Err("Invalid arrangement edge".into());
         }
         let start = xy(a).map(d);

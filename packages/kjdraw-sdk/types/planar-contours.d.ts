@@ -7,7 +7,7 @@ export type { KJContourBackendOptions } from './geometry/contour-wasm.js';
 export type KJPlanarContourOperation = 'offset' | 'union' | 'intersection' | 'difference';
 export interface KJPlanarContourVertex {
     readonly point: readonly [number, number, number];
-    /** Native DXF bulge. Major arcs are split into native arcs by the kernel. */
+    /** Native DXF bulge. Exact Boolean constructions can retain major arcs. Other paths may split them. */
     readonly bulge?: number;
 }
 export interface KJPlanarContour {

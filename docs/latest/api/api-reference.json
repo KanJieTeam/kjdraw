@@ -3,7 +3,7 @@
   "package": "@kanjieteam/kjdraw",
   "version": "1.1.1",
   "source": "packages/kjdraw-sdk/types",
-  "sourceDigest": "sha256:899732e7b089a07dc67e86c3b308d81100faf8af2d3cecc856b0adb68971f2c0",
+  "sourceDigest": "sha256:faf26660f5188b7482895ac3a2ce5b7e81f1ebc387bcd029424a6df9eb5c6745",
   "modules": [
     {
       "exportPath": "./planar-boundaries",
@@ -240,7 +240,7 @@
         {
           "name": "KJPlanarContourVertex",
           "kind": "interface",
-          "declaration": "export interface KJPlanarContourVertex {\n    readonly point: readonly [number, number, number];\n    /** Native DXF bulge. Major arcs are split into native arcs by the kernel. */\n    readonly bulge?: number;\n}",
+          "declaration": "export interface KJPlanarContourVertex {\n    readonly point: readonly [number, number, number];\n    /** Native DXF bulge. Exact Boolean constructions can retain major arcs. Other paths may split them. */\n    readonly bulge?: number;\n}",
           "source": "planar-contours.d.ts",
           "anchor": "planar-contours-interface-kjplanarcontourvertex"
         },
@@ -12114,7 +12114,7 @@
         {
           "name": "KJPlanarContourVertex",
           "kind": "interface",
-          "declaration": "export interface KJPlanarContourVertex {\n    readonly point: readonly [number, number, number];\n    /** Native DXF bulge. Major arcs are split into native arcs by the kernel. */\n    readonly bulge?: number;\n}",
+          "declaration": "export interface KJPlanarContourVertex {\n    readonly point: readonly [number, number, number];\n    /** Native DXF bulge. Exact Boolean constructions can retain major arcs. Other paths may split them. */\n    readonly bulge?: number;\n}",
           "source": "planar-contours.d.ts",
           "anchor": "root-interface-kjplanarcontourvertex"
         },

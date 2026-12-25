@@ -80,7 +80,7 @@ function refuse(reason: string): never {
 function edgesOf(ring: KJPlanarContourResult) {
   if (!ring.closed || ring.vertices.length < 2) refuse('invalid ring')
   return ring.vertices.map(({ point: [x, y], bulge: k }, i) => {
-    if (!k || Math.abs(k) > 1) refuse('invalid native arc')
+    if (!k || !Number.isFinite(k) || Math.abs(k) > 1e6) refuse('invalid native arc')
     const [u, v] = ring.vertices[(i + 1) % ring.vertices.length]!.point
     const dx = u - x, dy = v - y
     const factor = (1 / k - k) / 4

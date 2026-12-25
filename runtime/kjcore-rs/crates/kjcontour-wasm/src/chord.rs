@@ -1,0 +1,253 @@
+//! Exact two-node arrangements. For an oriented chord P -> Q the circular
+//! arcs through P and Q form an ordered family indexed by signed bulge.
+//! Distinct members meet only at P and Q. Their order on the perpendicular
+//! bisector is their order everywhere, including spans over a half turn.
+//! A two-edge region is therefore an interval, even for a concave crescent.
+use super::*;
+use crate::{PlineSource, PlineSourceMut, Polyline, Request};
+
+type Range = (f64, f64);
+type Output = Vec<(Polyline, bool, f64)>;
+
+fn vertex(p: XY, k: f64) -> PlineVertex {
+    PlineVertex::new(p[0], p[1], k)
+}
+fn endpoints(p: &[[f64; 3]]) -> [XY; 2] {
+    [[p[0][0], p[0][1]], [p[1][0], p[1][1]]]
+}
+fn pair(p: &[[f64; 3]]) -> [PlineVertex; 2] {
+    let [a, b] = endpoints(p);
+    [vertex(a, p[0][2]), vertex(b, p[1][2])]
+}
+
+fn support(p: &[[f64; 3]]) -> Option<Edge> {
+    let [a, b] = pair(p);
+    if a.bulge == 0. || a.bulge.signum() != b.bulge.signum() {
+        return None;
+    }
+    let circle = Edge::support(a, b).ok()?;
+    circle.same(&Edge::support(b, a).ok()?).then_some(circle)
+}
+
+// Re-express a disk on a new chord only when *both* arcs give exactly
+// the original circle. Testing by exact substitution is essential since
+// the rounded product of two binary64 bulges can be one by accident.
+fn disk_range(c: &Edge, [a, b]: [XY; 2]) -> Option<Range> {
+    let twice = &c.k + &c.k;
+    let radius = |p: XY| {
+        let t = scale(&p.map(d), &twice);
+        [&t[0] + &c.l[0], &t[1] + &c.l[1]]
+    };
+    let (u, v) = (radius(a), radius(b));
+    let chord = minus(&v, &u);
+    let len = dot(&chord, &chord);
+    if len.sign == 0 {
+        return None;
+    }
+    let s = &cross(&u, &v) * &d(-2.);
+    let delta = &s.sq() + &len.sq();
+    let recover = |sign| {
+        let k = rounded(&s, &d(sign), &delta, &len).ok()?;
+        if !(1e-8..=1e6).contains(&k.abs()) || k.signum() != sign {
+            return None;
+        }
+        c.same(&Edge::support(vertex(a, k), vertex(b, 0.)).ok()?)
+            .then_some(k)
+    };
+    Some((recover(-1.)?, recover(1.)?))
+}
+
+fn range(p: &[[f64; 3]], chord: [XY; 2]) -> Option<Range> {
+    let [a, b] = endpoints(p);
+    let (x, y) = if chord == [a, b] {
+        (p[0][2], -p[1][2])
+    } else if chord == [b, a] {
+        (p[1][2], -p[0][2])
+    } else {
+        return disk_range(&support(p)?, chord);
+    };
+    (x != y).then_some((x.min(y), x.max(y)))
+}
+
+fn ring([a, b]: [XY; 2], (l, h): Range) -> Polyline {
+    let mut p = Polyline::new_closed();
+    p.add(a[0], a[1], h);
+    p.add(b[0], b[1], -l);
+    p
+}
+
+fn combine(op: &str, (a, b): Range, (c, e): Range) -> Vec<Range> {
+    match op {
+        "intersection" => vec![(a.max(c), b.min(e))],
+        "union" if b < c || e < a => vec![(a, b), (c, e)],
+        "union" => vec![(a.min(c), b.max(e))],
+        _ => vec![(a, b.min(c)), (a.max(e), b)],
+    }
+}
+
+// The only new vertices accepted here are exact points on both supports.
+// Collinear clipping edges are checked separately with exact incidence.
+fn intersections(one: &Polyline, two: &Polyline) -> Option<[XY; 2]> {
+    let mut points = Vec::new();
+    for (a, b) in one.iter_segments() {
+        for (c, e) in two.iter_segments() {
+            for p in exact_events(a, b, c, e).ok()? {
+                if !points.contains(&p) {
+                    points.push(p)
+                }
+            }
+        }
+    }
+    points.try_into().ok()
+}
+
+fn two(req: &Request, p: &[Polyline]) -> Option<Output> {
+    let (a, b) = (&req.contours[0], &req.contours[1]);
+    let mut chord = endpoints(a);
+    let mut ranges = range(a, chord).zip(range(b, chord));
+    if ranges.is_none() {
+        chord = endpoints(b);
+        ranges = range(a, chord).zip(range(b, chord));
+    }
+    if ranges.is_none() {
+        // Intersect the original semicircles, never approximate split arcs.
+        if !a.iter().chain(b).all(|r| r[2].abs() == 1.) || support(a)?.same(&support(b)?) {
+            return None;
+        }
+        chord = intersections(&p[0], &p[1])?;
+        ranges = range(a, chord).zip(range(b, chord));
+    }
+    let (x, y) = ranges?;
+    let mut result = Vec::new();
+    for (l, h) in combine(&req.operation, x, y) {
+        if l < h {
+            result.push((ring(chord, (l, h)), false, 0.));
+        }
+    }
+    Some(result)
+}
+
+// Strict containment of a circle by the left half-plane of an edge.
+// The centre is -l/(2k), with squared radius (l·l-4km)/(2k)^2.
+fn contains(a: PlineVertex, b: PlineVertex, c: &Edge) -> bool {
+    let start = xy(a).map(d);
+    let dir = minus(&xy(b).map(d), &start);
+    let t = scale(&start, &(&c.k + &c.k));
+    let q = [(&c.l[0] + &t[0]).neg(), (&c.l[1] + &t[1]).neg()];
+    let side = cross(&dir, &q);
+    let rr = &dot(&c.l, &c.l) - &(&d(4.) * &(&c.k * &c.m));
+    side.sign > 0 && (&side.sq() - &(&rr * &dot(&dir, &dir))).sign > 0
+}
+
+fn convex(req: &Request, p: &[Polyline], i: usize, level: &mut u8) -> Option<Output> {
+    let raw = &req.contours[i];
+    let poly = &p[1 - i];
+    if poly.vertex_count() > 62 || poly.iter_vertexes().any(|v| v.bulge != 0.) {
+        return None;
+    }
+    let [a, b] = pair(raw);
+    let mut circles = Vec::new();
+    for (s, t) in [(a, b), (b, a)] {
+        if s.bulge != 0. {
+            circles.push(Edge::support(s, t).ok()?)
+        }
+    }
+    if circles.is_empty() {
+        return None;
+    }
+    let mut cut = None;
+    for (j, (s, t)) in poly.iter_segments().enumerate() {
+        if crate::turn(s, t, poly.at((j + 2) % poly.vertex_count()), level) != Ordering::Greater {
+            return None;
+        }
+        if !circles.iter().all(|c| contains(s, t, c)) {
+            if cut.is_some() {
+                return None;
+            }
+            cut = Some((s, t));
+        }
+    }
+    if let Some((s, t)) = cut {
+        // A single active half-plane cuts a disk. The line must actually
+        // contain both exact intersections and every other side is inactive.
+        if req.operation != "intersection" || !raw.iter().all(|v| v[2].abs() == 1.) {
+            return None;
+        }
+        let mut chord = intersections(&p[i], poly)?;
+        let line = Edge::new(s, t).ok()?;
+        for point in chord {
+            if cross(&line.dir, &minus(&point.map(d), &line.start)).sign != 0 {
+                return None;
+            }
+        }
+        if dot(&line.dir, &minus(&chord[1].map(d), &chord[0].map(d))).sign < 0 {
+            chord.swap(0, 1)
+        }
+        let (k, _) = disk_range(&support(raw)?, chord)?;
+        return Some(vec![(ring(chord, (k, 0.)), false, 0.)]);
+    }
+    let chord = endpoints(raw);
+    let inside = ring(chord, range(raw, chord)?);
+    let outside = (poly.clone(), false, 0.);
+    Some(match req.operation.as_str() {
+        "intersection" => vec![(inside, false, 0.)],
+        "union" => vec![outside],
+        _ if i == 0 => vec![],
+        _ => vec![outside, (inside, true, 0.)],
+    })
+}
+
+pub(crate) fn boolean(req: &Request, p: &[Polyline], level: &mut u8) -> Option<Output> {
+    let result = match (req.contours[0].len(), req.contours[1].len()) {
+        (2, 2) => two(req, p)?,
+        (2, _) => convex(req, p, 0, level)?,
+        (_, 2) => convex(req, p, 1, level)?,
+        _ => return None,
+    };
+    if !req.contours.iter().flatten().any(|v| v[2].abs() > 1.)
+        && !result
+            .iter()
+            .any(|(p, _, _)| p.iter_vertexes().any(|v| v.bulge.abs() > 1.))
+    {
+        return None;
+    }
+    *level = 4;
+    Some(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn complementary_bulges_must_share_an_exact_circle() {
+        let mut arc = [[-1., 0., 3.], [1., 0., 1. / 3.]];
+        assert_eq!(arc[0][2] * arc[1][2], 1.);
+        assert!(support(&arc).is_none());
+        arc[0][2] = 128.;
+        arc[1][2] = 1. / 128.;
+        let circle = support(&arc).unwrap();
+        assert_eq!(
+            disk_range(&circle, endpoints(&arc)),
+            Some((-1. / 128., 128.))
+        );
+    }
+
+    #[test]
+    fn a_shared_major_span_leaves_one_crescent_without_a_hole() {
+        let result = crate::run_geometry(Request {
+            operation: "difference".into(),
+            distance: None,
+            tolerance: 1e-7,
+            contours: vec![
+                vec![[-256., 0., 128.], [256., 0., 128.]],
+                vec![[-16385., -16383., 1.], [16385., -16383., 1.]],
+            ],
+        })
+        .unwrap();
+        assert_eq!(result.contours.len(), 1);
+        let r = &result.contours[0];
+        assert!(!r.hole);
+        assert_eq!(r.vertices, vec![[-256., 0., -1. / 128.], [256., 0., 128.]]);
+    }
+}

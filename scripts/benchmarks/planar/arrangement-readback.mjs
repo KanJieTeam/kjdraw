@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto'
 import {spawnSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 import {readFileSync,writeFileSync} from 'node:fs'
+import {majorCases} from './major-arcs.mjs'
 import {arrangementCases} from './arrangement-cases.mjs'
 import {certifyPlanarBoolean,computePlanarContours,comparePlanarContourReadback,
   createKJDrawSDK,exportCheckedPlanarContours} from '../../../packages/kjdraw-sdk/src/index.js'
@@ -16,7 +17,9 @@ const wasmSha256=digest(), rows=[]
 const summary={verified_exact:0,unverified:0,empty:0,refused:0,formats:{JSON:0,KJD:0,DXF:0}}
 const ring=v=>({closed:true,vertices:v.map(([x,y,bulge])=>({point:[x,y,0],bulge}))})
 const files=[]
-for(const {request:{id,operation,contours,tolerance},family} of arrangementCases()){
+const major=process.argv[3]==='--major'
+const fixtures=major ? majorCases().map(f=>({...f,family:'major'})) : arrangementCases()
+for(const {request:{id,operation,contours,tolerance},family} of fixtures){
   const request={operation,tolerance,contours:contours.map(ring)}
   let out
   try { out=await computePlanarContours(request) }
@@ -51,7 +54,7 @@ for(const {request:{id,operation,contours,tolerance},family} of arrangementCases
   }
   rows.push(record)
 }
-assert.equal(rows.length,1968)
+assert.equal(rows.length,major ? 88 : 1968)
 console.log(summary)
 const child=spawnSync(process.env.KJDRAW_PYTHON || 'python',
   [fileURLToPath(new URL('./dxf-cycles.py',import.meta.url))],
@@ -63,6 +66,7 @@ assert.equal(independent.checked,summary.formats.DXF)
 assert.equal(digest(),wasmSha256)
 console.log({ezdxf:independent.ezdxf,checked:independent.checked,rings:independent.rings,arcs:independent.arcs})
 if(process.argv[2])writeFileSync(process.argv[2],JSON.stringify({
-  schema:'kjdraw.arrangement-readback.v1',wasmSha256,summary,independent,rows,
+  schema:'kjdraw.arrangement-readback.v1',wasmSha256,major,summary,independent,rows,
 })+'\n',{flag:'wx'})
 assert.equal(summary.refused,0)
+if(major)assert.equal(summary.verified_exact,88)

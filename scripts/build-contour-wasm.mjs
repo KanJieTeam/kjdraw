@@ -58,6 +58,7 @@ const sourcePaths = [
   'runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement.rs',
   'runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement_span.rs',
   'runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement_events.rs',
+  'runtime/kjcore-rs/crates/kjcontour-wasm/src/chord.rs',
   'runtime/kjcore-rs/crates/kjcontour-wasm/src/disks.rs',
   'runtime/kjcore-rs/crates/kjcontour-wasm/src/disk_clip.rs',
   'runtime/kjcore-rs/crates/kjcontour-wasm/src/localization.rs',
