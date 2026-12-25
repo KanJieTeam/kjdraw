@@ -413,6 +413,73 @@ pub(super) fn boolean(
     Ok(Some(vec![(ring, false, 0.0)]))
 }
 
+// Prefer a representable disk difference that remains outside its cutter.
+// Only change the rounding direction of an inexact endpoint coordinate.
+// The original, exactly localized cutter stays fixed throughout this check.
+pub(super) fn round_difference(output: &mut Rings, cutter: &Polyline, origin: [f64; 2], eps: f64) {
+    let [(ring, false, used)] = output.as_mut_slice() else {
+        return;
+    };
+    if ring.vertex_count() != 3
+        || ring.at(2).bulge >= 0.
+        || ring.iter_vertexes().any(|v| v.bulge.abs() > 1.)
+    {
+        return;
+    }
+    let mut nearest = ring.clone();
+    if super::translate(&mut nearest, origin[0], origin[1]) == 0.
+        || super::translate(&mut nearest, -origin[0], -origin[1]) != 0.
+        || super::disk_separation::certified(cutter, &nearest)
+    {
+        return;
+    }
+    let mut candidate = ring.clone();
+    let mut worst = 0.0_f64;
+    for i in [0, 2] {
+        let v = ring.at(i);
+        let (w, err) = super::checked_translation(v.x, v.y, origin[0], origin[1]);
+        let mut xy = w;
+        let p = cutter.at(0);
+        let q = cutter.at(1);
+        for axis in 0..2 {
+            let outward = if axis == 0 {
+                (v.x - p.x) + (v.x - q.x)
+            } else {
+                (v.y - p.y) + (v.y - q.y)
+            };
+            if err[axis] > 0. && outward > 0. {
+                xy[axis] = w[axis].next_up();
+            }
+            if err[axis] < 0. && outward < 0. {
+                xy[axis] = w[axis].next_down();
+            }
+        }
+        let (local, residual) = super::checked_translation(xy[0], xy[1], -origin[0], -origin[1]);
+        if residual != [0., 0.] {
+            return;
+        }
+        worst = worst
+            .max((local[0] - v.x).abs())
+            .max((local[1] - v.y).abs());
+        candidate.set(i, local[0], local[1], v.bulge);
+    }
+    // For bulges up to one, twice the largest Euclidean vertex change
+    // bounds the whole arc change. Leave headroom for the third vertex.
+    let charge = 3. * worst;
+    if charge == 0. || charge > eps / 2. || *used != 0. {
+        return;
+    }
+    let mut emitted = candidate.clone();
+    if super::translate(&mut emitted, origin[0], origin[1]) > eps - charge
+        || super::translate(&mut emitted, -origin[0], -origin[1]) != 0.
+        || !super::disk_separation::certified(cutter, &emitted)
+    {
+        return;
+    }
+    *used = charge;
+    *ring = candidate;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

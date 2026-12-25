@@ -14,7 +14,9 @@ use cavalier_contours::{
 };
 mod disk_separation;
 mod disks;
+mod localization;
 mod offset_guard;
+mod orthogonal;
 mod writeback;
 
 use serde::{Deserialize, Serialize};
@@ -465,7 +467,7 @@ fn offset_regions(
         let origin = if plines.len() == 1 {
             offset_origin(origin, members[0].iter_vertexes().map(|v| [v.x, v.y]), eps)
         } else {
-            origin
+            localization::group(origin, &members, eps)
         };
         let mut group_error = 0.0_f64;
         let input_area: f64 = members.iter().map(stable_area).sum();
@@ -712,7 +714,7 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
             eps,
         )
     } else {
-        origin
+        localization::source(origin, &request)
     };
     for vertices in &mut request.contours {
         let mut errors = Vec::with_capacity(vertices.len());
@@ -756,7 +758,7 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
                 })
                 .collect::<Vec<_>>()
         } else {
-            offset_guard::compute(&plines, distance, eps)?
+            offset_guard::compute(&plines, distance, eps, &mut level)?
         }
     } else {
         if plines.len() != 2 {
@@ -773,14 +775,19 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
                 pline.invert_direction_mut();
             }
         }
-        if let Some(result) = disks::boolean(&plines, &request.operation, eps, &mut level)? {
+        if let Some(mut result) = disks::boolean(&plines, &request.operation, eps, &mut level)? {
+            if request.operation == "difference" {
+                disks::round_difference(&mut result, &plines[1], origin, eps);
+            }
             result
-        } else if request.operation == "intersection"
-            && request.contours.iter().flatten().all(|v| v[2].abs() <= 1.0)
-            && disk_separation::certified(&plines[0], &plines[1])
+        } else if let Some(result) =
+            disk_separation::intersection(&plines, &request, origin, &mut level)?
         {
-            level = level.max(3);
-            Vec::new()
+            result
+        } else if let Some(result) =
+            orthogonal::boolean(&plines, &request.operation, eps, &mut level)?
+        {
+            result
         } else {
             // Clip both operands in the same power-of-two frame. Scaling
             // their tolerances together preserves the drawing-unit contract.

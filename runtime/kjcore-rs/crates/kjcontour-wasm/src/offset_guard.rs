@@ -52,7 +52,187 @@ pub(super) fn conditioned_intersects(ring: &Polyline, eps: f64) -> bool {
     rescale(&mut local, factor).is_err() || self_intersects(&local, eps * factor)
 }
 
-pub(super) fn compute(input: &[Polyline], distance: f64, eps: f64) -> Result<Rings, String> {
+// Even when moving an endpoint would require rounding, shrinking independent
+// disks cannot merge or split. The old clipping path could silently erase a
+// strictly positive hole. Compare each original diameter with 2*|distance|
+// using an error-free subtraction, before trusting an empty returned set.
+fn check_survivors(
+    input: &[Polyline],
+    output: &[(Polyline, bool, f64)],
+    distance: f64,
+) -> Result<(), String> {
+    let holes = distance > 0.;
+    let shells = input.iter().filter(|p| stable_area(*p) > 0.).count();
+    if input.len() < 2 || shells != if holes { 1 } else { input.len() } {
+        return Ok(());
+    }
+    let mut expected = 0;
+    for p in input {
+        if holes && stable_area(p) > 0. {
+            continue;
+        }
+        if !cardinal_disk(p) {
+            return Ok(());
+        }
+        let (a, b) = (p.at(0), p.at(1));
+        let (x, y) = if a.x == b.x { (a.y, b.y) } else { (a.x, b.x) };
+        let ([width, _], [tail, _]) = checked_translation(x.max(y), 0., -x.min(y), 0.);
+        let limit = 2. * distance.abs();
+        if width > limit || (width == limit && tail > 0.) {
+            expected += 1;
+        }
+    }
+    if output.iter().filter(|(_, hole, _)| *hole == holes).count() != expected {
+        return Err(
+            "Offset result cannot preserve the count of surviving circular boundaries".into(),
+        );
+    }
+    Ok(())
+}
+
+fn cardinal_disk(p: &Polyline) -> bool {
+    p.vertex_count() == 2
+        && p.at(0).bulge.abs() == 1.
+        && p.at(0).bulge == p.at(1).bulge
+        && (p.at(0).x == p.at(1).x || p.at(0).y == p.at(1).y)
+}
+
+// Multiple cardinal diameters have an exact construction when their shifted
+// endpoints are representable. Never round a radius before deciding whether
+// two fronts meet: a surviving hole can be far smaller than the stitch epsilon.
+// Cover disjoint disks, or one shell with disjoint circular holes. In each set
+// of siblings we accept only isolated pairwise overlaps, not triple events.
+fn circular_regions(
+    input: &[Polyline],
+    distance: f64,
+    eps: f64,
+    level: &mut u8,
+) -> Result<Option<Rings>, String> {
+    if input.len() < 2 || !input.iter().all(cardinal_disk) {
+        return Ok(None);
+    }
+    let shells = input.iter().filter(|p| p.at(0).bulge > 0.).count();
+    if shells != input.len() && shells != 1 {
+        return Ok(None);
+    }
+    let mut exteriors = Vec::new();
+    let mut holes = Vec::new();
+    for p in input {
+        let (a, b) = (p.at(0), p.at(1));
+        let horizontal = a.y == b.y;
+        let (x, u) = if horizontal { (a.x, b.x) } else { (a.y, b.y) };
+        let delta = a.bulge * distance;
+        let ([lo, hi], error) = checked_translation(x.min(u), x.max(u), -delta, delta);
+        if error != [0., 0.] {
+            return Ok(None);
+        }
+        if lo >= hi {
+            continue; // At the inradius the regularized disk vanishes.
+        }
+        let mut ring = Polyline::new_closed();
+        for t in [lo, hi] {
+            let (x, y) = if horizontal { (t, a.y) } else { (a.x, t) };
+            ring.add(x, y, 1.);
+        }
+        if a.bulge > 0. {
+            exteriors.push(ring);
+        } else {
+            holes.push(ring);
+        }
+    }
+
+    // Verify the assumed nesting directly before relying on it. Opposite
+    // winding alone does not establish which disk contains the other.
+    *level = (*level).max(3);
+    for (i, a) in input.iter().enumerate() {
+        for b in &input[..i] {
+            let expected = if a.at(0).bulge == b.at(0).bulge {
+                1
+            } else if a.at(0).bulge > 0. {
+                4
+            } else {
+                -4
+            };
+            if disks::relation(a, b) != Some(expected) {
+                return Ok(None);
+            }
+        }
+    }
+    if exteriors.is_empty() {
+        return Ok(Some(Vec::new()));
+    }
+    let mut output = Vec::new();
+    let (siblings, hole) = if holes.is_empty() {
+        (exteriors, false)
+    } else {
+        let shell = &exteriors[0];
+        for child in &holes {
+            match disks::relation(shell, child) {
+                Some(4 | 5) => (),
+                Some(0 | -4 | -5) => return Ok(Some(Vec::new())),
+                Some(3) if holes.len() == 1 => {
+                    return disks::boolean(
+                        &[shell.clone(), child.clone()],
+                        "difference",
+                        eps,
+                        level,
+                    )
+                }
+                _ => return Ok(None),
+            }
+        }
+        output.push((shell.clone(), false, 0.));
+        (holes, true)
+    };
+    let mut paired = vec![false; siblings.len()];
+    for (i, a) in siblings.iter().enumerate() {
+        for (j, b) in siblings[..i].iter().enumerate() {
+            match disks::relation(a, b) {
+                Some(1 | 2) => continue,
+                Some(3) if !paired[i] && !paired[j] => (),
+                _ => return Ok(None),
+            }
+            let Some(mut union) = disks::boolean(&[a.clone(), b.clone()], "union", eps, level)?
+            else {
+                return Ok(None);
+            };
+            let (ring, _, used) = union.pop().ok_or("Empty disk union result")?;
+            output.push((ring, hole, used));
+            paired[i] = true;
+            paired[j] = true;
+        }
+    }
+    for (ring, merged) in siblings.into_iter().zip(paired) {
+        if !merged {
+            output.push((ring, hole, 0.));
+        }
+    }
+    for (p, hole, _) in &mut output {
+        if *hole {
+            p.invert_direction_mut();
+        }
+        if stable_area(p).abs() <= eps * eps
+            || p.iter_segments()
+                .any(|(a, b)| (a.x - b.x).hypot(a.y - b.y) <= eps)
+        {
+            return Err(
+                "Offset cannot preserve a surviving circular boundary at this tolerance".into(),
+            );
+        }
+    }
+    Ok(Some(output))
+}
+
+pub(super) fn compute(
+    input: &[Polyline],
+    distance: f64,
+    eps: f64,
+    level: &mut u8,
+) -> Result<Rings, String> {
+    if let Some(output) = circular_regions(input, distance, eps, level)? {
+        verify(input, &output, distance, eps)?;
+        return Ok(output);
+    }
     let factor = scale_for(input, distance, eps);
     let output = if factor == 1.0 {
         offset_regions(input, distance, eps)?
@@ -71,6 +251,7 @@ pub(super) fn compute(input: &[Polyline], distance: f64, eps: f64) -> Result<Rin
         }
         rings
     };
+    check_survivors(input, &output, distance)?;
     verify(input, &output, distance, eps)?;
     Ok(output)
 }
@@ -352,6 +533,10 @@ fn verify(
 mod tests {
     use super::*;
 
+    fn compute(input: &[Polyline], distance: f64, eps: f64) -> Result<Rings, String> {
+        super::compute(input, distance, eps, &mut 2)
+    }
+
     fn ring(rows: &[[f64; 3]]) -> Polyline {
         let mut p = Polyline::new_closed();
         for &[x, y, b] in rows {
@@ -371,6 +556,70 @@ mod tests {
 
     fn disk(x: f64, r: f64, direction: f64) -> Polyline {
         ring(&[[x - r, 0.0, direction], [x + r, 0.0, direction]])
+    }
+
+    #[test]
+    fn circular_holes_collapse_only_at_their_actual_inradius() {
+        let eps = 1e-7;
+        let input = [disk(0., 4., 1.), disk(-1.5, 1., -1.), disk(1.5, 1., -1.)];
+        let tiny = 2.0_f64.powi(-26);
+        assert!(compute(&input, 1. - tiny, eps)
+            .unwrap_err()
+            .contains("cannot preserve"));
+        // Moving the shell would round, forcing generic clipping.
+        let d = 1. - 1e-8;
+        assert!(compute(&input, d, eps).is_err());
+        let incomplete = vec![(disk(0., 4. + d, 1.), false, 0.)];
+        assert!(check_survivors(&input, &incomplete, d).is_err());
+        assert!(check_survivors(&input, &incomplete, 1.).is_ok());
+        for gap in [0., -tiny, 4. * tiny, 16. * tiny, 0.5] {
+            let rings = compute(&input, 1. - gap, eps).unwrap();
+            let holes: Vec<_> = rings.iter().filter(|(_, h, _)| *h).collect();
+            assert_eq!(holes.len(), if gap > 0. { 2 } else { 0 });
+            for (p, _, _) in holes {
+                assert!((stable_area(p) / (PI * gap * gap) + 1.).abs() < 1e-13);
+            }
+        }
+    }
+
+    #[test]
+    fn almost_tangent_islands_and_holes_use_the_same_lens() {
+        let gap = 2.0_f64.powi(-23);
+        let eps = 1e-7;
+        for offset in [-gap, 0., gap] {
+            let x = 2. + offset * 0.5;
+            let islands = [disk(-x, 1., 1.), disk(x, 1., 1.)];
+            let holes = [disk(0., 8., 1.), disk(-x, 1., -1.), disk(x, 1., -1.)];
+            let mut level = 2;
+            let a = super::compute(&islands, 1., eps, &mut level).unwrap();
+            let b = compute(&holes, -1., eps).unwrap();
+            let count = if offset < 0. { 1 } else { 2 };
+            assert_eq!(a.len(), count);
+            assert_eq!(b.len(), count + 1);
+            assert_eq!(b.iter().filter(|(_, h, _)| *h).count(), count);
+            let theta = (x.min(2.) / 2.).acos();
+            let area = 8. * PI - 8. * (theta - theta.sin() * theta.cos());
+            let total = |rings: &Rings| rings.iter().map(|(p, _, _)| stable_area(p)).sum::<f64>();
+            assert!((total(&a) - area).abs() < 1e-13);
+            assert!((total(&b) - (49. * PI - area)).abs() < 1e-13);
+            if offset < 0. {
+                assert_eq!(level, 4);
+            }
+        }
+    }
+
+    #[test]
+    fn exact_annulus_erosion_and_crescent() {
+        let eps = 1e-7;
+        let shell = disk(0., 4., 1.);
+        let hole = ring(&[[0., 1., -1.], [0., -1., -1.]]);
+        assert!(compute(&[hole, shell.clone()], -1.5, eps)
+            .unwrap()
+            .is_empty());
+        let shift = 2.0_f64.powi(-20);
+        let rings = compute(&[shell, disk(shift, 1., -1.)], -1.5, eps).unwrap();
+        assert_eq!(rings.len(), 1);
+        assert!((stable_area(&rings[0].0) - 5. * shift).abs() < 1e-13);
     }
 
     #[test]

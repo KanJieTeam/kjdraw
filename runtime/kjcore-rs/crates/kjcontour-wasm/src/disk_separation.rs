@@ -55,6 +55,38 @@ fn disk(p: &Polyline) -> bool {
     p.vertex_count() == 2 && p.at(0).bulge == 1.0 && p.at(1).bulge == 1.0
 }
 
+#[path = "disk_clip.rs"]
+mod clip;
+
+pub(super) fn intersection(
+    plines: &[Polyline],
+    request: &super::Request,
+    origin: [f64; 2],
+    level: &mut u8,
+) -> Result<Option<Vec<(Polyline, bool, f64)>>, String> {
+    if request.operation != "intersection"
+        || request.contours.iter().flatten().any(|v| v[2].abs() > 1.)
+    {
+        return Ok(None);
+    }
+    let [a, b] = plines else { return Ok(None) };
+    let (circle, ring) = match (disk(a), disk(b)) {
+        (true, false) => (a, b),
+        (false, true) => (b, a),
+        _ => return Ok(None),
+    };
+    if certified(circle, ring) {
+        *level = (*level).max(3);
+        return Ok(Some(Vec::new()));
+    }
+    if let Some(answer) = clip::crescent(circle, ring, origin, request.tolerance) {
+        *level = (*level).max(3);
+        let (boundary, error) = answer?;
+        return Ok(Some(vec![(boundary, false, error)]));
+    }
+    Ok(None)
+}
+
 pub(super) fn certified(a: &Polyline, b: &Polyline) -> bool {
     let (circle, ring) = match (disk(a), disk(b)) {
         (true, false) => (a, b),
@@ -68,6 +100,16 @@ pub(super) fn certified(a: &Polyline, b: &Polyline) -> bool {
     let dx = point(p.x) - point(q.x);
     let dy = point(p.y) - point(q.y);
     let r2 = dx * dx + dy * dy;
+    // A candidate normal can be rounded arbitrarily: only outward-rounded
+    // projections decide whether it works. The farthest vertex normal catches
+    // rotated crescents for which none of the four axis tests succeeds.
+    let (nx, ny) = ring
+        .iter_vertexes()
+        .map(|v| (2. * v.x - p.x - q.x, 2. * v.y - p.y - q.y))
+        .max_by(|(x, y), (u, v)| (x * x + y * y).total_cmp(&(u * u + v * v)))
+        .unwrap();
+    let mut oblique = true;
+
     let mut sides = [true; 4];
     for (a, b) in ring.iter_segments() {
         let x = point(2. * a.x) - cx;
@@ -91,7 +133,14 @@ pub(super) fn certified(a: &Polyline, b: &Polyline) -> bool {
         sides[1] &= x.hi < 0. && mx.hi < 0.;
         sides[2] &= y.lo > 0. && my.lo > 0.;
         sides[3] &= y.hi < 0. && my.hi < 0.;
-        if !sides.iter().any(|s| *s) {
+        if oblique {
+            let (nx, ny) = (point(nx), point(ny));
+            let d0 = weight * (nx * x + ny * y);
+            let d1 = point(0.5) * (nx * mx + ny * my);
+            let d2 = weight * (nx * u + ny * v);
+            oblique = d0.lo > 0. && d2.lo > 0. && (d1.lo >= 0. || (d0 * d2 - d1 * d1).lo > 0.);
+        }
+        if !oblique && !sides.iter().any(|s| *s) {
             return false;
         }
 
@@ -124,6 +173,69 @@ mod tests {
             p.add(x, y, k)
         }
         p
+    }
+
+    fn shoulder_case(n: i32, straight: bool, dx: f64, dy: f64, o: f64) -> Request {
+        let h = 13.856406465172768 - f64::from(n) * 2.0_f64.powi(-26);
+        let k = 0.5773502691896257;
+        let s = if straight { 0. } else { k };
+        let z = if straight { -32. } else { -16. };
+        let vertex = |x: f64, y: f64, k: f64| [o + dx * x - dy * y, dy * x + dx * y - o, k];
+        Request {
+            operation: "intersection".into(),
+            contours: vec![
+                vec![vertex(8., h, s), vertex(z, 0., s), vertex(8., -h, -k)],
+                vec![vertex(0., 0., 1.), vertex(32., 0., 1.)],
+            ],
+            tolerance: 1e-7,
+            distance: None,
+        }
+    }
+
+    #[test]
+    fn oblique_separation_does_not_mask_a_sub_tolerance_overlap() {
+        for (x, y) in [(1., 0.), (1., 1.), (-5., 6.), (3., 4.)] {
+            for o in [0., 99_000_000.] {
+                let separated = run_geometry(shoulder_case(0, false, x, y, o)).unwrap();
+                assert!(separated.contours.is_empty());
+                assert_eq!(separated.validation.unwrap().escalation_level, 3);
+                // CGAL area for (1,0) is 5.714576616e-7. The tiny shoulder
+                // bulges cannot round-trip through the current input contract.
+                let mut overlap = shoulder_case(2, false, x, y, o);
+                overlap.contours.reverse();
+                let error = run_geometry(overlap).unwrap_err();
+                assert!(error.contains("Nonempty disk intersection"), "{error}");
+            }
+        }
+    }
+
+    #[test]
+    fn resolved_shoulders_retain_native_curves_in_both_frames() {
+        for straight in [false, true] {
+            for (x, y) in [(1., 0.), (1., 1.), (3., 4.), (-5., 6.)] {
+                for o in [0., 99_000_000.] {
+                    let mut request = shoulder_case(64, straight, x, y, o);
+                    request.contours[0].rotate_left(1);
+                    if x < 0. {
+                        request.contours.reverse();
+                    }
+                    let result = run_geometry(request).unwrap();
+                    assert_eq!(result.contours.len(), 1);
+                    let contour = &result.contours[0];
+                    assert!(!contour.hole && contour.area > 0.);
+                    assert_eq!(contour.vertices.len(), 4);
+                    assert_eq!(
+                        contour.vertices.iter().filter(|v| v[2] != 0.).count(),
+                        if straight { 2 } else { 4 }
+                    );
+                    let mut level = 2;
+                    crate::read_contour(&contour.vertices, 1e-7, &mut level).unwrap();
+                    if !straight && x == 1. && y == 0. && o == 0. {
+                        assert!((contour.area - 2.15381643e-5).abs() < 1e-11);
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -176,5 +288,25 @@ mod tests {
             assert!(result.contours.is_empty());
             assert_eq!(result.validation.unwrap().escalation_level, 3);
         }
+    }
+
+    #[test]
+    fn directed_writeback_preserves_a_disk_cut_when_nearest_rounding_overlaps() {
+        let x = 99_000_000.;
+        let disk = |cx: f64| vec![[cx - 2., -x, 1.], [cx + 2., -x, 1.]];
+        let run = |op: &str, a| {
+            run_geometry(Request {
+                operation: op.into(),
+                contours: vec![a, disk(x + 2.)],
+                distance: None,
+                tolerance: 1e-7,
+            })
+            .unwrap()
+        };
+        let cut = run("difference", disk(x));
+        assert!(cut.validation.unwrap().max_translation_error <= 1e-7);
+        assert!(run("intersection", cut.contours[0].vertices.clone())
+            .contours
+            .is_empty());
     }
 }

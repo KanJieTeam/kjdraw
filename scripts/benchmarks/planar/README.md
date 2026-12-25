@@ -115,6 +115,15 @@ Run independently from the root. These do not change the five-track denominators
 
 - [Mixed line and arc fuzzing](mixed.md) compares nonconvex rings against
   an offline CGAL oracle with fixed seeds and replayable requests.
+- `node scripts/benchmarks/planar/localization.mjs dist/localization.json`
+  runs 10,000 rectangle operations on synthetic mixed-scale coordinates.
+  Set KJDRAW_BASELINE to compare the same requests with an older checkout.
+- `node scripts/benchmarks/planar/orthogonal.mjs dist/orthogonal.json`
+  requires KJDRAW_CGAL. It compares two sets of micro-clearances and
+  perpendicular combs with up to 15 teeth at two origins. Of 120 operations,
+  two positive intersections have edges shorter than the writeback tolerance.
+  These require an explicit short-edge refusal. They never count as checked
+  geometry or a valid empty intersection.
 - [Native Rust timing](native.md) compares paired cases in one release
   executable, excluding JSON, transport and validation by the test harness.
 - `node scripts/benchmarks/planar/chain.mjs dist/chain.json` runs four

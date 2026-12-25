@@ -30,10 +30,27 @@ by two equal signed semicircle bulges. Inspect `checksPassed` and `omitted`.
 The optional `maxObservedError` is the largest observed boundary distance in
 drawing units (zero for an empty result), not a bound between probes.
 A failed independent check raises `validation_failed`. `maxTranslationError` covers the output frame changes in drawing
-units. It excludes source conversion and construction error. The old ABI
+units. This counter includes explicit directed rounding and, for the
+specialized crescent clip, the construction allowance. It excludes source
+conversion and is not a bound on total geometric error. The old ABI
 still returns its original JSON. A native refusal can include a category in
 `KJValidationError.details.code`. Preflight SDK errors retain their existing
 details. See the [independent geometry benchmark](../scripts/benchmarks/planar/README.md).
+
+## Exact frames and orthogonal regions
+
+For two straight Boolean operands or a nonzero multi-ring linear offset,
+the kernel first tries the bounding-box midpoint. If an axis loses bits it
+can instead use zero or a shared binary power on that axis. Both translations
+must be exact and the alternative frame must meet the scale budget. Zero
+offset probes retain their original behavior.
+
+For complex axis-aligned inputs or nearly coincident rectangle edges the
+kernel can form a grid from the input coordinates. It classifies open cells
+by parity and traces exposed edges, preserving tiny gaps without sampling
+midpoints. The limit is 262,144 grid nodes. A positive intersection whose
+edges cannot survive writeback must be refused. An exact touch still has
+empty regularized intersection.
 
 ## Small features and near contact
 
@@ -48,6 +65,20 @@ When intersecting a disk and a line/arc ring with absolute bulges at most
 one, a conservative interval test can establish an empty result. It bounds
 the distance along every segment and requires a common open half-plane
 excluding the disk center. Ambiguous cases fall through to ordinary clipping.
+
+For a three-edge disk difference, directed rounding can keep the emitted
+boundary outside the removed disk. The alternate rounding must preserve
+the displacement budget and pass an independent interval separation check.
+Intersecting a three-edge crescent with a disk has a dedicated path for a
+nearly coincident concave notch and two crossing shoulders. It can explicitly
+refuse a positive overlap with unwritable short arcs.
+
+For circular regions with horizontal or vertical diameters, exact endpoint
+shifts support disjoint disks or a circular shell with disjoint holes.
+The specialized construction permits at most one overlapping sibling per
+front. A surviving tiny hole cannot be treated as fully eroded solely on
+the basis of the positional tolerance. General configurations still use the
+ordinary offset path.
 
 Small offsets and general Booleans may use a common power-of-two scale,
 including the tolerance and distance. The scale must round-trip exactly.
