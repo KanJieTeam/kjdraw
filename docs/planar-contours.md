@@ -48,8 +48,11 @@ a rectangle whose lower edge starts at y = 4 + 2⁻²⁵, even at tolerance 10�
 
 The event solver filters pairs using bounded two-component arithmetic.
 Ambiguous events use dyadic coefficients and quadratic roots. Classification
-uses interval tests with exact rational probes on the parent curve. Split parameters, arc bulges, areas and output
-coordinates still round. Degeneracies can be refused, including indistinguishable
+uses interval tests with exact rational probes on the parent curve.
+When both cut endpoints lie exactly on that circle, the final minor arc
+bulge is rounded directly from its quadratic root. A nonrepresentable
+endpoint can fall off the support after rounding. Such fragments still
+use angular parameters. Areas and output coordinates can also round. Degeneracies can be refused, including indistinguishable
 roots, ambiguous spans and positive regions with unresolved short edges.
 An isolated contact can retain the entire original circular span. Multiple
 contacts keep their explicit junctions for loop decomposition.

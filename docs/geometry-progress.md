@@ -284,3 +284,23 @@ direction cases retained their fixed area threshold and passed.
 The 1,128 nested operations, 95 Rust tests, 127 targeted Node tests
 and five-track gates passed. Arbitrary concave inputs and unbounded
 lattice searches remain outside this construction.
+
+## Reconstructing circular spans without angle subtraction
+
+WASM `90ff578482a2277c2a3b5b1330e51e173cee26d1abb1ee481de04fb0f2f8d5a1`.
+The radius-five semicircle clipped to the chord from (4,3) to (−4,3)
+produced bulge 0.4999999999999999 instead of exactly 0.5. When both
+endpoints lie on the parent circle, scale both radius vectors U,V by a
+common positive factor. With D = |U−V|² and S = 2|cross(U,V)|, the minor
+arc bulge magnitude solves Dk² + 2Sk − D = 0. The construction compares
+the positive root against the exact rounding midpoints at level 4.
+It does not project rounded endpoints back onto the original circle.
+
+Run `node --test tests/planar-arc-exact.spec.mjs` for 288 end-to-end
+cap constructions with independent exact set checks. The 1,968 CGAL
+comparisons passed again, including 16 additional exact matches over
+`817cb212`. The exact driver counted 1,456 exact and 512 differing
+results with zero refusals and zero accepted forgeries. A quarter
+circle requires an irrational bulge, so a correct binary64 rounding
+can still differ from the ideal region. The five-track gates and
+96 Rust and 128 focused Node tests passed.

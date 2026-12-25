@@ -372,6 +372,53 @@ impl Root {
     }
 }
 
+// Reconstruct a minor subarc from two points on its exact parent circle.
+// For radius vectors U,V in a common scale, let D=|V-U|² and
+// S=2|cross(U,V)|. Then D*k² + 2*S*k - D = 0 for k=tan(|sweep|/4).
+// Compare against binary64 midpoints before rounding the positive root.
+// Projected event coordinates can be off-circle. Those are outside the
+// scope of this construction and must not be silently projected back.
+pub(super) fn subarc_bulge(
+    a: PlineVertex,
+    b: PlineVertex,
+    from: XY,
+    to: XY,
+    level: &mut u8,
+) -> Result<Option<f64>, String> {
+    let circle = Edge::new(a, b)?;
+    if circle.turn == 0 || from == to {
+        return Ok(None);
+    }
+    *level = (*level).max(3);
+    let radius = |p: XY| {
+        let x = p.map(d);
+        let residual = &(&(&circle.k * &dot(&x, &x)) + &dot(&circle.l, &x)) + &circle.m;
+        if residual.sign != 0 {
+            return None;
+        }
+        let twice = &circle.k + &circle.k;
+        let delta = scale(&x, &twice);
+        Some([&delta[0] + &circle.l[0], &delta[1] + &circle.l[1]])
+    };
+    let (Some(u), Some(v)) = (radius(from), radius(to)) else {
+        return Ok(None);
+    };
+    let chord = minus(&v, &u);
+    let length2 = dot(&chord, &chord);
+    let cr = cross(&u, &v);
+    if cr.sign != 0 && cr.sign != circle.turn {
+        return Err("Inconsistent subarc orientation".into());
+    }
+    let s = &cr * &d(-2. * circle.turn as f64);
+    let delta = &s.sq() + &length2.sq();
+    *level = 4;
+    let magnitude = rounded(&s, &d(1.), &delta, &length2)?;
+    if !(0. < magnitude && magnitude <= 1.) {
+        return Err("Unrepresentable subarc bulge".into());
+    }
+    Ok(Some(magnitude * circle.turn as f64))
+}
+
 pub(super) fn same_support(
     a: PlineVertex,
     b: PlineVertex,
@@ -808,6 +855,36 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn exact_subarc_rounding_is_independent_of_the_angular_parameter() {
+        for scale in [1. / 1024., 1., 1024.] {
+            for o in [0., 99_000_000.] {
+                for sign in [-1., 1.] {
+                    let a = v(o + 5. * scale, o, sign);
+                    let b = line(o - 5. * scale, o);
+                    let y = o + sign * 3. * scale;
+                    let p = [o + 4. * scale, y];
+                    let q = [o - 4. * scale, y];
+                    let mut level = 2;
+                    assert_eq!(
+                        subarc_bulge(a, b, p, q, &mut level).unwrap(),
+                        Some(sign * 0.5)
+                    );
+                    assert_eq!(level, 4);
+                    let off = [p[0], y.next_up()];
+                    assert_eq!(subarc_bulge(a, b, off, q, &mut level).unwrap(), None);
+                    assert!(subarc_bulge(a, b, q, p, &mut level).is_err());
+                    // sqrt(2) - 1 rounded once to nearest, ties to even.
+                    let mid = [o, o + sign * 5. * scale];
+                    assert_eq!(
+                        subarc_bulge(a, b, xy(a), mid, &mut level).unwrap(),
+                        Some(sign * 0.41421356237309503)
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn level_records_the_highest_used_predicate_or_construction() {
         let mut level = 1;

@@ -246,3 +246,20 @@ test('major arcs cannot be replaced by a chord, shortened by an ulp, or folded b
     expect(request,[ring(reverse(both))],'unverified','inside out '+k)
   }
 })
+
+test('WASM preserves exactly representable cap bulges across scales, rotations and reversals',async()=>{
+  const {computePlanarContours}=await import('../packages/kjdraw-sdk/src/planar-contours.js')
+  for (const o of [0,99_000_000]) for (const s of [1/16,1,1024]) {
+    for (let i=1;i<=6;i++) for (const [u,v] of [[1,0],[0,-1],[3,4],[-4,3]]) {
+      const k=2**-i, h=1-k*k, r=1+k*k
+      const map=rows=>rows.map(([x,y,b])=>[o+s*(x*u-y*v),-o+s*(x*v+y*u),b])
+      const arch=map([[-r,0,0],[r,0,1]]), clip=map(box(-2,h,2,2))
+      for (const rings of [[arch,clip],[reverse(clip),reverse(arch)]]) {
+        const req={operation:'intersection',contours:rings.map(ring),tolerance:1e-7}
+        const out=await computePlanarContours(req)
+        assert.deepEqual(out.contours.flatMap(r=>r.vertices.map(p=>p.bulge).filter(Boolean)),[k])
+        expect(req,out.contours,'verified_exact',[o,s,i,u,v].join('/'))
+      }
+    }
+  }
+})

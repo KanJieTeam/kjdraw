@@ -1,7 +1,7 @@
 //! Boundary arrangement of two oriented simple rings. Input arcs are native
 //! circular bulges of at most a half turn. No positional snapping is used.
 use super::{
-    arrangement_events::{events_with_level, same_support},
+    arrangement_events::{events_with_level, same_support, subarc_bulge},
     arrangement_span::{bulge, inside_subspan_with_level, inside_with_level, parameter},
     stable_area, PlineSource, PlineSourceMut, PlineVertex, Polyline, MAX_OUTPUT_LOOPS,
     MAX_OUTPUT_VERTICES,
@@ -197,7 +197,7 @@ fn boundary(
     Ok(result)
 }
 
-fn stitch(spans: &[Span], edges: &[Edge]) -> Result<Output, String> {
+fn stitch(spans: &[Span], edges: &[Edge], level: &mut u8) -> Result<Output, String> {
     let mut outgoing = HashMap::<Key, Vec<usize>>::new();
     for (i, s) in spans.iter().enumerate() {
         outgoing.entry(key(s.from)).or_default().push(i);
@@ -273,7 +273,7 @@ fn stitch(spans: &[Span], edges: &[Edge]) -> Result<Output, String> {
                 end += 1;
             }
             let last = path[end];
-            let k = if end == j {
+            let mut k = if end == j {
                 first.k
             } else {
                 let k = edges[first.edge].a.bulge;
@@ -283,6 +283,21 @@ fn stitch(spans: &[Span], edges: &[Edge]) -> Result<Output, String> {
                     -bulge(k, last.hi, first.lo)
                 }
             };
+            // The angular parameter serves classification. Reconstruct
+            // surviving circular fragments directly on their parent
+            // support when both cut points are exactly representable.
+            if k != 0. && (first.lo.min(last.hi) > 0. || first.lo.max(last.hi) < 1.) {
+                let src = &edges[first.edge];
+                let reverse = last.hi < first.lo;
+                let (from, to) = if reverse {
+                    (last.to, first.from)
+                } else {
+                    (first.from, last.to)
+                };
+                if let Some(value) = subarc_bulge(src.a, src.b, from, to, level)? {
+                    k = if reverse { -value } else { value };
+                }
+            }
             if k != 0. && k.abs() < 1e-8 {
                 return Err("Arrangement cannot preserve a short arc".into());
             }
@@ -369,7 +384,7 @@ pub(super) fn boolean(rings: &[Polyline], op: &str, level: &mut u8) -> Result<Ou
         None
     };
     let selected = boundary(&edges, &atoms, rings, op, isolated, level)?;
-    stitch(&selected, &edges)
+    stitch(&selected, &edges, level)
 }
 // Resolve a positive approximate intersection test against the actual
 // serialized vertices. Adjacent edges may share their prescribed endpoints.
