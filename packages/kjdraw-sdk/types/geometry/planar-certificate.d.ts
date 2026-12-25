@@ -12,6 +12,14 @@ export interface KJPlanarBooleanCertificate {
         readonly multiplier?: 'pi';
     };
     readonly symmetricDifferenceAreaBound?: 0;
+    /** Outward bounds for area of differing open cells. Multiply each integer
+     * coefficient by 2^exponent. A bound does not certify topology or equality. */
+    readonly differenceArea?: {
+        readonly lowerCoefficient: string;
+        readonly upperCoefficient: string;
+        readonly exponent: number;
+        readonly cells: number;
+    };
 }
 /**
  * Certify equality of regularized planar regions for binary64

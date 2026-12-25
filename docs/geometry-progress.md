@@ -345,3 +345,20 @@ cases were rerun. Exact mixed coverage remains 1,456 of 1,968.
 An isolated full build and Node run on the earlier intermediate WASM
 `99ca9cc8` passed 5,727 tests with 21 skips. Later changes received
 focused runs only.
+
+## Measuring the 512 rounded results
+
+On WASM `d4cbd923` the 1,968 standard and 32 tight mixed comparisons
+passed the CGAL checks. Of the standard results 1,456 were exactly
+equivalent. All 512 remaining results had a positive lower bound on
+symmetric difference area, with maximum upper bound below 3.214e-8
+square drawing units. A separate 100-digit horizontal integration
+landed inside all 512 intervals. The certificates and intervals survived
+JSON, KJD and DXF reopening. ezdxf checked 2,464 rings with 3,600 arcs.
+
+The separate continuous test bounded the distance from each of those
+512 output boundaries to the combined input boundaries by 1e-7.
+None of 512 translated controls passed. Missing edges can escape this
+directed check. The 512 results still count as unverified for exact set
+equality. See [reproduction](../scripts/benchmarks/planar/arrangement.md)
+and the one-ULP circular cap in `tests/planar-difference-bounds.spec.mjs`.

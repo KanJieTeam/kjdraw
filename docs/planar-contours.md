@@ -425,3 +425,21 @@ with an extra factor of π when `multiplier` is `'pi'`. Reported floating
 area, pre-conversion geometry and file fidelity remain separate. Unsupported
 or mismatched results return `unverified` with a reason. The default
 computation receipt is unchanged.
+
+### Measuring a disagreement
+
+When a comparison finds different open cells, inspect `proof.differenceArea`
+if present. The symmetric difference lies between `lowerCoefficient` and
+`upperCoefficient` multiplied by 2 raised to `exponent`, in squared drawing
+units. Read the decimal strings as integers. A conversion through Number
+can underflow or overflow even for finite input coordinates.
+
+The checker splits each cell at possible extrema of the vertical gap.
+For circular branches these occur at equal signed horizontal offsets
+normalized by radius. Endpoint ordinates use outward integer bounds
+with 192 additional fractional bits on the lifted grid. Lower and upper
+rectangles then bound the integral, with at most 48 refinements per
+cell. The lower bound can be zero. Invalid winding, inconclusive ordering
+or more than 4,096 differing cells can leave the interval unavailable.
+Even a tiny interval leaves the result `unverified`. A small area alone
+does not establish topology or boundary distance.

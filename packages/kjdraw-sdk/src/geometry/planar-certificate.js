@@ -87,7 +87,7 @@ export function checkExactBoolean(input, contours) {
         const [m, e] = coords.get(x);
         return m << BigInt(e - exponent);
     };
-    if (curved) return checkCurvedCells(op, rings, lift, dyadic);
+    if (curved) return checkCurvedCells(op, rings, lift, dyadic, exponent);
     const edges = [], xs = [];
     let twiceArea = 0n;
     for (const [id, r] of rings.entries()){
@@ -166,7 +166,7 @@ export function checkExactBoolean(input, contours) {
                 else winding += h.delta;
             }while (k < hits.length && cmp(current, hits[k]) === 0)
             const filled = op === 'union' ? a || b : op === 'intersection' ? a && b : a && !b;
-            if (winding !== Number(filled)) return decline('cell-disagreement');
+            if (winding !== Number(filled)) return checkCurvedCells(op, rings, lift, dyadic, exponent);
         }
         if (a || b || winding) return decline('open-boundary');
         slabs++;

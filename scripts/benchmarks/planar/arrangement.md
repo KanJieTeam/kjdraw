@@ -143,3 +143,11 @@ ezdxf 1.4.4 and set KJDRAW_PYTHON to the interpreter if needed. Both
 reports use new filenames. The interchange test requires every result
 to reopen, including empty drawings. A faithful copy of an approximation
 continues to count as unverified in the exact comparison.
+
+Use a fresh standard arrangement report and its matching exact report
+to cross-check the area intervals with
+`python scripts/benchmarks/planar/difference-reference.py ../arrangement.json ../exact.json`.
+This independent numerical test sweeps horizontally at 100 decimal digits
+and integrates circular segments analytically. It is scoped to the fixed
+corpus. The [continuous boundary test](boundary-band.md) separately checks
+the distance from emitted edges to the two input boundaries combined.

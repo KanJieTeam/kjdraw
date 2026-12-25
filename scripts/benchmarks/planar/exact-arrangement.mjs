@@ -12,8 +12,10 @@ const identity=()=>Object.fromEntries(['assets/kjcontour.wasm','geometry/contour
 const hashes=identity()
 const ring=vertices=>({closed:true,vertices:vertices.map(([x,y,bulge])=>({point:[x,y,0],bulge}))})
 const summary={verified_exact:0,unverified:0,refused:0,acceptedForgery:0}
+const fixtures=[...arrangementCases()]
+const fixturesSha256=createHash("sha256").update(fixtures.map(f=>JSON.stringify(f.request)+"\n").join("")).digest("hex")
 const rows=[]
-for (const {request:{id,operation,tolerance,contours},family} of arrangementCases()) {
+for (const {request:{id,operation,tolerance,contours},family} of fixtures) {
   const req={operation,tolerance,contours:contours.map(ring)}
   let result
   try { result=await computePlanarContours(req) }
@@ -33,8 +35,8 @@ for (const {request:{id,operation,tolerance,contours},family} of arrangementCase
 }
 assert.deepEqual(identity(),hashes)
 assert.equal(rows.length,1968)
-console.log(summary)
+console.log(summary,{withAreaEnclosure:rows.filter(r=>r.proof?.differenceArea).length})
 if (process.argv[2]) writeFileSync(process.argv[2],JSON.stringify({
-  schema:'kjdraw.exact-arrangement.v1',node:process.version,hashes,summary,rows,
+  schema:'kjdraw.exact-arrangement.v1',node:process.version,hashes,fixturesSha256,summary,rows,
 })+'\n',{flag:'wx'})
 assert.equal(summary.acceptedForgery,0)

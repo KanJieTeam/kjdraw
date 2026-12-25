@@ -11,6 +11,14 @@ export interface KJPlanarBooleanCertificate {
   /** Exact filled area in squared drawing units, coefficient times two to exponent, times pi when marked. */
   readonly area?: { readonly coefficient: string; readonly exponent: number; readonly multiplier?: 'pi' }
   readonly symmetricDifferenceAreaBound?: 0
+  /** Outward bounds for area of differing open cells. Multiply each integer
+   * coefficient by 2^exponent. A bound does not certify topology or equality. */
+  readonly differenceArea?: {
+    readonly lowerCoefficient: string
+    readonly upperCoefficient: string
+    readonly exponent: number
+    readonly cells: number
+  }
 }
 
 type Point = { x: bigint; y: bigint }
@@ -82,7 +90,7 @@ export function checkExactBoolean(input: KJPlanarContourRequest, contours: reado
     const [m, e] = coords.get(x)!
     return m << BigInt(e - exponent)
   }
-  if (curved) return checkCurvedCells(op,rings,lift,dyadic)
+  if (curved) return checkCurvedCells(op,rings,lift,dyadic,exponent)
   const edges: Edge[] = [], xs: Fraction[] = []
   let twiceArea = 0n
   for (const [id, r] of rings.entries()) {
@@ -149,7 +157,7 @@ export function checkExactBoolean(input: KJPlanarContourRequest, contours: reado
         else winding += h.delta
       } while (k < hits.length && cmp(current,hits[k]!) === 0)
       const filled = op === 'union' ? a || b : op === 'intersection' ? a && b : a && !b
-      if (winding !== Number(filled)) return decline('cell-disagreement')
+      if (winding !== Number(filled)) return checkCurvedCells(op,rings,lift,dyadic,exponent)
     }
     if (a || b || winding) return decline('open-boundary')
     slabs++

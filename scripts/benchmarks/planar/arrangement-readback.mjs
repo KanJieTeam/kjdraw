@@ -34,6 +34,7 @@ for(const {request:{id,operation,contours,tolerance},family} of arrangementCases
     const after=certifyPlanarBoolean(request,decoded)
     assert.equal(after.status,proof.status,id+' '+format)
     assert.equal(after.reason,proof.reason,id+' '+format)
+    assert.deepEqual(after.differenceArea,proof.differenceArea,id+' '+format)
     summary.formats[format]++
   }
   check(JSON.parse(JSON.stringify(out.contours)),'JSON')
