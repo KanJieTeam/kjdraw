@@ -381,3 +381,14 @@ The separate count exceeding the fixed absolute area target dropped
 from 547 to 508. All 1,440 direction cases, 1,128 nested operations
 and 98 Rust tests passed. Reproduce with the
 [clearance checks](../scripts/benchmarks/planar/offset-clearance.md).
+
+## Locating discrepancy cells
+
+With the same WASM `90311c9d`, the mixed corpus has 5,272 differing
+cells in 512 non-exact results. For every point in those cells the
+maximum upper bounds were below 3.54e-9 to the combined input boundaries
+and 7.08e-9 to the output boundary. No translated control qualified.
+All 1,456 exact results remained exact and all 512 mismatches remained
+unverified. Run the [mixed comparison](../scripts/benchmarks/planar/arrangement.md)
+and `node --test tests/planar-difference-bounds.spec.mjs`. The two-comb
+case deliberately exhausts the distance budget, retaining area only.

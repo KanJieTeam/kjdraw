@@ -245,6 +245,77 @@ function ordinate(hit, x) {
         hi: up(c.y * scale + (hit.b < 0n ? -lo : hi), c.w)
     };
 }
+function separation(bottom, top, l, r) {
+    const at = (x)=>{
+        const bound = enclose(x);
+        return ordinate(top, bound).hi - ordinate(bottom, bound).lo;
+    };
+    const d = max(at(l), at(r)), t = stationary(bottom, top);
+    return t && compare(l, t) < 0 && compare(t, r) < 0 ? max(d, at(t)) : d;
+}
+function rectangleDistanceSquared(e, x, y) {
+    const { dx, dy, a } = e;
+    const length = dx * dx + dy * dy;
+    let bound = 0n;
+    for (const u of [
+        x.lo,
+        x.hi
+    ])for (const v of [
+        y.lo,
+        y.hi
+    ]){
+        const X = u - a.x * scale, Y = v - a.y * scale;
+        const dot = X * dx + Y * dy;
+        let d;
+        if (e.circle || dot <= 0n) d = X * X + Y * Y;
+        else if (dot >= length * scale) d = (X - dx * scale) ** 2n + (Y - dy * scale) ** 2n;
+        else d = up((X * dy - Y * dx) ** 2n, length);
+        bound = max(bound, d);
+    }
+    return bound;
+}
+function cellBand(hits, k, edges, l, r) {
+    const bottom = hits[k - 1], top = hits[k];
+    const height = separation(bottom, top, l, r);
+    const side = bottom.ring >= 2;
+    if (side !== top.ring >= 2) return {
+        source: height,
+        output: height
+    };
+    let other;
+    for(let j = k - 1; j >= 0; j--)if (hits[j].ring >= 2 !== side) {
+        other = separation(hits[j], top, l, r);
+        break;
+    }
+    for(let j = k; j < hits.length; j++)if (hits[j].ring >= 2 !== side) {
+        const d = separation(bottom, hits[j], l, r);
+        other = other === undefined ? d : min(d, other);
+        break;
+    }
+    const x = {
+        lo: enclose(l).lo,
+        hi: enclose(r).hi
+    };
+    const y = {
+        lo: ordinate(bottom, x).lo,
+        hi: ordinate(top, x).hi
+    };
+    let square = other === undefined ? undefined : other * other;
+    for (const edge of edges)if (edge.ring >= 2 !== side) {
+        const d = rectangleDistanceSquared(edge, x, y);
+        square = square === undefined ? d : min(square, d);
+    }
+    if (square === undefined) return;
+    const q = floorRoot(square);
+    const upper = q * q === square ? q : q + 1n;
+    return side ? {
+        source: upper,
+        output: height
+    } : {
+        source: height,
+        output: upper
+    };
+}
 function cellArea(bottom, top, l, r) {
     const extent = (x)=>{
         const a = ordinate(bottom, x), b = ordinate(top, x);
@@ -349,6 +420,7 @@ export function checkCurvedCells(op, rings, lift, dyadic, exponent) {
     xs.sort(compare);
     const seen = new Set();
     let cells = 0, lower = 0n, upper = 0n;
+    let sourceBand = 0n, outputBand = 0n, witnesses = 0, bandBudget = 131072;
     for(let i = 1; i < xs.length; i++){
         const l = xs[i - 1], r = xs[i];
         if (!compare(l, r)) continue;
@@ -378,6 +450,15 @@ export function checkCurvedCells(op, rings, lift, dyadic, exponent) {
                 if (++cells > 4096) return decline('difference-budget');
                 const area = cellArea(current, hits[k], l, r);
                 if (area.hi <= 0n || area.hi < area.lo) return decline('invalid-enclosure');
+                if (rings.length > 2 && witnesses === cells - 1 && edges.length + hits.length <= bandBudget) {
+                    bandBudget -= edges.length + hits.length;
+                    const band = cellBand(hits, k, edges, l, r);
+                    if (band) {
+                        sourceBand = max(sourceBand, band.source);
+                        outputBand = max(outputBand, band.output);
+                        witnesses++;
+                    }
+                }
                 lower += area.lo;
                 upper += area.hi;
             }
@@ -393,6 +474,11 @@ export function checkCurvedCells(op, rings, lift, dyadic, exponent) {
             upper >>= 1n;
             power++;
         }
+        const differenceBand = witnesses === cells ? {
+            sourceCoefficient: sourceBand.toString(),
+            outputCoefficient: outputBand.toString(),
+            exponent: exponent - Number(bits)
+        } : undefined;
         return deepFreeze({
             status: 'unverified',
             reason: 'cell-disagreement',
@@ -400,7 +486,10 @@ export function checkCurvedCells(op, rings, lift, dyadic, exponent) {
             checksPassed: [
                 'simple-line-arc-rings',
                 'exact-quadratic-order',
-                'symmetric-difference-area-enclosure'
+                'symmetric-difference-area-enclosure',
+                ...differenceBand ? [
+                    'difference-cell-boundary-bands'
+                ] : []
             ],
             omitted: [
                 'exact-set-equivalence',
@@ -409,6 +498,9 @@ export function checkCurvedCells(op, rings, lift, dyadic, exponent) {
                 'dxf-readback',
                 'formal-proof'
             ],
+            ...differenceBand ? {
+                differenceBand
+            } : {},
             differenceArea: {
                 lowerCoefficient: lower.toString(),
                 upperCoefficient: upper.toString(),

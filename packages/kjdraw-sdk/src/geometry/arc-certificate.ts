@@ -186,6 +186,70 @@ function ordinate(hit: Hit,x: Interval): Interval {
   return {lo:down(c.y*scale+(hit.b<0n?-hi:lo),c.w),hi:up(c.y*scale+(hit.b<0n?-lo:hi),c.w)}
 }
 
+// Maximum vertical separation over the full slab. The lower and upper
+// graphs retain their order between critical abscissas.
+function separation(bottom: Hit, top: Hit, l: Value, r: Value): bigint {
+  const at = (x: Value) => {
+    const bound = enclose(x)
+    return ordinate(top,bound).hi - ordinate(bottom,bound).lo
+  }
+  const d = max(at(l),at(r)), t = stationary(bottom,top)
+  return t && compare(l,t)<0 && compare(t,r)<0 ? max(d,at(t)) : d
+}
+
+// Bound an entire closed rectangle by a single segment capsule or
+// a single endpoint disk. Both witnesses are convex. Keep squared
+// distances in grid units and round up at every division.
+function rectangleDistanceSquared(e: Piece, x: Interval, y: Interval): bigint {
+  const {dx,dy,a} = e
+  const length = dx*dx+dy*dy
+  let bound = 0n
+  for (const u of [x.lo,x.hi]) for (const v of [y.lo,y.hi]) {
+    const X = u-a.x*scale, Y = v-a.y*scale
+    const dot = X*dx+Y*dy
+    let d: bigint
+    if (e.circle || dot<=0n) d = X*X+Y*Y
+    else if (dot>=length*scale) d = (X-dx*scale)**2n+(Y-dy*scale)**2n
+    else d = up((X*dy-Y*dx)**2n,length)
+    bound = max(bound,d)
+  }
+  return bound
+}
+
+// Distances from each point of a differing cell to (i) the union of
+// the two input boundaries and (ii) the output boundary. This does not
+// identify exposed input spans or bound a reverse Hausdorff distance.
+function cellBand(hits: Hit[], k: number, edges: Piece[], l: Value, r: Value) {
+  const bottom = hits[k-1]!, top = hits[k]!
+  const height = separation(bottom,top,l,r)
+  const side = bottom.ring>=2
+  if (side!==(top.ring>=2)) return { source:height, output:height }
+  // Both graphs belong to the same side. Find the nearest other-side
+  // graph above and below. The opposite endpoint bounds the full gap.
+  let other: bigint | undefined
+  for (let j=k-1;j>=0;j--) if ((hits[j]!.ring>=2)!==side) {
+    other = separation(hits[j]!,top,l,r)
+    break
+  }
+  for (let j=k;j<hits.length;j++) if ((hits[j]!.ring>=2)!==side) {
+    const d = separation(bottom,hits[j]!,l,r)
+    other = other===undefined ? d : min(d,other)
+    break
+  }
+  // Also covers vertical edges, tangent tips and absent graph branches.
+  const x = {lo:enclose(l).lo, hi:enclose(r).hi}
+  const y = {lo:ordinate(bottom,x).lo, hi:ordinate(top,x).hi}
+  let square = other===undefined ? undefined : other*other
+  for (const edge of edges) if ((edge.ring>=2)!==side) {
+    const d = rectangleDistanceSquared(edge,x,y)
+    square = square===undefined ? d : min(square,d)
+  }
+  if (square===undefined) return
+  const q = floorRoot(square)
+  const upper = q*q===square ? q : q+1n
+  return side ? {source:upper, output:height} : {source:height, output:upper}
+}
+
 // Each differing open cell is bounded by two continuous branches. Split
 // at every possible interior extremum of the gap. Endpoint bounds then
 // enclose the integral by lower and upper rectangles on monotone pieces.
@@ -262,6 +326,7 @@ export function checkCurvedCells(op: string, rings: readonly KJPlanarContour[], 
   xs.sort(compare)
   const seen = new Set<number>()
   let cells = 0, lower = 0n, upper = 0n
+  let sourceBand = 0n, outputBand = 0n, witnesses = 0, bandBudget = 131072
   for (let i=1;i<xs.length;i++) {
     const l = xs[i-1]!, r = xs[i]!
     if (!compare(l,r)) continue
@@ -292,6 +357,17 @@ export function checkCurvedCells(op: string, rings: readonly KJPlanarContour[], 
         if (++cells > 4096) return decline('difference-budget')
         const area = cellArea(current,hits[k]!,l,r)
         if (area.hi <= 0n || area.hi < area.lo) return decline('invalid-enclosure')
+        // 4096 cells, 128 edges and at most two crossings per edge.
+        // Once the independent work budget expires omit the whole band.
+        if (rings.length>2 && witnesses===cells-1 && edges.length+hits.length<=bandBudget) {
+          bandBudget -= edges.length+hits.length
+          const band = cellBand(hits,k,edges,l,r)
+          if (band) {
+            sourceBand = max(sourceBand,band.source)
+            outputBand = max(outputBand,band.output)
+            witnesses++
+          }
+        }
         lower += area.lo
         upper += area.hi
       }
@@ -303,9 +379,14 @@ export function checkCurvedCells(op: string, rings: readonly KJPlanarContour[], 
   if (cells) {
     let power = 2*(exponent-Number(bits))
     while (!((upper|lower)&1n)) { lower >>= 1n; upper >>= 1n; power++ }
+    const differenceBand = witnesses===cells ? {
+      sourceCoefficient:sourceBand.toString(), outputCoefficient:outputBand.toString(), exponent:exponent-Number(bits),
+    } : undefined
     return deepFreeze({status:'unverified',reason:'cell-disagreement',slabs,
-      checksPassed:['simple-line-arc-rings','exact-quadratic-order','symmetric-difference-area-enclosure'],
+      checksPassed:['simple-line-arc-rings','exact-quadratic-order','symmetric-difference-area-enclosure',
+        ...(differenceBand ? ['difference-cell-boundary-bands'] : [])],
       omitted:['exact-set-equivalence','topology-equivalence','boundary-distance','dxf-readback','formal-proof'],
+      ...(differenceBand ? {differenceBand} : {}),
       differenceArea:{lowerCoefficient:lower.toString(),upperCoefficient:upper.toString(),exponent:power,cells},
     }) as KJPlanarBooleanCertificate
   }

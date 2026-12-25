@@ -12,6 +12,14 @@ export interface KJPlanarBooleanCertificate {
         readonly multiplier?: 'pi';
     };
     readonly symmetricDifferenceAreaBound?: 0;
+    /** For all differing cells, upper distances to the combined input
+     * boundaries and to the output boundary. Each value is its coefficient
+     * times 2^exponent in drawing units. Neither is a Hausdorff bound. */
+    readonly differenceBand?: {
+        readonly sourceCoefficient: string;
+        readonly outputCoefficient: string;
+        readonly exponent: number;
+    };
     /** Outward bounds for area of differing open cells. Multiply each integer
      * coefficient by 2^exponent. A bound does not certify topology or equality. */
     readonly differenceArea?: {

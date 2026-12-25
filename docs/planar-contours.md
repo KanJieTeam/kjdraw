@@ -448,3 +448,17 @@ cell. The lower bound can be zero. Invalid winding, inconclusive ordering
 or more than 4,096 differing cells can leave the interval unavailable.
 Even a tiny interval leaves the result `unverified`. A small area alone
 does not establish topology or boundary distance.
+
+Where available, `proof.differenceBand` gives two upper bounds for
+**every point of the differing cells**. Multiply `sourceCoefficient`
+or `outputCoefficient` by 2 raised to the band's own `exponent` to get
+the distance bound in drawing units. The first target is the union of
+the two input boundaries, including unexposed edges. The second target
+is the emitted boundary.
+
+Witnesses use the maximum vertical separation of graph branches, or a
+bounding rectangle contained in a segment capsule or an endpoint disk.
+A cell charges its edge and crossing counts against a budget of 131,072.
+Missing witnesses, an empty result or exhausting the budget omit the
+entire band. Area bounds remain available independently. These bounds
+do not give a Hausdorff distance or rule out missing holes.
