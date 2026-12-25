@@ -1,0 +1,446 @@
+//! Boundary arrangement of two oriented simple rings. Input arcs are native
+//! circular bulges of at most a half turn. No positional snapping is used.
+use super::{
+    arrangement_events::{events, same_support},
+    arrangement_span::{bulge, inside, midpoint, parameter},
+    stable_area, PlineSource, PlineSourceMut, PlineVertex, Polyline, MAX_OUTPUT_LOOPS,
+    MAX_OUTPUT_VERTICES,
+};
+use std::collections::HashMap;
+
+type Point = [f64; 2];
+type Key = (u64, u64);
+type Output = Vec<(Polyline, bool, f64)>;
+
+fn key([x, y]: Point) -> Key {
+    let bits = |v: f64| if v == 0.0 { 0 } else { v.to_bits() };
+    (bits(x), bits(y))
+}
+
+struct Edge {
+    a: PlineVertex,
+    b: PlineVertex,
+    bounds: [f64; 4],
+    cuts: Vec<(f64, Point)>,
+}
+impl Edge {
+    fn new((a, b): (PlineVertex, PlineVertex)) -> Self {
+        // The minor circular arc lies in the chord strip of width
+        // |bulge| * chord / 2. Round outwards and use L1 for an upper bound.
+        let width = ((a.x - b.x).abs().next_up() + (a.y - b.y).abs().next_up()).next_up();
+        let pad = (width * (0.5 * a.bulge.abs())).next_up();
+        Self {
+            a,
+            b,
+            bounds: [
+                (a.x.min(b.x) - pad).next_down(),
+                (a.y.min(b.y) - pad).next_down(),
+                (a.x.max(b.x) + pad).next_up(),
+                (a.y.max(b.y) + pad).next_up(),
+            ],
+            cuts: vec![(0., [a.x, a.y]), (1., [b.x, b.y])],
+        }
+    }
+    fn split(&mut self, p: Point) -> Result<(), String> {
+        if p == [self.a.x, self.a.y] || p == [self.b.x, self.b.y] {
+            return Ok(());
+        }
+        let t = parameter(self.a, self.b, p)?;
+        if !(0. < t && t < 1.) || !p.into_iter().all(f64::is_finite) {
+            return Err("Arrangement cannot preserve a split parameter".into());
+        }
+        self.cuts.push((t, p));
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Span {
+    edge: usize,
+    side: usize,
+    from: Point,
+    to: Point,
+    lo: f64,
+    hi: f64,
+    k: f64,
+}
+impl Span {
+    fn reversed(self) -> Self {
+        Self {
+            from: self.to,
+            to: self.from,
+            lo: self.hi,
+            hi: self.lo,
+            k: -self.k,
+            ..self
+        }
+    }
+    fn vertex(self) -> PlineVertex {
+        PlineVertex::new(self.from[0], self.from[1], self.k)
+    }
+    fn end(self) -> PlineVertex {
+        PlineVertex::new(self.to[0], self.to[1], 0.)
+    }
+    fn matches(self, other: Self, edges: &[Edge]) -> Result<bool, String> {
+        if self.k == 0. || other.k == 0. {
+            return Ok(self.k == other.k);
+        }
+        let same_order = self.from == other.from;
+        if (self.k.is_sign_positive() == other.k.is_sign_positive()) != same_order {
+            return Ok(false);
+        }
+        let a = &edges[self.edge];
+        let b = &edges[other.edge];
+        same_support(a.a, a.b, b.a, b.b)
+    }
+}
+
+fn union_key(s: Span) -> (Key, Key) {
+    let a = key(s.from);
+    let b = key(s.to);
+    (a.min(b), a.max(b))
+}
+
+// Each source is CCW. Mark the inside bits on both sides of every atom,
+// evaluate the Boolean on both faces and keep only transitions. Using a
+// common edge once also removes internal seams in a union.
+// When there are no contacts, the whole connected boundary lies on
+// one side. A well-separated vertex can certify even a near-coincident arc.
+fn contained(a: &Polyline, b: &Polyline) -> Result<bool, String> {
+    a.iter_vertexes()
+        .find_map(|v| inside([v.x, v.y], b).ok())
+        .ok_or_else(|| "Arrangement cannot certify boundary containment".into())
+}
+
+pub(super) fn separated(a: &Polyline, b: &Polyline) -> bool {
+    a.iter_segments().all(|(u, v)| {
+        b.iter_segments()
+            .all(|(s, t)| matches!(events(u,v,s,t), Ok(ps) if ps.is_empty()))
+    }) && matches!(contained(a, b), Ok(false))
+        && matches!(contained(b, a), Ok(false))
+}
+
+fn boundary(
+    edges: &[Edge],
+    atoms: &[Span],
+    rings: &[Polyline],
+    op: &str,
+    isolated: Option<[bool; 2]>,
+) -> Result<Vec<Span>, String> {
+    let filled = |a: bool, b: bool| match op {
+        "union" => a || b,
+        "intersection" => a && b,
+        "difference" => a && !b,
+        _ => unreachable!(),
+    };
+    let mut index = HashMap::<(Key, Key), Vec<usize>>::new();
+    for (i, &s) in atoms.iter().enumerate().filter(|(_, s)| s.side == 1) {
+        index.entry(union_key(s)).or_default().push(i);
+    }
+    let mut marked = vec![false; atoms.len()];
+    let mut result = Vec::new();
+    let mut budget = 32_000_000usize;
+    for (i, &s) in atoms.iter().enumerate() {
+        if marked[i] {
+            continue;
+        }
+        let mut shared = None;
+        if s.side == 0 {
+            if let Some(candidates) = index.get(&union_key(s)) {
+                for &j in candidates {
+                    let other = atoms[j];
+                    if s.matches(other, edges)? {
+                        if shared.is_some() || marked[j] {
+                            return Err("Ambiguous coincident arrangement result".into());
+                        }
+                        shared = Some(other.from == s.from);
+                        marked[j] = true;
+                    }
+                }
+            }
+        }
+        let (left, right) = if let Some(same) = shared {
+            (filled(true, same), filled(false, !same))
+        } else {
+            let other = &rings[1 - s.side];
+            let covered = if let Some(states) = isolated {
+                states[s.side]
+            } else {
+                budget = budget
+                    .checked_sub(other.vertex_count())
+                    .ok_or("Result exceeds arrangement classification budget")?;
+                let m = midpoint(s.vertex(), s.end());
+                if m == s.from || m == s.to {
+                    return Err("Arrangement cannot preserve interior probe".into());
+                }
+                inside(m, other)?
+            };
+            if s.side == 0 {
+                (filled(true, covered), filled(false, covered))
+            } else {
+                (filled(covered, true), filled(covered, false))
+            }
+        };
+        if left != right {
+            result.push(if left { s } else { s.reversed() });
+        }
+    }
+    Ok(result)
+}
+
+fn stitch(spans: &[Span], edges: &[Edge]) -> Result<Output, String> {
+    let mut outgoing = HashMap::<Key, Vec<usize>>::new();
+    for (i, s) in spans.iter().enumerate() {
+        outgoing.entry(key(s.from)).or_default().push(i);
+    }
+    let mut predecessor = vec![false; spans.len()];
+    let mut next = Vec::with_capacity(spans.len());
+    for s in spans {
+        let list = outgoing.get(&key(s.to)).ok_or("Open arrangement result")?;
+        let id = match list.as_slice() {
+            [only] => *only,
+            // Two simple input rings can both continue only at a point
+            // contact. Stay on the same operand to avoid a pinch vertex.
+            [a, b] if spans[*a].side != spans[*b].side => {
+                if spans[*a].side == s.side {
+                    *a
+                } else {
+                    *b
+                }
+            }
+            _ => return Err("Ambiguous arrangement result junction".into()),
+        };
+        if std::mem::replace(&mut predecessor[id], true) {
+            return Err("Unbalanced arrangement result junction".into());
+        }
+        next.push(id);
+    }
+    let mut seen = vec![false; spans.len()];
+    let mut output = Vec::new();
+    let mut vertices = 0;
+    for start in 0..spans.len() {
+        if seen[start] {
+            continue;
+        }
+        let mut path = Vec::new();
+        let mut i = start;
+        while !seen[i] {
+            seen[i] = true;
+            path.push(spans[i]);
+            i = next[i];
+        }
+        if i != start {
+            return Err("Noncyclic arrangement result".into());
+        }
+        // Tangencies along an unswitched edge do not need to introduce a
+        // tiny sub-arc. Restore that source interval, including across index 0.
+        let pivot = (0..path.len())
+            .find(|&j| path[j].edge != path[(j + path.len() - 1) % path.len()].edge)
+            .ok_or("Degenerate arrangement result cycle")?;
+        path.rotate_left(pivot);
+        let mut p = Polyline::new_closed();
+        let mut j = 0;
+        while j < path.len() {
+            let first = path[j];
+            let mut end = j;
+            while end + 1 < path.len()
+                && outgoing[&key(path[end].to)].len() == 1
+                && path[end + 1].edge == first.edge
+                && path[end].hi == path[end + 1].lo
+            {
+                end += 1;
+            }
+            let last = path[end];
+            let k = if end == j {
+                first.k
+            } else {
+                let k = edges[first.edge].a.bulge;
+                if last.hi > first.lo {
+                    bulge(k, first.lo, last.hi)
+                } else {
+                    -bulge(k, last.hi, first.lo)
+                }
+            };
+            if k != 0. && k.abs() < 1e-8 {
+                return Err("Arrangement cannot preserve a short arc".into());
+            }
+            p.add(first.from[0], first.from[1], k);
+            j = end + 1;
+        }
+        vertices += p.vertex_count();
+        if vertices > MAX_OUTPUT_VERTICES || output.len() >= MAX_OUTPUT_LOOPS {
+            return Err("Result exceeds arrangement output budget".into());
+        }
+        let area = stable_area(&p);
+        if area == 0. || !area.is_finite() {
+            return Err("Arrangement cannot preserve filled area".into());
+        }
+        output.push((p, area < 0., 0.));
+    }
+    Ok(output)
+}
+
+pub(super) fn boolean(rings: &[Polyline], op: &str, level: &mut u8) -> Result<Output, String> {
+    let n = rings[0].vertex_count();
+    let mut edges: Vec<_> = rings
+        .iter()
+        .flat_map(|r| r.iter_segments().map(Edge::new))
+        .collect();
+    let (a, b) = edges.split_at_mut(n);
+    let mut pairs = 0;
+    let mut points = 0;
+    for left in a {
+        let [x, y, u, v] = left.bounds;
+        for right in b.iter_mut() {
+            let [i, j, k, l] = right.bounds;
+            if x > k || i > u || y > l || j > v {
+                continue;
+            }
+            pairs += 1;
+            if pairs > 250_000 {
+                return Err("Result exceeds arrangement event budget".into());
+            }
+            *level = (*level).max(3);
+            for p in events(left.a, left.b, right.a, right.b)? {
+                points += 1;
+                if points > 65_536 {
+                    return Err("Result exceeds arrangement split budget".into());
+                }
+                if (p != [left.a.x, left.a.y] && p != [left.b.x, left.b.y])
+                    && (p != [right.a.x, right.a.y] && p != [right.b.x, right.b.y])
+                {
+                    *level = (*level).max(4);
+                }
+                left.split(p)?;
+                right.split(p)?;
+            }
+        }
+    }
+    let mut atoms = Vec::new();
+    for (edge, e) in edges.iter_mut().enumerate() {
+        e.cuts.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        e.cuts.dedup_by(|a, b| a.1 == b.1);
+        for w in e.cuts.windows(2) {
+            let [(lo, from), (hi, to)] = [w[0], w[1]];
+            if lo >= hi || from == to {
+                return Err("Arrangement cannot preserve distinct cuts".into());
+            }
+            let k = if lo == 0. && hi == 1. {
+                e.a.bulge
+            } else {
+                bulge(e.a.bulge, lo, hi)
+            };
+            if !k.is_finite() || (k == 0. && e.a.bulge != 0.) {
+                return Err("Arrangement cannot preserve an arc".into());
+            }
+            atoms.push(Span {
+                edge,
+                side: usize::from(edge >= n),
+                from,
+                to,
+                lo,
+                hi,
+                k,
+            });
+        }
+    }
+    let isolated = if points == 0 {
+        Some([
+            contained(&rings[0], &rings[1])?,
+            contained(&rings[1], &rings[0])?,
+        ])
+    } else {
+        None
+    };
+    let selected = boundary(&edges, &atoms, rings, op, isolated)?;
+    stitch(&selected, &edges)
+}
+// Resolve a positive approximate intersection test against the actual
+// serialized vertices. Adjacent edges may share their prescribed endpoints.
+pub(super) fn self_crossing(ring: &Polyline) -> Result<bool, String> {
+    let edges: Vec<_> = ring.iter_segments().map(Edge::new).collect();
+    let mut budget = 250_000usize;
+    for (i, a) in edges.iter().enumerate() {
+        let [x, y, u, v] = a.bounds;
+        for (j, b) in edges[..i].iter().enumerate() {
+            let [l, t, r, d] = b.bounds;
+            if r < x || l > u || d < y || t > v {
+                continue;
+            }
+            budget = budget
+                .checked_sub(1)
+                .ok_or("Result exceeds arrangement verification budget")?;
+            for p in events(a.a, a.b, b.a, b.b)? {
+                if (j + 1 == i && p == [a.a.x, a.a.y])
+                    || (j == 0 && i + 1 == edges.len() && p == [a.b.x, a.b.y])
+                {
+                    continue;
+                }
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{run_geometry, Request};
+    type Ring = Vec<[f64; 3]>;
+    fn op(a: Ring, b: Ring, name: &str) -> crate::ResultGeometry {
+        run_geometry(Request {
+            operation: name.into(),
+            contours: vec![a, b],
+            tolerance: 1e-7,
+            distance: None,
+        })
+        .unwrap()
+    }
+    fn arch() -> Ring {
+        vec![[-4., 0., 0.], [4., 0., 1.]]
+    }
+    fn upper(y: f64) -> Ring {
+        vec![
+            [-1., y, 0.],
+            [1., y, 0.],
+            [1., y + 2., 0.],
+            [-1., y + 2., 0.],
+        ]
+    }
+    #[test]
+    fn a_gap_never_creates_a_tangent_vertex() {
+        let gap = 2.0_f64.powi(-25);
+        let r = op(arch(), upper(4. + gap), "union");
+        assert_eq!(r.contours.len(), 2);
+        assert_eq!(
+            r.contours.iter().map(|r| r.vertices.len()).sum::<usize>(),
+            6
+        );
+        assert!(op(arch(), upper(4. + gap), "intersection")
+            .contours
+            .is_empty());
+        assert_eq!(op(arch(), upper(4.), "union").contours.len(), 2);
+        let lens = op(arch(), upper(4. - gap), "intersection");
+        assert_eq!(lens.contours.len(), 1);
+        assert!(lens.area > 0. && lens.area < 1e-9);
+    }
+    #[test]
+    fn shared_diameter_is_removed_and_the_two_arcs_survive() {
+        let lower = vec![[4., 0., 0.], [-4., 0., 1.]];
+        let union = op(arch(), lower.clone(), "union");
+        assert_eq!(union.contours.len(), 1);
+        assert_eq!(union.contours[0].vertices.len(), 2);
+        assert!(union.contours[0].vertices.iter().all(|v| v[2] == 1.));
+        assert!(op(arch(), lower, "intersection").contours.is_empty());
+    }
+    #[test]
+    fn equal_arch_cancels_even_with_an_extra_collinear_vertex() {
+        let other = vec![[4., 0., -0.], [0., 0., 0.], [-4., 0., -1.]];
+        for operation in ["intersection", "union"] {
+            let answer = op(arch(), other.clone(), operation);
+            assert_eq!(answer.contours.len(), 1);
+            assert!((answer.area - 8. * std::f64::consts::PI).abs() < 1e-12);
+        }
+        assert!(op(arch(), other, "difference").contours.is_empty());
+    }
+}

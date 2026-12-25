@@ -414,7 +414,7 @@ pub(super) fn boolean(
 }
 
 // Prefer a representable disk difference that remains outside its cutter.
-// Only change the rounding direction of an inexact endpoint coordinate.
+// Allow a small bounded local construction adjustment as well as directed translation.
 // The original, exactly localized cutter stays fixed throughout this check.
 pub(super) fn round_difference(output: &mut Rings, cutter: &Polyline, origin: [f64; 2], eps: f64) {
     let [(ring, false, used)] = output.as_mut_slice() else {
@@ -427,9 +427,10 @@ pub(super) fn round_difference(output: &mut Rings, cutter: &Polyline, origin: [f
         return;
     }
     let mut nearest = ring.clone();
-    if super::translate(&mut nearest, origin[0], origin[1]) == 0.
-        || super::translate(&mut nearest, -origin[0], -origin[1]) != 0.
+    let exact_frame = super::translate(&mut nearest, origin[0], origin[1]) == 0.;
+    if super::translate(&mut nearest, -origin[0], -origin[1]) != 0.
         || super::disk_separation::certified(cutter, &nearest)
+        || super::arrangement::separated(cutter, &nearest)
     {
         return;
     }
@@ -447,6 +448,27 @@ pub(super) fn round_difference(output: &mut Rings, cutter: &Polyline, origin: [f
             } else {
                 (v.y - p.y) + (v.y - q.y)
             };
+            if exact_frame {
+                // Even an exact frame can carry an inward-rounded chord
+                // from the construction. Move only its transverse axis.
+                // The displacement is charged to the same boundary budget
+                // and must result in certified separation before use.
+                let transverse = if axis == 0 {
+                    v.x != ring.at(2 - i).x
+                } else {
+                    v.y != ring.at(2 - i).y
+                };
+                if transverse && outward != 0. {
+                    {
+                        xy[axis] = if outward > 0. {
+                            xy[axis].next_up()
+                        } else {
+                            xy[axis].next_down()
+                        };
+                    }
+                }
+                continue;
+            }
             if err[axis] > 0. && outward > 0. {
                 xy[axis] = w[axis].next_up();
             }
@@ -472,7 +494,8 @@ pub(super) fn round_difference(output: &mut Rings, cutter: &Polyline, origin: [f
     let mut emitted = candidate.clone();
     if super::translate(&mut emitted, origin[0], origin[1]) > eps - charge
         || super::translate(&mut emitted, -origin[0], -origin[1]) != 0.
-        || !super::disk_separation::certified(cutter, &emitted)
+        || !(super::disk_separation::certified(cutter, &emitted)
+            || super::arrangement::separated(cutter, &emitted))
     {
         return;
     }

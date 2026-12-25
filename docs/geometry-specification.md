@@ -67,8 +67,9 @@ and separate discretization controls from native arc results.
 ## Implementation coverage
 
 The SDK exchanges binary64 coordinates and native bulges. Level 3 covers
-uncertain straight turns and supported two-semicircle disk predicates. Level 4
-uses residual corrections for sensitive two-disk intersection constructions.
+uncertain straight turns, supported two-semicircle disk predicates and exact
+line/arc event predicates. Level 4 includes construction of new arrangement
+intersections and residual corrections for sensitive two-disk intersections.
 World coordinates and bulges still round to binary64. General topology-preserving
 snap rounding remains outside this implementation.
 

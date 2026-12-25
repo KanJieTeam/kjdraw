@@ -36,16 +36,19 @@
     "runtime/kjcore-rs/Cargo.toml": "0c9f4153046f58412cdb4e64e1d490859708df8498309ac09e4c8e5737c4b6c5",
     "runtime/kjcore-rs/Cargo.lock": "4459741374534bbb1e06beb0f51f96167b442fea290d354a0aa948b614dab074",
     "runtime/kjcore-rs/crates/kjcontour-wasm/Cargo.toml": "ef64300834b534b308527df2d486ae8cc4b747ce00002dab25c81b55179ddb02",
-    "runtime/kjcore-rs/crates/kjcontour-wasm/src/lib.rs": "eca738bf3ddf7caf24d5310824f0631a0878d98bb01e30788c96c55f2b90df41",
-    "runtime/kjcore-rs/crates/kjcontour-wasm/src/disks.rs": "2babd66e0fade32dccc57a6bd50d8e28acccdcf14d0b5fdffe4ea6d323d71227",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/lib.rs": "943ce75568f4c748b5c3aaba88630a3271c832fda10203d2ee34a0cec4ecabe5",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement.rs": "4ec1b6eb354a1fc35cc706c4b5f9bf0eff47a0fb372627a4c351fb3df6603850",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement_span.rs": "1a770ce645b9b5c56fe216102501732420488d6eabbf559001f5d3e575c4efa8",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement_events.rs": "136a9a702c18d83314d630f4bad334e97291ce61cadc6c92173284bbc6aaff47",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/disks.rs": "cf6e94db6ec33539dadc4b50567d5830f89b61ffdf25b36b395c0456124538ec",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/disk_clip.rs": "5793172fe328aa6baeba4a2b5a94936d2bd446bb196017a5ffa642d8fdb3b404",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/localization.rs": "44932060b504dc82a48979d835d19ab470b0634b4f924cc0bd6202465f6af416",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/orthogonal.rs": "990ec2f0aa1f5b2fc93615c74e5339a95d2e63f001c3559c8ce32821d396f85a",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/disk_separation.rs": "61aa03d1ef1a268e11e2d1839eb4e75691f0c3b70c3bd4581786e47a0855f991",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard.rs": "1a2a663106b44d623ec5acd4d976f6e2ba3837a9eda9f7832c4f4bcd0e5760c2",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/writeback.rs": "62d81f216c04131e2fc2be2e41104f4d566c4b332e5575d580ef760746e818f4",
-    "scripts/build-contour-wasm.mjs": "4b82acbd7d9876daa66b8a726601f03bebd4397e055ebf1d2da8814b636683fe"
+    "scripts/build-contour-wasm.mjs": "bc89ec006064766f91f7f4711362ecec3a2f2499c37d1a8352c3a4557dbdd15f"
   },
   "licensesSha256": "b50533042045984033d7e201333ca47f32181145d5da814166fccfb59aa92f1d",
-  "sha256": "4dd549b474e244212dfa3b2f8db1e4501dc43579434f8783966bf84511ee6482"
+  "sha256": "bef4d5710a77559f286d69499b5eaa1140e735522da87c64c4cfd7edacbc901c"
 }

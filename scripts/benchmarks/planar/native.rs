@@ -1,7 +1,9 @@
 // Compiled as a child of an isolated copy of the production crate root.
 // Both paths consume an owned Request and return fully materialized world rings.
 use super::*;
-use cavalier_contours::polyline::PlineOffsetOptions;
+use cavalier_contours::polyline::{
+    BooleanOp, BooleanResultInfo, PlineBooleanOptions, PlineOffsetOptions,
+};
 use std::{hint::black_box, io::Read, time::Instant};
 
 type Answer = Result<ResultGeometry, String>;

@@ -5,11 +5,10 @@ intersection and difference. It is tracked in [Issue #8](https://github.com/KanJ
 It requires the contour WASM asset included with this source build; an older npm
 release does not include these APIs.
 
-The kernel uses pinned Cavalier Contours Rust code. Circular segments remain
-native DXF bulges, including input arcs larger than a semicircle, which are split
-into exact circular segments. Offset corners use round joins. Computation uses
-floating point coordinates and an explicit absolute tolerance, not symbolic
-arithmetic.
+The kernel uses pinned Cavalier Contours Rust types and offset routines.
+Circular segments remain native DXF bulges. Arcs larger than a semicircle
+are subdivided before processing. Offset corners use round joins. Input
+and output use binary64 coordinates and an absolute length tolerance.
 
 ## Precision diagnostics in this checkout
 
@@ -36,6 +35,25 @@ conversion and is not a bound on total geometric error. The old ABI
 still returns its original JSON. A native refusal can include a category in
 `KJValidationError.details.code`. Preflight SDK errors retain their existing
 details. See the [independent geometry benchmark](../scripts/benchmarks/planar/README.md).
+
+## Mixed line and arc Booleans
+
+After the specialized disk and orthogonal cases, the kernel intersects two
+simple closed boundaries. It splits at isolated intersections and the ends
+of overlaps, compares oriented occupancy on both sides of each shared span,
+then traces the surviving directed edges into loops. Isolated point contacts
+have empty regularized intersection. An actual gap is never a snapping rule.
+For example, the top of a radius-four upper semicircle is disjoint from
+a rectangle whose lower edge starts at y = 4 + 2⁻²⁵, even at tolerance 10⁻⁷.
+
+The event solver uses dyadic coefficients and quadratic roots. Classification
+also uses interval tests. Split parameters, arc bulges, areas and output
+coordinates still round. Degeneracies can be refused, including indistinguishable
+roots, ambiguous spans and positive regions with edges at or below tolerance.
+The fallback permits 250,000 candidate pairs and 65,536 incidences. These
+limits apply to two simple operands. It does not polygonize arbitrary
+self-crossing input. See the [adversarial cases](../scripts/benchmarks/planar/arrangement.md)
+and [regression record](geometry-progress.md).
 
 ## Exact frames and orthogonal regions
 
@@ -68,7 +86,7 @@ excluding the disk center. Ambiguous cases fall through to ordinary clipping.
 
 For a three-edge disk difference, directed rounding can keep the emitted
 boundary outside the removed disk. The alternate rounding must preserve
-the displacement budget and pass an independent interval separation check.
+the displacement budget and pass interval separation or event exclusion with containment checks.
 Intersecting a three-edge crescent with a disk has a dedicated path for a
 nearly coincident concave notch and two crossing shoulders. It can explicitly
 refuse a positive overlap with unwritable short arcs.
@@ -80,7 +98,7 @@ front. A surviving tiny hole cannot be treated as fully eroded solely on
 the basis of the positional tolerance. General configurations still use the
 ordinary offset path.
 
-Small offsets and general Booleans may use a common power-of-two scale,
+Small offsets may use a common power-of-two scale,
 including the tolerance and distance. The scale must round-trip exactly.
 An independent spatial index checks nearest distances at each offset edge's
 start and midpoint and tests exposed source normals back against the result.

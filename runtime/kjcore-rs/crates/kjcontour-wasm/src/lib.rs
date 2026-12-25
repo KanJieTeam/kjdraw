@@ -6,12 +6,14 @@
 use cavalier_contours::{
     core::{math::Vector2, Control},
     polyline::{
-        BooleanOp, BooleanResultInfo, FindIntersectsOptions, PlineBooleanOptions, PlineCreation,
-        PlineIntersect, PlineSelfIntersectOptions, PlineSource, PlineSourceMut, PlineVertex,
-        Polyline,
+        FindIntersectsOptions, PlineCreation, PlineIntersect, PlineSelfIntersectOptions,
+        PlineSource, PlineSourceMut, PlineVertex, Polyline,
     },
     shape_algorithms::{Shape, ShapeOffsetOptions},
 };
+mod arrangement;
+mod arrangement_events;
+mod arrangement_span;
 mod disk_separation;
 mod disks;
 mod localization;
@@ -95,76 +97,6 @@ fn stable_area<P: PlineSource<Num = f64> + ?Sized>(pline: &P) -> f64 {
         sum = next;
     }
     sum / 2.0
-}
-
-// Use the upstream extension traits so boolean classification, winding and
-// collapsed-area checks also receive the stable metric, not merely receipts.
-#[derive(Clone)]
-struct StablePolyline(Polyline);
-impl PlineSource for StablePolyline {
-    type Num = f64;
-    type OutputPolyline = Self;
-    fn get_userdata_count(&self) -> usize {
-        self.0.get_userdata_count()
-    }
-    fn get_userdata_values(&self) -> impl Iterator<Item = u64> + '_ {
-        self.0.get_userdata_values()
-    }
-    fn vertex_count(&self) -> usize {
-        self.0.vertex_count()
-    }
-    fn is_closed(&self) -> bool {
-        self.0.is_closed()
-    }
-    fn get(&self, index: usize) -> Option<PlineVertex> {
-        self.0.get(index)
-    }
-    fn at(&self, index: usize) -> PlineVertex {
-        self.0.at(index)
-    }
-    fn area(&self) -> f64 {
-        stable_area(self)
-    }
-}
-impl PlineSourceMut for StablePolyline {
-    fn set_userdata_values(&mut self, values: impl IntoIterator<Item = u64>) {
-        self.0.set_userdata_values(values);
-    }
-    fn add_userdata_values(&mut self, values: impl IntoIterator<Item = u64>) {
-        self.0.add_userdata_values(values);
-    }
-    fn set_vertex(&mut self, index: usize, vertex: PlineVertex) {
-        self.0.set_vertex(index, vertex);
-    }
-    fn insert_vertex(&mut self, index: usize, vertex: PlineVertex) {
-        self.0.insert_vertex(index, vertex);
-    }
-    fn remove(&mut self, index: usize) -> PlineVertex {
-        self.0.remove(index)
-    }
-    fn clear(&mut self) {
-        self.0.clear();
-    }
-    fn add_vertex(&mut self, vertex: PlineVertex) {
-        self.0.add_vertex(vertex);
-    }
-    fn reserve(&mut self, additional: usize) {
-        self.0.reserve(additional);
-    }
-    fn set_is_closed(&mut self, closed: bool) {
-        self.0.set_is_closed(closed);
-    }
-    fn extend_vertexes<I: IntoIterator<Item = PlineVertex>>(&mut self, vertices: I) {
-        self.0.extend_vertexes(vertices);
-    }
-}
-impl PlineCreation for StablePolyline {
-    fn with_capacity(capacity: usize, closed: bool) -> Self {
-        Self(Polyline::with_capacity(capacity, closed))
-    }
-    fn from_iter<I: Iterator<Item = PlineVertex>>(vertices: I, closed: bool) -> Self {
-        Self(Polyline::from_iter(vertices, closed))
-    }
 }
 
 fn checked_translation(x: f64, y: f64, dx: f64, dy: f64) -> ([f64; 2], [f64; 2]) {
@@ -764,12 +696,12 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
         if plines.len() != 2 {
             return Err("Boolean operations require exactly two simple closed contours".into());
         }
-        let operation = match request.operation.as_str() {
-            "union" => BooleanOp::Or,
-            "intersection" => BooleanOp::And,
-            "difference" => BooleanOp::Not,
-            _ => return Err("Unsupported contour operation".into()),
-        };
+        if !matches!(
+            request.operation.as_str(),
+            "union" | "intersection" | "difference"
+        ) {
+            return Err("Unsupported contour operation".into());
+        }
         for pline in &mut plines {
             if stable_area(pline) < 0.0 {
                 pline.invert_direction_mut();
@@ -789,44 +721,7 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
         {
             result
         } else {
-            // Clip both operands in the same power-of-two frame. Scaling
-            // their tolerances together preserves the drawing-unit contract.
-            let factor = offset_guard::scale_for(&plines, 1.0, eps);
-            if factor != 1.0 {
-                for p in &mut plines {
-                    offset_guard::rescale(p, factor)?;
-                }
-            }
-            let clip_eps = eps * factor;
-            let result = StablePolyline(plines[0].clone()).boolean_opt(
-                &StablePolyline(plines[1].clone()),
-                operation,
-                &PlineBooleanOptions {
-                    pos_equal_eps: clip_eps,
-                    collapsed_area_eps: Some(clip_eps * clip_eps),
-                    ..Default::default()
-                },
-            );
-            if matches!(result.result_info, BooleanResultInfo::InvalidInput) {
-                return Err("Kernel rejected the boolean inputs".into());
-            }
-            let mut boundaries: Vec<_> = result
-                .pos_plines
-                .into_iter()
-                .map(|p| (p.pline.0, false, 0.0))
-                .chain(
-                    result
-                        .neg_plines
-                        .into_iter()
-                        .map(|p| (p.pline.0, true, 0.0)),
-                )
-                .collect();
-            if factor != 1.0 {
-                for (p, _, _) in &mut boundaries {
-                    offset_guard::rescale(p, 1.0 / factor)?;
-                }
-            }
-            boundaries
+            arrangement::boolean(&plines, &request.operation, &mut level)?
         }
     };
     let mut simple = Vec::new();
@@ -872,7 +767,9 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
             let mut local = pline.clone();
             let a = local.at(0);
             let exact = translate(&mut local, -a.x, -a.y) == 0.0;
-            if offset_guard::conditioned_intersects(if exact { &local } else { &pline }, eps) {
+            if offset_guard::conditioned_intersects(if exact { &local } else { &pline }, eps)
+                && (request.operation == "offset" || arrangement::self_crossing(&pline)?)
+            {
                 return Err("World writeback produced a self-intersection".into());
             }
         }
