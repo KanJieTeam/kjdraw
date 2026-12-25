@@ -96,7 +96,11 @@ difference and exhaustive topology remain outside this profile.
   contact may have equivalent representations under the semantic checks.
 - Clipper2 disk Booleans use a separate chord reference. Only area and counts
   are available, so passing these checks leaves the result unverified.
-  The adapter skips disk offsets.
+  Track C includes 108 polygon Booleans and 12 square offsets for Clipper2,
+  plus 36 chord references. Its adapter skips all 12 disk offsets in C.
+- The [comparator audit](comparator-audit.md) reproduces six zero-area
+  retraced edges in CavalierContours and tests its optional cleanup setting.
+  KJDraw uses CavalierContours internally.
 - Timings describe each adapter. JS/WASM measurements include marshalling.
   Native measurements exclude JSON transport. Initialization can affect the
   first call. These costs differ too much for a throughput ranking.
@@ -104,6 +108,25 @@ difference and exhaustive topology remain outside this profile.
 The [stress set](stress.md) adds 4,578 disk Booleans and 339 offset operations
 with separate analytic expectations, including thin strips, narrow necks,
 hole collapse and island merges.
+
+## Additional experiments
+
+Run independently from the root. These do not change the five-track denominators.
+
+- [Mixed line and arc fuzzing](mixed.md) compares nonconvex rings against
+  an offline CGAL oracle with fixed seeds and replayable requests.
+- [Native Rust timing](native.md) compares paired cases in one release
+  executable, excluding JSON, transport and validation by the test harness.
+- `node scripts/benchmarks/planar/chain.mjs dist/chain.json` runs four
+  deterministic seeds at two origins in millimetres. Each run feeds the
+  actual output to the next operation for 100 rounds of positive offset,
+  intersection with a clipping box and union with an extension. The
+  dimensions vary in binary fractions. The analytic shape retains rounded
+  corners on its left side. Check both emitted and integrated area, the
+  presence of arcs and support in 64 directions after each operation.
+  Support alone cannot detect interior defects. Every report includes the
+  history, with the first failing input if applicable. Any refusal or
+  disagreement exits nonzero. Use a fresh output file.
 
 ## D · Browser WASM
 

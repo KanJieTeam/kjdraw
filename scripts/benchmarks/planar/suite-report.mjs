@@ -32,7 +32,12 @@ function track(index,key,title,description) {
   }).join('')
   return `<section>${heading(key,title)}<p>${description}</p>
     ${table(['Engine','Checked / n','Refused','Wrong','Unverified','Format','SWR','Peak Δ · m','Median µs','P95 µs'],data)}
-    ${extra}</section>`
+    ${extra}
+    ${key==='C' && records.some(r=>r.engine==='clipper2') ?
+      '<p class="note">Clipper2 covers 108 polygon Booleans and 12 square offsets. The 36 disk Booleans use chords. The adapter skips the remaining 12 disk offsets.</p>' : ''}
+    ${key==='A' && records.some(r=>r.engine==='cavalier') ?
+      '<p class="note">The direct CavalierContours profile keeps zero-area retraced edges. The six shared-edge differences disappear with collapsed_area_eps set to 1e-14. Filled areas agree in both configurations.</p>' : ''}
+    </section>`
 }
 
 function browser(data) {
