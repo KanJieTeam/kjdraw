@@ -56,6 +56,7 @@ const sourcePaths = [
   'runtime/kjcore-rs/crates/kjcontour-wasm/Cargo.toml',
   'runtime/kjcore-rs/crates/kjcontour-wasm/src/lib.rs',
   'runtime/kjcore-rs/crates/kjcontour-wasm/src/disks.rs',
+  'runtime/kjcore-rs/crates/kjcontour-wasm/src/disk_separation.rs',
   'runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard.rs',
   'runtime/kjcore-rs/crates/kjcontour-wasm/src/writeback.rs',
   'scripts/build-contour-wasm.mjs',

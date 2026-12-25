@@ -3,6 +3,7 @@ import { KJRevisionConflictError, KJValidationError } from './errors.js';
 import { createCommandEditScope } from './edit-policy.js';
 import { clone, deepFreeze, stableHash } from './utils.js';
 import { KJ_CONTOUR_WASM_ABI, runContourWasm } from './geometry/contour-wasm.js';
+import { checkDiskBoolean } from './geometry/disk-validation.js';
 const OPERATIONS = [
     'offset',
     'union',
@@ -25,10 +26,10 @@ const STYLE_KEYS = [
     'transparency',
     'visible'
 ];
-function plainData(value) {
+function plainData(value, nodeLimit = 100000) {
     let nodes = 0;
     const visit = (entry, depth)=>{
-        if (++nodes > 100000 || depth > 12) throw new KJValidationError('Contour input exceeds the data traversal budget');
+        if (++nodes > nodeLimit || depth > 12) throw new KJValidationError('Contour input exceeds the data traversal budget');
         if (entry === null || typeof entry === 'string' || typeof entry === 'boolean' || typeof entry === 'number' && Number.isFinite(entry)) return;
         if (!entry || typeof entry !== 'object') throw new KJValidationError('Contours require finite JSON data');
         const array = Array.isArray(entry);
@@ -157,7 +158,7 @@ export async function computePlanarContours(input, options = {}) {
             'maxTranslationError'
         ], 'Native contour validation');
         const { escalationLevel, maxTranslationError } = data;
-        if (escalationLevel !== 2 && escalationLevel !== 3 || typeof maxTranslationError !== 'number' || !Number.isFinite(maxTranslationError) || maxTranslationError < 0 || maxTranslationError > request.tolerance) throw new KJValidationError('Invalid native precision report');
+        if (escalationLevel !== 2 && escalationLevel !== 3 && escalationLevel !== 4 || typeof maxTranslationError !== 'number' || !Number.isFinite(maxTranslationError) || maxTranslationError < 0 || maxTranslationError > request.tolerance) throw new KJValidationError('Invalid native precision report');
         validation = {
             status: 'unverified',
             escalationLevel,
@@ -210,6 +211,23 @@ export async function computePlanarContours(input, options = {}) {
     if (area < 0 || !contours.length && area !== 0) throw new KJValidationError('Native contour filled area is invalid');
     const summed = contours.reduce((sum, contour)=>sum + contour.area, 0);
     if (Math.abs(summed - area) > Math.max(request.tolerance ** 2, Math.abs(area) * 1e-10)) throw new KJValidationError('Native contour ring areas do not match the filled area');
+    const independent = checkDiskBoolean(request.operation, request.contours, contours, area, request.tolerance);
+    if (validation && independent) {
+        validation = {
+            ...validation,
+            status: 'verified_checked',
+            maxObservedError: independent.maxObservedError,
+            checksPassed: [
+                ...validation.checksPassed,
+                ...independent.checksPassed
+            ],
+            omitted: [
+                'exhaustive-symmetric-difference',
+                'formal-proof',
+                'dxf-readback'
+            ]
+        };
+    }
     const geometryDigest = stableHash({
         contours,
         area
@@ -510,5 +528,144 @@ export async function applyPlanarContourEdit(document, input, options = {}) {
         ...preview,
         resultIds,
         revisionAfter: request.expectedRevision + 1
+    });
+}
+export async function computePlanarContourSequence(input, options = {}) {
+    plainData(input);
+    keys(input, [
+        'initial',
+        'steps',
+        'tolerance',
+        'translationBudget'
+    ], 'Contour sequence');
+    const tol = tolerance(input.tolerance);
+    const limit = input.translationBudget === undefined ? undefined : finite(input.translationBudget, 'Translation budget');
+    if (limit !== undefined && limit < 0) throw new KJValidationError('Translation budget must be nonnegative');
+    if (!Array.isArray(input.initial) || !input.initial.length || !Array.isArray(input.steps) || !input.steps.length || input.steps.length > 128) throw new KJValidationError('A sequence needs input contours and 1-128 steps');
+    const plan = clone(input);
+    let contours = plan.initial;
+    const steps = [];
+    let geometry;
+    let translationErrorSum = 0;
+    for (const [index, step] of plan.steps.entries()){
+        try {
+            keys(step, [
+                'operation',
+                'operand',
+                'distance'
+            ], 'Contour step');
+            const offset = operation(step.operation) === 'offset';
+            if (!contours.length) throw new KJValidationError('The previous result is empty');
+            if (!offset && (contours.length !== 1 || geometry?.contours[0]?.hole)) throw new KJValidationError('A Boolean step needs exactly one filled exterior without holes');
+            if (offset ? Object.hasOwn(step, 'operand') : Object.hasOwn(step, 'distance')) throw new KJValidationError('Unexpected argument for this step');
+            geometry = await computePlanarContours(step.operation === 'offset' ? {
+                operation: step.operation,
+                contours,
+                distance: step.distance,
+                tolerance: tol
+            } : {
+                operation: step.operation,
+                contours: [
+                    contours[0],
+                    step.operand
+                ],
+                tolerance: tol
+            }, options);
+            const error = geometry.receipt.validation?.maxTranslationError;
+            if (error === undefined || translationErrorSum === null) translationErrorSum = null;
+            else {
+                const sum = translationErrorSum + error;
+                translationErrorSum = additionResidual(translationErrorSum, error, sum) > 0 ? adjacentPositive(sum, true) : sum;
+            }
+            if (limit !== undefined && (translationErrorSum === null || translationErrorSum > limit)) throw new KJValidationError('The sequence translation budget cannot be met or measured');
+            steps.push(geometry.receipt);
+            contours = geometry.contours.map(({ closed, vertices })=>({
+                    closed,
+                    vertices
+                }));
+        } catch (error) {
+            throw new KJValidationError(`Contour step ${index + 1} refused: ${error instanceof Error ? error.message : String(error)}`, {
+                stepIndex: index,
+                completedSteps: steps.length,
+                diagnostic: error instanceof KJValidationError ? error.details : null
+            });
+        }
+    }
+    return deepFreeze({
+        geometry: geometry,
+        steps,
+        translationErrorSum
+    });
+}
+export function comparePlanarContourReadback(expected, reopened) {
+    function cycles(input) {
+        plainData(input, 300000);
+        if (!Array.isArray(input) || input.length > MAX_RESULT_CONTOURS) throw new KJValidationError('Readback exceeds ring count or has invalid structure');
+        let total = 0;
+        return input.map((ring)=>{
+            if (ring?.closed !== true) throw new KJValidationError('Readback requires explicitly closed contours');
+            if (!Array.isArray(ring.vertices)) throw new KJValidationError('Invalid readback vertices');
+            const v = normalizeVertices(ring.vertices.map((vertex)=>{
+                keys(vertex, [
+                    'point',
+                    'bulge',
+                    'startWidth',
+                    'endWidth'
+                ], 'Readback vertex');
+                return {
+                    point: vertex.point,
+                    bulge: vertex.bulge
+                };
+            }), MAX_RESULT_VERTICES);
+            total += v.length;
+            if (total > MAX_RESULT_VERTICES) throw new KJValidationError('Readback exceeds the vertex budget');
+            const positions = new Set();
+            let start = 0;
+            for(let i = 0; i < v.length; i++){
+                const [x, y] = v[i].point;
+                const key = x + ',' + y;
+                if (positions.has(key)) throw new KJValidationError('Readback requires rings without repeated vertices');
+                positions.add(key);
+                const [u, w] = v[start].point;
+                if (x < u || x === u && y < w) start = i;
+            }
+            return JSON.stringify(v.slice(start).concat(v.slice(0, start)).map(({ point, bulge })=>[
+                    point[0],
+                    point[1],
+                    bulge
+                ]));
+        });
+    }
+    const before = cycles(expected), after = cycles(reopened);
+    const available = new Map();
+    for (const [index, cycle] of after.entries()){
+        const bucket = available.get(cycle) ?? [];
+        bucket.push(index);
+        available.set(cycle, bucket);
+    }
+    const missingExpected = [];
+    for (const [index, cycle] of before.entries()){
+        if (available.get(cycle)?.pop() === undefined) missingExpected.push(index);
+    }
+    const unmatchedReadback = Array.from(available.values()).flat().sort((a, b)=>a - b);
+    const matched = !unmatchedReadback.length && !missingExpected.length;
+    return deepFreeze({
+        status: matched ? 'verified_checked' : 'unverified',
+        checksPassed: [
+            'closed-xy',
+            'finite-vertices',
+            ...matched ? [
+                'exact-oriented-bulge-cycles'
+            ] : []
+        ],
+        omitted: [
+            'source-validity',
+            'units',
+            'widths',
+            'styles',
+            'independent-set-equivalence'
+        ],
+        missingExpected,
+        unmatchedReadback
     });
 }

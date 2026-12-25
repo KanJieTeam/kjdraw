@@ -24,8 +24,12 @@ and exact binary64 sign fallback. Mixed rings use the native intersection
 routine. The straight-ring sweep refuses after two million candidate pairs.
 
 New backends expose optional `receipt.validation` via a separate diagnostic
-entry point. A runtime success is labelled `unverified` until independently
-checked. `maxTranslationError` covers the output frame changes in drawing
+entry point. The default status is `unverified`. The independent checker can
+award `verified_checked` to a Boolean operation on two disks, each represented
+by two equal signed semicircle bulges. Inspect `checksPassed` and `omitted`.
+The optional `maxObservedError` is the largest observed boundary distance in
+drawing units (zero for an empty result), not a bound between probes.
+A failed independent check raises `validation_failed`. `maxTranslationError` covers the output frame changes in drawing
 units. It excludes source conversion and construction error. The old ABI
 still returns its original JSON. A native refusal can include a category in
 `KJValidationError.details.code`. Preflight SDK errors retain their existing
@@ -36,8 +40,14 @@ details. See the [independent geometry benchmark](../scripts/benchmarks/planar/R
 For two disks represented by two semicircles each, a filtered separation
 check and a binary expansion of the discriminant classify contact before
 constructing native arcs. The disk predicate has a bounded exponent domain.
-Construction, bulge conversion and area measurements use floating point.
+Sensitive two-disk intersections use residual corrections at level 4.
+Bulge conversion and area measurements use floating point.
 The circle conversion restrictions below still apply.
+
+When intersecting a disk and a line/arc ring with absolute bulges at most
+one, a conservative interval test can establish an empty result. It bounds
+the distance along every segment and requires a common open half-plane
+excluding the disk center. Ambiguous cases fall through to ordinary clipping.
 
 Small offsets and general Booleans may use a common power-of-two scale,
 including the tolerance and distance. The scale must round-trip exactly.
@@ -201,6 +211,43 @@ own backend options. An SDK without `contourBackend` uses the existing default
 asset in Node and direct browser ESM; an IIFE command without an asset refuses
 atomically. Explicit assets retain the loader's existing instantiation behavior;
 this option does not change kernel caching or geometry calculations.
+
+## Sequences and readback in this checkout
+
+Use `computePlanarContourSequence` to calculate up to 128 steps without
+mutating a drawing. The SDK snapshots the operands before starting and
+returns each step's receipt. Offsets consume every resulting ring. A Boolean
+step requires one filled exterior and one operand. A hole, multiple islands
+or a previously empty result cannot be silently discarded. Failures report
+the zero-based `details.stepIndex`. The optional `translationBudget` caps the
+sum of reported frame errors only. It excludes construction error and its
+amplification by later operations.
+
+```js
+import {
+  computePlanarContourSequence, comparePlanarContourReadback,
+} from '@kanjieteam/kjdraw/planar-contours'
+
+const disk = r => ({
+  closed: true,
+  vertices: [-r, r].map(x => ({ point: [x, 0, 0], bulge: 1 })),
+})
+const { geometry, steps } = await computePlanarContourSequence({
+  initial: [disk(10)], tolerance: 1e-7,
+  steps: [
+    { operation: 'difference', operand: disk(3) },
+    { operation: 'offset', distance: 1 },
+  ],
+})
+const reopened = JSON.parse(JSON.stringify(geometry.contours))
+console.log(steps[0].validation, comparePlanarContourReadback(geometry.contours, reopened))
+```
+
+For KJD or DXF, supply the decoded closed LWPOLYLINE payloads for the
+result rings only. The comparison allows a different ring order or starting
+vertex and preserves multiplicity. It requires exact XY, direction and bulges.
+A mismatch reports `missingExpected` and `unmatchedReadback` indices. The check
+excludes widths, units, styles and validity of the original geometry.
 
 ## Build and verification
 

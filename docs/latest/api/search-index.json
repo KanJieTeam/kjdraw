@@ -2,7 +2,7 @@
   "schema": "com.kanjie.kjdraw.api-search-index@1",
   "package": "@kanjieteam/kjdraw",
   "version": "1.1.1",
-  "sourceDigest": "sha256:8975a1cd46c5f01fbabd6b683d745877e8ef63f5c701f04968729e044c18844c",
+  "sourceDigest": "sha256:c0aab2f47838393d9673ad7d56cc9aefb1e06ef82e942882b5d87da1f8cbc03b",
   "entries": [
     {
       "name": "KJPlanarBoundary",
@@ -101,12 +101,28 @@
       "summary": "export declare function applyPlanarContourEdit(document: KJDocument, input: KJPlanarContourEditRequest, options?: KJPlanarContourApplyOptions): Promise<KJPlanarContourEditResult>;"
     },
     {
+      "name": "comparePlanarContourReadback",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-function-compareplanarcontourreadback",
+      "anchor": "planar-contours-function-compareplanarcontourreadback",
+      "summary": "export declare function comparePlanarContourReadback(expected: readonly KJPlanarContour[], reopened: readonly KJPlanarContour[]): KJPlanarReadbackReport;"
+    },
+    {
       "name": "computePlanarContours",
       "kind": "function",
       "module": "@kanjieteam/kjdraw/planar-contours",
       "href": "./api/reference/#planar-contours-function-computeplanarcontours",
       "anchor": "planar-contours-function-computeplanarcontours",
       "summary": "export declare function computePlanarContours(input: KJPlanarContourRequest, options?: KJContourBackendOptions): Promise<KJPlanarContourGeometry>;"
+    },
+    {
+      "name": "computePlanarContourSequence",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-function-computeplanarcontoursequence",
+      "anchor": "planar-contours-function-computeplanarcontoursequence",
+      "summary": "export declare function computePlanarContourSequence(input: KJPlanarContourSequence, options?: KJContourBackendOptions): Promise<KJPlanarContourSequenceResult>;"
     },
     {
       "name": "default",
@@ -197,12 +213,44 @@
       "summary": "export interface KJPlanarContourResult extends KJPlanarContour { readonly area: number; readonly hole: boolean; }"
     },
     {
+      "name": "KJPlanarContourSequence",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-interface-kjplanarcontoursequence",
+      "anchor": "planar-contours-interface-kjplanarcontoursequence",
+      "summary": "export interface KJPlanarContourSequence { readonly initial: readonly KJPlanarContour[]; readonly steps: readonly KJPlanarContourStep[]; /** Per-step precision budget in drawing units. */ readonly tolerance?: number; /**"
+    },
+    {
+      "name": "KJPlanarContourSequenceResult",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-interface-kjplanarcontoursequenceresult",
+      "anchor": "planar-contours-interface-kjplanarcontoursequenceresult",
+      "summary": "export interface KJPlanarContourSequenceResult { readonly geometry: KJPlanarContourGeometry; readonly steps: readonly KJPlanarContourReceipt[]; /** Null when the selected backend lacks the optional measurement. */ readon"
+    },
+    {
+      "name": "KJPlanarContourStep",
+      "kind": "type",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-type-kjplanarcontourstep",
+      "anchor": "planar-contours-type-kjplanarcontourstep",
+      "summary": "export type KJPlanarContourStep = { readonly operation: 'offset'; readonly distance: number; } | { readonly operation: Exclude<KJPlanarContourOperation, 'offset'>; readonly operand: KJPlanarContour; };"
+    },
+    {
       "name": "KJPlanarContourVertex",
       "kind": "interface",
       "module": "@kanjieteam/kjdraw/planar-contours",
       "href": "./api/reference/#planar-contours-interface-kjplanarcontourvertex",
       "anchor": "planar-contours-interface-kjplanarcontourvertex",
       "summary": "export interface KJPlanarContourVertex { readonly point: readonly [number, number, number]; /** Native DXF bulge. Major arcs are split into native arcs by the kernel. */ readonly bulge?: number; }"
+    },
+    {
+      "name": "KJPlanarReadbackReport",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-interface-kjplanarreadbackreport",
+      "anchor": "planar-contours-interface-kjplanarreadbackreport",
+      "summary": "export interface KJPlanarReadbackReport { /** Only certifies that the same oriented XY/bulge cycles were recovered. */ readonly status: 'verified_checked' | 'unverified'; readonly checksPassed: readonly string[]; readonl"
     },
     {
       "name": "previewPlanarContourEdit",
@@ -7565,6 +7613,14 @@
       "summary": "export declare function commitAgentTaskStretchApproval(document: KJDocument, tx: KJTransaction, input: unknown): Promise<KJAgentTaskStretchApprovalResult>;"
     },
     {
+      "name": "comparePlanarContourReadback",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-compareplanarcontourreadback",
+      "anchor": "root-function-compareplanarcontourreadback",
+      "summary": "export declare function comparePlanarContourReadback(expected: readonly KJPlanarContour[], reopened: readonly KJPlanarContour[]): KJPlanarReadbackReport;"
+    },
+    {
       "name": "compileGeologyColumn",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -7595,6 +7651,14 @@
       "href": "./api/reference/#root-function-computeplanarcontours",
       "anchor": "root-function-computeplanarcontours",
       "summary": "export declare function computePlanarContours(input: KJPlanarContourRequest, options?: KJContourBackendOptions): Promise<KJPlanarContourGeometry>;"
+    },
+    {
+      "name": "computePlanarContourSequence",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-computeplanarcontoursequence",
+      "anchor": "root-function-computeplanarcontoursequence",
+      "summary": "export declare function computePlanarContourSequence(input: KJPlanarContourSequence, options?: KJContourBackendOptions): Promise<KJPlanarContourSequenceResult>;"
     },
     {
       "name": "constrainOrthogonalDraftPoint",
@@ -13421,12 +13485,44 @@
       "summary": "export interface KJPlanarContourResult extends KJPlanarContour { readonly area: number; readonly hole: boolean; }"
     },
     {
+      "name": "KJPlanarContourSequence",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjplanarcontoursequence",
+      "anchor": "root-interface-kjplanarcontoursequence",
+      "summary": "export interface KJPlanarContourSequence { readonly initial: readonly KJPlanarContour[]; readonly steps: readonly KJPlanarContourStep[]; /** Per-step precision budget in drawing units. */ readonly tolerance?: number; /**"
+    },
+    {
+      "name": "KJPlanarContourSequenceResult",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjplanarcontoursequenceresult",
+      "anchor": "root-interface-kjplanarcontoursequenceresult",
+      "summary": "export interface KJPlanarContourSequenceResult { readonly geometry: KJPlanarContourGeometry; readonly steps: readonly KJPlanarContourReceipt[]; /** Null when the selected backend lacks the optional measurement. */ readon"
+    },
+    {
+      "name": "KJPlanarContourStep",
+      "kind": "type",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-type-kjplanarcontourstep",
+      "anchor": "root-type-kjplanarcontourstep",
+      "summary": "export type KJPlanarContourStep = { readonly operation: 'offset'; readonly distance: number; } | { readonly operation: Exclude<KJPlanarContourOperation, 'offset'>; readonly operand: KJPlanarContour; };"
+    },
+    {
       "name": "KJPlanarContourVertex",
       "kind": "interface",
       "module": "@kanjieteam/kjdraw",
       "href": "./api/reference/#root-interface-kjplanarcontourvertex",
       "anchor": "root-interface-kjplanarcontourvertex",
       "summary": "export interface KJPlanarContourVertex { readonly point: readonly [number, number, number]; /** Native DXF bulge. Major arcs are split into native arcs by the kernel. */ readonly bulge?: number; }"
+    },
+    {
+      "name": "KJPlanarReadbackReport",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjplanarreadbackreport",
+      "anchor": "root-interface-kjplanarreadbackreport",
+      "summary": "export interface KJPlanarReadbackReport { /** Only certifies that the same oriented XY/bulge cycles were recovered. */ readonly status: 'verified_checked' | 'unverified'; readonly checksPassed: readonly string[]; readonl"
     },
     {
       "name": "KJPluginCompatibility",

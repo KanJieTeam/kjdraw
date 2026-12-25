@@ -93,7 +93,7 @@ pub(super) fn verify(
                 let before = disks::relation(local, other_local);
                 let after = disks::relation(world, other_world);
                 if before.is_some() || after.is_some() {
-                    *level = 3;
+                    *level = (*level).max(3);
                 }
                 if before != after || matches!(after, Some(0 | 3)) {
                     return Err("World writeback has a changed or overlapping disk boundary".into());

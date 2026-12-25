@@ -3,7 +3,7 @@
   "package": "@kanjieteam/kjdraw",
   "version": "1.1.1",
   "source": "packages/kjdraw-sdk/types",
-  "sourceDigest": "sha256:8975a1cd46c5f01fbabd6b683d745877e8ef63f5c701f04968729e044c18844c",
+  "sourceDigest": "sha256:c0aab2f47838393d9673ad7d56cc9aefb1e06ef82e942882b5d87da1f8cbc03b",
   "modules": [
     {
       "exportPath": "./planar-boundaries",
@@ -112,11 +112,25 @@
           "anchor": "planar-contours-function-applyplanarcontouredit"
         },
         {
+          "name": "comparePlanarContourReadback",
+          "kind": "function",
+          "declaration": "export declare function comparePlanarContourReadback(expected: readonly KJPlanarContour[], reopened: readonly KJPlanarContour[]): KJPlanarReadbackReport;",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-function-compareplanarcontourreadback"
+        },
+        {
           "name": "computePlanarContours",
           "kind": "function",
           "declaration": "export declare function computePlanarContours(input: KJPlanarContourRequest, options?: KJContourBackendOptions): Promise<KJPlanarContourGeometry>;",
           "source": "planar-contours.d.ts",
           "anchor": "planar-contours-function-computeplanarcontours"
+        },
+        {
+          "name": "computePlanarContourSequence",
+          "kind": "function",
+          "declaration": "export declare function computePlanarContourSequence(input: KJPlanarContourSequence, options?: KJContourBackendOptions): Promise<KJPlanarContourSequenceResult>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-function-computeplanarcontoursequence"
         },
         {
           "name": "default",
@@ -177,7 +191,7 @@
         {
           "name": "KJPlanarContourReceipt",
           "kind": "interface",
-          "declaration": "export interface KJPlanarContourReceipt {\n    readonly schema: 'kjdraw.planar-contours.v1';\n    readonly backend: 'cavalier-contours-wasm';\n    readonly abi: string;\n    readonly operation: KJPlanarContourOperation;\n    /** Total caller-requested absolute boundary tolerance, including source conversion. */\n    readonly tolerance: number;\n    /** Conservative boundary error from converting source CIRCLE entities to native arcs. */\n    readonly sourceBoundaryError: number;\n    /** Remaining absolute tolerance passed to the native kernel. */\n    readonly backendTolerance: number;\n    /** Stable change-detection hashes, not signatures or publisher authentication. */\n    readonly inputDigest: string;\n    readonly geometryDigest: string;\n    readonly resultCount: number;\n    /** Runtime guards only. Independent verification is scoped to the external benchmark. */\n    readonly validation?: {\n        readonly status: 'unverified';\n        readonly escalationLevel: 2 | 3;\n        readonly maxTranslationError: number;\n        readonly checksPassed: readonly string[];\n        readonly omitted: readonly string[];\n    };\n}",
+          "declaration": "export interface KJPlanarContourReceipt {\n    readonly schema: 'kjdraw.planar-contours.v1';\n    readonly backend: 'cavalier-contours-wasm';\n    readonly abi: string;\n    readonly operation: KJPlanarContourOperation;\n    /** Total caller-requested absolute boundary tolerance, including source conversion. */\n    readonly tolerance: number;\n    /** Conservative boundary error from converting source CIRCLE entities to native arcs. */\n    readonly sourceBoundaryError: number;\n    /** Remaining absolute tolerance passed to the native kernel. */\n    readonly backendTolerance: number;\n    /** Stable change-detection hashes, not signatures or publisher authentication. */\n    readonly inputDigest: string;\n    readonly geometryDigest: string;\n    readonly resultCount: number;\n    /** Independent checks are scoped to the listed properties of supported disk operations. */\n    readonly validation?: {\n        readonly status: 'unverified' | 'verified_checked';\n        /** Largest sampled boundary distance in drawing units. */\n        readonly maxObservedError?: number;\n        readonly escalationLevel: 2 | 3 | 4;\n        readonly maxTranslationError: number;\n        readonly checksPassed: readonly string[];\n        readonly omitted: readonly string[];\n    };\n}",
           "source": "planar-contours.d.ts",
           "anchor": "planar-contours-interface-kjplanarcontourreceipt"
         },
@@ -196,11 +210,39 @@
           "anchor": "planar-contours-interface-kjplanarcontourresult"
         },
         {
+          "name": "KJPlanarContourSequence",
+          "kind": "interface",
+          "declaration": "export interface KJPlanarContourSequence {\n    readonly initial: readonly KJPlanarContour[];\n    readonly steps: readonly KJPlanarContourStep[];\n    /** Per-step precision budget in drawing units. */\n    readonly tolerance?: number;\n    /** Optional cap on summed output frame error, excluding construction error. */\n    readonly translationBudget?: number;\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-interface-kjplanarcontoursequence"
+        },
+        {
+          "name": "KJPlanarContourSequenceResult",
+          "kind": "interface",
+          "declaration": "export interface KJPlanarContourSequenceResult {\n    readonly geometry: KJPlanarContourGeometry;\n    readonly steps: readonly KJPlanarContourReceipt[];\n    /** Null when the selected backend lacks the optional measurement. */\n    readonly translationErrorSum: number | null;\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-interface-kjplanarcontoursequenceresult"
+        },
+        {
+          "name": "KJPlanarContourStep",
+          "kind": "type",
+          "declaration": "export type KJPlanarContourStep = {\n    readonly operation: 'offset';\n    readonly distance: number;\n} | {\n    readonly operation: Exclude<KJPlanarContourOperation, 'offset'>;\n    readonly operand: KJPlanarContour;\n};",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-type-kjplanarcontourstep"
+        },
+        {
           "name": "KJPlanarContourVertex",
           "kind": "interface",
           "declaration": "export interface KJPlanarContourVertex {\n    readonly point: readonly [number, number, number];\n    /** Native DXF bulge. Major arcs are split into native arcs by the kernel. */\n    readonly bulge?: number;\n}",
           "source": "planar-contours.d.ts",
           "anchor": "planar-contours-interface-kjplanarcontourvertex"
+        },
+        {
+          "name": "KJPlanarReadbackReport",
+          "kind": "interface",
+          "declaration": "export interface KJPlanarReadbackReport {\n    /** Only certifies that the same oriented XY/bulge cycles were recovered. */\n    readonly status: 'verified_checked' | 'unverified';\n    readonly checksPassed: readonly string[];\n    readonly omitted: readonly string[];\n    readonly missingExpected: readonly number[];\n    readonly unmatchedReadback: readonly number[];\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-interface-kjplanarreadbackreport"
         },
         {
           "name": "previewPlanarContourEdit",
@@ -6883,6 +6925,13 @@
           "anchor": "root-function-commitagenttaskstretchapproval"
         },
         {
+          "name": "comparePlanarContourReadback",
+          "kind": "function",
+          "declaration": "export declare function comparePlanarContourReadback(expected: readonly KJPlanarContour[], reopened: readonly KJPlanarContour[]): KJPlanarReadbackReport;",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-function-compareplanarcontourreadback"
+        },
+        {
           "name": "compileGeologyColumn",
           "kind": "function",
           "declaration": "export declare function compileGeologyColumn(input: KJGeologyColumnInput): ReadonlyDeep<KJKnowledgeCompileResult>;",
@@ -6909,6 +6958,13 @@
           "declaration": "export declare function computePlanarContours(input: KJPlanarContourRequest, options?: KJContourBackendOptions): Promise<KJPlanarContourGeometry>;",
           "source": "planar-contours.d.ts",
           "anchor": "root-function-computeplanarcontours"
+        },
+        {
+          "name": "computePlanarContourSequence",
+          "kind": "function",
+          "declaration": "export declare function computePlanarContourSequence(input: KJPlanarContourSequence, options?: KJContourBackendOptions): Promise<KJPlanarContourSequenceResult>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-function-computeplanarcontoursequence"
         },
         {
           "name": "constrainOrthogonalDraftPoint",
@@ -11988,7 +12044,7 @@
         {
           "name": "KJPlanarContourReceipt",
           "kind": "interface",
-          "declaration": "export interface KJPlanarContourReceipt {\n    readonly schema: 'kjdraw.planar-contours.v1';\n    readonly backend: 'cavalier-contours-wasm';\n    readonly abi: string;\n    readonly operation: KJPlanarContourOperation;\n    /** Total caller-requested absolute boundary tolerance, including source conversion. */\n    readonly tolerance: number;\n    /** Conservative boundary error from converting source CIRCLE entities to native arcs. */\n    readonly sourceBoundaryError: number;\n    /** Remaining absolute tolerance passed to the native kernel. */\n    readonly backendTolerance: number;\n    /** Stable change-detection hashes, not signatures or publisher authentication. */\n    readonly inputDigest: string;\n    readonly geometryDigest: string;\n    readonly resultCount: number;\n    /** Runtime guards only. Independent verification is scoped to the external benchmark. */\n    readonly validation?: {\n        readonly status: 'unverified';\n        readonly escalationLevel: 2 | 3;\n        readonly maxTranslationError: number;\n        readonly checksPassed: readonly string[];\n        readonly omitted: readonly string[];\n    };\n}",
+          "declaration": "export interface KJPlanarContourReceipt {\n    readonly schema: 'kjdraw.planar-contours.v1';\n    readonly backend: 'cavalier-contours-wasm';\n    readonly abi: string;\n    readonly operation: KJPlanarContourOperation;\n    /** Total caller-requested absolute boundary tolerance, including source conversion. */\n    readonly tolerance: number;\n    /** Conservative boundary error from converting source CIRCLE entities to native arcs. */\n    readonly sourceBoundaryError: number;\n    /** Remaining absolute tolerance passed to the native kernel. */\n    readonly backendTolerance: number;\n    /** Stable change-detection hashes, not signatures or publisher authentication. */\n    readonly inputDigest: string;\n    readonly geometryDigest: string;\n    readonly resultCount: number;\n    /** Independent checks are scoped to the listed properties of supported disk operations. */\n    readonly validation?: {\n        readonly status: 'unverified' | 'verified_checked';\n        /** Largest sampled boundary distance in drawing units. */\n        readonly maxObservedError?: number;\n        readonly escalationLevel: 2 | 3 | 4;\n        readonly maxTranslationError: number;\n        readonly checksPassed: readonly string[];\n        readonly omitted: readonly string[];\n    };\n}",
           "source": "planar-contours.d.ts",
           "anchor": "root-interface-kjplanarcontourreceipt"
         },
@@ -12007,11 +12063,39 @@
           "anchor": "root-interface-kjplanarcontourresult"
         },
         {
+          "name": "KJPlanarContourSequence",
+          "kind": "interface",
+          "declaration": "export interface KJPlanarContourSequence {\n    readonly initial: readonly KJPlanarContour[];\n    readonly steps: readonly KJPlanarContourStep[];\n    /** Per-step precision budget in drawing units. */\n    readonly tolerance?: number;\n    /** Optional cap on summed output frame error, excluding construction error. */\n    readonly translationBudget?: number;\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-interface-kjplanarcontoursequence"
+        },
+        {
+          "name": "KJPlanarContourSequenceResult",
+          "kind": "interface",
+          "declaration": "export interface KJPlanarContourSequenceResult {\n    readonly geometry: KJPlanarContourGeometry;\n    readonly steps: readonly KJPlanarContourReceipt[];\n    /** Null when the selected backend lacks the optional measurement. */\n    readonly translationErrorSum: number | null;\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-interface-kjplanarcontoursequenceresult"
+        },
+        {
+          "name": "KJPlanarContourStep",
+          "kind": "type",
+          "declaration": "export type KJPlanarContourStep = {\n    readonly operation: 'offset';\n    readonly distance: number;\n} | {\n    readonly operation: Exclude<KJPlanarContourOperation, 'offset'>;\n    readonly operand: KJPlanarContour;\n};",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-type-kjplanarcontourstep"
+        },
+        {
           "name": "KJPlanarContourVertex",
           "kind": "interface",
           "declaration": "export interface KJPlanarContourVertex {\n    readonly point: readonly [number, number, number];\n    /** Native DXF bulge. Major arcs are split into native arcs by the kernel. */\n    readonly bulge?: number;\n}",
           "source": "planar-contours.d.ts",
           "anchor": "root-interface-kjplanarcontourvertex"
+        },
+        {
+          "name": "KJPlanarReadbackReport",
+          "kind": "interface",
+          "declaration": "export interface KJPlanarReadbackReport {\n    /** Only certifies that the same oriented XY/bulge cycles were recovered. */\n    readonly status: 'verified_checked' | 'unverified';\n    readonly checksPassed: readonly string[];\n    readonly omitted: readonly string[];\n    readonly missingExpected: readonly number[];\n    readonly unmatchedReadback: readonly number[];\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-interface-kjplanarreadbackreport"
         },
         {
           "name": "KJPluginCompatibility",

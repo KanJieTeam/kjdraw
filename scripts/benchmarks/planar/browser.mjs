@@ -10,7 +10,7 @@ import { chromium } from '@playwright/test'
 // Expose only the public ESM dependency chain and WASM to a loopback browser.
 const root = new URL('../../../packages/kjdraw-sdk/src/', import.meta.url)
 const files = new Map()
-for (const name of ['planar-contours.js', 'geometry/contour-wasm.js', 'errors.js', 'utils.js', 'edit-policy.js', 'assets/kjcontour.wasm']) {
+for (const name of ['planar-contours.js', 'geometry/contour-wasm.js', 'geometry/disk-validation.js', 'errors.js', 'utils.js', 'edit-policy.js', 'assets/kjcontour.wasm']) {
   files.set('/' + name, await readFile(new URL(name, root)))
 }
 const wasm = files.get('/assets/kjcontour.wasm')
@@ -50,6 +50,10 @@ async function measure() {
       count: 32, area: 32 * Math.PI * 49 },
   ]
   function check(result, test) {
+    if (test.name === 'lens' && (result.receipt.validation?.status !== 'verified_checked' ||
+        !(result.receipt.validation.maxObservedError <= test.input.tolerance))) {
+      throw Error('Missing independent disk checks')
+    }
     if (result.contours.length !== test.count || !Number.isFinite(result.area) || Math.abs(result.area - test.area) > 1e-7 ||
         result.contours.some(r => !r.closed || r.hole || !r.vertices.length || r.vertices.some(v => !v.bulge))) {
       throw Error('Invalid geometry for ' + test.name)

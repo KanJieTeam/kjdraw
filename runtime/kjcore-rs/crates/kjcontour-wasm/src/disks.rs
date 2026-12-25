@@ -59,6 +59,28 @@ impl Expansion {
         self.0.iter().sum()
     }
 
+    // One residual correction keeps a second significand through the
+    // construction. Only take roots and divide after exact classification
+    // establishes a positive discriminant and a nonzero centre distance.
+    fn refined_sqrt(&self) -> Self {
+        let hi = self.value().sqrt();
+        let square = hi * hi;
+        let mut residual = self.clone();
+        residual.add(-square);
+        residual.add(-hi.mul_add(hi, -square));
+        let mut root = Self(vec![hi]);
+        root.add(residual.value() / (2.0 * hi));
+        root
+    }
+
+    fn refined_div(&self, divisor: &Self) -> Self {
+        let v = divisor.value();
+        let mut quotient = Self(vec![self.value() / v]);
+        let residual = self.clone().plus(&quotient.product(divisor), -1.0);
+        quotient.add(residual.value() / v);
+        quotient
+    }
+
     fn norm2(v: &[Self; 2]) -> Self {
         v[0].product(&v[0]).plus(&v[1].product(&v[1]), 1.0)
     }
@@ -136,11 +158,110 @@ struct Pair {
     delta: [Expansion; 2],
     d2: Expansion,
     dr: Expansion,
-    discriminant: f64,
+    discriminant: Expansion,
     relation: i8,
 }
 
+struct Chord {
+    p: Point,
+    m: Point,
+    u: Point,
+    ea: f64,
+    eb: f64,
+    h: f64,
+}
+
 impl Pair {
+    // The smallest of d, h and the smaller radius sets the local feature
+    // scale. Escalate before construction if its squared ratio to the larger
+    // radius falls below a conditioning floor, or if an allowance for 64
+    // rounding steps at the larger scale consumes that fraction of eps.
+    // This dispatch rule leaves all post-construction checks in force.
+    fn requires_refinement(&self, eps: f64) -> bool {
+        let r2 = self.a.radius2.value();
+        let s2 = self.b.radius2.value();
+        let large = r2.max(s2);
+        let d2 = self.d2.value();
+        let guard = large * (64.0 * f64::EPSILON * large.sqrt() / eps).max(1.0 / 65536.0);
+        d2 <= guard || r2.min(s2) <= guard || self.discriminant.value() <= 4.0 * d2 * guard
+    }
+
+    fn ordinary_chord(&self) -> Chord {
+        let Self {
+            a,
+            b,
+            delta,
+            d2,
+            dr,
+            discriminant,
+            ..
+        } = self;
+        let d = d2.value().sqrt();
+        let h = discriminant.value().sqrt() / (2.0 * d);
+        let u = [delta[0].value() / d, delta[1].value() / d];
+        let back = [-u[0], -u[1]];
+        let ea = d2.clone().plus(dr, 1.0).value() / (2.0 * d);
+        let eb = d2.clone().plus(dr, -1.0).value() / (2.0 * d);
+        let foot = if dr.value() == 0.0 {
+            // Equal radii make the exact mid-point independent of operand order.
+            std::array::from_fn(|i| a.center[i].clone().plus(&b.center[i], 1.0).value() * 0.5)
+        } else if ea.abs() <= eb.abs() {
+            a.at(u, ea)
+        } else {
+            b.at(back, eb)
+        };
+        let chord = |v: f64| [(-u[1]).mul_add(v, foot[0]), u[0].mul_add(v, foot[1])];
+        let (p, m) = (chord(h), chord(-h));
+
+        Chord { p, m, u, ea, eb, h }
+    }
+
+    fn refined_chord(&self) -> Chord {
+        let d = self.d2.refined_sqrt();
+        let twice_distance = Expansion::default().plus(&d, 2.0);
+        let h = self
+            .discriminant
+            .refined_sqrt()
+            .refined_div(&twice_distance);
+        let ea = self
+            .d2
+            .clone()
+            .plus(&self.dr, 1.0)
+            .refined_div(&twice_distance);
+        let eb = self
+            .d2
+            .clone()
+            .plus(&self.dr, -1.0)
+            .refined_div(&twice_distance);
+        let u = self.delta.each_ref().map(|v| v.refined_div(&d));
+        let mut p = [0.0; 2];
+        let mut m = [0.0; 2];
+        for i in 0..2 {
+            // Choose the nearer axial origin symmetrically in the operands.
+            // Avoid rounding the foot or perpendicular before combining them.
+            let foot = if self.dr.value() == 0.0 {
+                let sum = self.a.center[i].clone().plus(&self.b.center[i], 1.0);
+                Expansion::default().plus(&sum, 0.5)
+            } else if self.dr.value() < 0.0 {
+                self.a.center[i].clone().plus(&u[i].product(&ea), 1.0)
+            } else {
+                self.b.center[i].clone().plus(&u[i].product(&eb), -1.0)
+            };
+            let normal = u[1 - i].product(&h);
+            let sign = if i == 0 { -1.0 } else { 1.0 };
+            p[i] = foot.clone().plus(&normal, sign).value();
+            m[i] = foot.plus(&normal, -sign).value();
+        }
+        Chord {
+            p,
+            m,
+            u: u.map(|v| v.value()),
+            ea: ea.value(),
+            eb: eb.value(),
+            h: h.value(),
+        }
+    }
+
     fn new(pa: &Polyline, pb: &Polyline) -> Self {
         let (a, b) = (Disk::new(pa), Disk::new(pb));
         let delta: [Expansion; 2] =
@@ -153,13 +274,13 @@ impl Pair {
         let rs = a.radius2.product(&b.radius2);
         let discriminant = Expansion::default()
             .plus(&rs, 4.0)
-            .plus(&q.product(&q), -1.0)
-            .value();
+            .plus(&q.product(&q), -1.0);
+        let sign = discriminant.value();
 
-        let relation = if discriminant > 0.0 {
+        let relation = if sign > 0.0 {
             3
         } else if q.value() > 0.0 {
-            if discriminant == 0.0 {
+            if sign == 0.0 {
                 2
             } else {
                 1
@@ -167,7 +288,7 @@ impl Pair {
         } else if dr.value() == 0.0 {
             0
         } else {
-            let kind = if discriminant == 0.0 { 5 } else { 4 };
+            let kind = if sign == 0.0 { 5 } else { 4 };
             if dr.value() > 0.0 {
                 kind
             } else {
@@ -223,15 +344,11 @@ pub(super) fn boolean(
         return Err("Disk predicate cannot preserve the input exponent range".into());
     }
     *level = (*level).max(3);
+    let pair = Pair::new(pa, pb);
     let Pair {
-        a,
-        b,
-        delta,
-        d2,
-        dr,
-        discriminant,
-        relation,
-    } = Pair::new(pa, pb);
+        a, b, dr, relation, ..
+    } = &pair;
+    let relation = *relation;
     let outer = |p: &Polyline| (p.clone(), false, 0.0);
     if relation != 3 {
         if matches!(relation, 1 | 2) {
@@ -262,22 +379,13 @@ pub(super) fn boolean(
             _ => return Ok(None),
         }));
     }
-    let d = d2.value().sqrt();
-    let h = discriminant.sqrt() / (2.0 * d);
-    let u = [delta[0].value() / d, delta[1].value() / d];
-    let back = [-u[0], -u[1]];
-    let ea = d2.clone().plus(&dr, 1.0).value() / (2.0 * d);
-    let eb = d2.plus(&dr, -1.0).value() / (2.0 * d);
-    let foot = if dr.value() == 0.0 {
-        // Equal radii make the exact mid-point independent of operand order.
-        std::array::from_fn(|i| a.center[i].clone().plus(&b.center[i], 1.0).value() * 0.5)
-    } else if ea.abs() <= eb.abs() {
-        a.at(u, ea)
+    let Chord { p, m, u, ea, eb, h } = if pair.requires_refinement(eps) {
+        *level = (*level).max(4);
+        pair.refined_chord()
     } else {
-        b.at(back, eb)
+        pair.ordinary_chord()
     };
-    let chord = |v: f64| [(-u[1]).mul_add(v, foot[0]), u[0].mul_add(v, foot[1])];
-    let (p, m) = (chord(h), chord(-h));
+    let back = [-u[0], -u[1]];
     if (p[0] - m[0]).hypot(p[1] - m[1]) <= eps {
         return Err(
             "Disk intersection cannot preserve two distinct endpoints at this tolerance".into(),
@@ -329,12 +437,87 @@ mod tests {
     }
 
     #[test]
+    fn precision_dispatch_only_upgrades_crossings_that_need_it() {
+        let a = disk(0., 0., 1.);
+        let report = |b: Polyline| {
+            compute(&a, &b, "intersection")
+                .unwrap()
+                .validation
+                .unwrap()
+                .escalation_level
+        };
+        assert_eq!(report(disk(1., 0., 1.)), 3);
+        assert_eq!(report(disk(2., 0., 1.)), 3); // contact has no chord
+        assert_eq!(report(disk(0., 0., 1.)), 3);
+        assert_eq!(report(disk(0., 0., 0.0005)), 3);
+        assert_eq!(report(disk(0., 2.0_f64.powi(-10), 1.)), 4);
+        assert_eq!(report(disk(1., 0., 2.0_f64.powi(-12))), 4);
+        let pair = Pair::new(&disk(0., 0., 150_000.), &disk(150_000., 0., 150_000.));
+        assert!(!pair.requires_refinement(1e-7));
+        assert!(pair.requires_refinement(1e-9));
+    }
+
+    #[test]
+    fn twofold_chords_match_rational_line_projections() {
+        // The disks share a vertex at the local origin. Before translation,
+        // the other point is twice the projection of A perpendicular to AB.
+        // These bounded integers are exactly representable until division.
+        for shift in [[0_i64, 0], [-130, 17]] {
+            let shifted_disk = |[x, y]: [i64; 2]| {
+                let mut p = Polyline::new_closed();
+                p.add(shift[0] as f64, shift[1] as f64, 1.);
+                p.add((shift[0] + 2 * x) as f64, (shift[1] + 2 * y) as f64, 1.);
+                p
+            };
+            let mut ordinary_peak = 0.0_f64;
+            let mut refined_peak = 0.0_f64;
+            let mut improved = 0;
+            for j in 0..256 {
+                let [x, y] = [240 + j, 351 + 2 * j];
+                let a = shifted_disk([x, y]);
+                for [s, t] in [[-x, -y + 1], [2 * x, 2 * y + 1], [x + 1, y + 1], [1, 0]] {
+                    let b = shifted_disk([s, t]);
+                    let pair = Pair::new(&a, &b);
+                    assert_eq!(pair.relation, 3);
+                    assert!(pair.requires_refinement(1e-7));
+                    let normal = [y - t, s - x];
+                    let twice_dot = 2 * (x * normal[0] + y * normal[1]);
+                    let norm2 = (s - x) * (s - x) + (t - y) * (t - y);
+                    let second: Point = std::array::from_fn(|i| {
+                        (normal[i] * twice_dot + shift[i] * norm2) as f64 / norm2 as f64
+                    });
+                    let error = |chord: Chord| {
+                        let (first, other) = if twice_dot > 0 {
+                            (chord.m, chord.p)
+                        } else {
+                            (chord.p, chord.m)
+                        };
+                        (first[0] - shift[0] as f64)
+                            .hypot(first[1] - shift[1] as f64)
+                            .max((other[0] - second[0]).hypot(other[1] - second[1]))
+                    };
+                    let baseline = error(pair.ordinary_chord());
+                    let refined = error(pair.refined_chord());
+                    ordinary_peak = ordinary_peak.max(baseline);
+                    refined_peak = refined_peak.max(refined);
+                    if refined < baseline {
+                        improved += 1;
+                    }
+                }
+            }
+            eprintln!("1024 chord pairs translated by {shift:?}: baseline={ordinary_peak:e}, refined={refined_peak:e}, improved={improved}");
+            assert!(refined_peak < 1e-24);
+            assert!(refined_peak < ordinary_peak);
+        }
+    }
+
+    #[test]
     fn narrow_overlap_is_not_an_empty_intersection() {
         let gap = 2.0_f64.powi(-26);
         let a = disk(0., 0., 1.);
         let b = disk(2. - gap, 0., 1.);
         let lens = compute(&a, &b, "intersection").unwrap();
-        assert_eq!(lens.validation.unwrap().escalation_level, 3);
+        assert_eq!(lens.validation.unwrap().escalation_level, 4);
         assert_eq!(lens.contours.len(), 1);
         // Equal radii, unit scale. The leading small-overlap term has
         // relative error O(gap). Also check the actual chord height.

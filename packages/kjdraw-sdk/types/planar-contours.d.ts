@@ -40,10 +40,12 @@ export interface KJPlanarContourReceipt {
     readonly inputDigest: string;
     readonly geometryDigest: string;
     readonly resultCount: number;
-    /** Runtime guards only. Independent verification is scoped to the external benchmark. */
+    /** Independent checks are scoped to the listed properties of supported disk operations. */
     readonly validation?: {
-        readonly status: 'unverified';
-        readonly escalationLevel: 2 | 3;
+        readonly status: 'unverified' | 'verified_checked';
+        /** Largest sampled boundary distance in drawing units. */
+        readonly maxObservedError?: number;
+        readonly escalationLevel: 2 | 3 | 4;
         readonly maxTranslationError: number;
         readonly checksPassed: readonly string[];
         readonly omitted: readonly string[];
@@ -85,3 +87,45 @@ export declare function computePlanarContours(input: KJPlanarContourRequest, opt
 export declare function previewPlanarContourEdit(document: KJDocument, request: KJPlanarContourEditRequest, options?: KJContourBackendOptions): Promise<KJPlanarContourPreview>;
 /** Preserve every source; create all result rings as native bulged polylines in one transaction. */
 export declare function applyPlanarContourEdit(document: KJDocument, input: KJPlanarContourEditRequest, options?: KJPlanarContourApplyOptions): Promise<KJPlanarContourEditResult>;
+/** One read-only operation on the entire preceding filled region. */
+export type KJPlanarContourStep = {
+    readonly operation: 'offset';
+    readonly distance: number;
+} | {
+    readonly operation: Exclude<KJPlanarContourOperation, 'offset'>;
+    readonly operand: KJPlanarContour;
+};
+export interface KJPlanarContourSequence {
+    readonly initial: readonly KJPlanarContour[];
+    readonly steps: readonly KJPlanarContourStep[];
+    /** Per-step precision budget in drawing units. */
+    readonly tolerance?: number;
+    /** Optional cap on summed output frame error, excluding construction error. */
+    readonly translationBudget?: number;
+}
+export interface KJPlanarContourSequenceResult {
+    readonly geometry: KJPlanarContourGeometry;
+    readonly steps: readonly KJPlanarContourReceipt[];
+    /** Null when the selected backend lacks the optional measurement. */
+    readonly translationErrorSum: number | null;
+}
+/**
+ * Compute a series without modifying the caller's document or dropping islands.
+ * A failure reports the zero-based step. The translation sum is a cost counter,
+ * not a positional bound on a later, potentially ill-conditioned construction.
+ */
+export declare function computePlanarContourSequence(input: KJPlanarContourSequence, options?: KJContourBackendOptions): Promise<KJPlanarContourSequenceResult>;
+export interface KJPlanarReadbackReport {
+    /** Only certifies that the same oriented XY/bulge cycles were recovered. */
+    readonly status: 'verified_checked' | 'unverified';
+    readonly checksPassed: readonly string[];
+    readonly omitted: readonly string[];
+    readonly missingExpected: readonly number[];
+    readonly unmatchedReadback: readonly number[];
+}
+/**
+ * Compare native cycles after decoding a file. Accept new IDs, a different ring
+ * order or a cyclic start shift. Any coordinate, winding or bulge change needs
+ * further review, even if a renderer would hide it. No fuzzy vertex snapping.
+ */
+export declare function comparePlanarContourReadback(expected: readonly KJPlanarContour[], reopened: readonly KJPlanarContour[]): KJPlanarReadbackReport;

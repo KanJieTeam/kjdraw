@@ -32,7 +32,7 @@ test('a tangent walk is semantically acceptable but noncanonical', () => {
 test('real diagnostic entry point carries a bounded precision report or an explicit refusal', async () => {
   const {id,...request} = fixtures[0].request
   const {validation} = await runContourWasm(request)
-  assert.ok([2,3].includes(validation.escalationLevel))
+  assert.ok([2,3,4].includes(validation.escalationLevel))
   assert.ok(validation.maxTranslationError<=request.tolerance)
   await assert.rejects(runContourWasm({...request,contours:[]}),error=>
     error.details.code==='invalid_input' && error.details.status==='refused')

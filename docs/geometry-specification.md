@@ -66,12 +66,25 @@ and separate discretization controls from native arc results.
 
 ## Implementation coverage
 
-The SDK uses binary64 constructions and native bulges. Level 3 covers uncertain straight turns and supported two-semicircle disk predicates. The cross-ring checks cover vertex collisions, straight edge contacts and disk relations. Its runtime guards
-do not independently certify the entire set, arbitrary arc arrangements,
-cross-ring topology or DXF serialization. The independent benchmark checks
-a bounded synthetic family. No v0.1 run claims verified_exact. Level 4 and
-general topology-preserving snap rounding are future work. The offline CGAL
-reference is a separate process with its own build and license requirements.
+The SDK exchanges binary64 coordinates and native bulges. Level 3 covers
+uncertain straight turns and supported two-semicircle disk predicates. Level 4
+uses residual corrections for sensitive two-disk intersection constructions.
+World coordinates and bulges still round to binary64. General topology-preserving
+snap rounding remains outside this implementation.
+
+For eligible disk Booleans the independent SDK checker uses BigInt on the
+original endpoints for the disk relation. It checks ring roles and analytic
+area. Nonempty results additionally undergo area integration, perimeter checks
+and oriented boundary sampling in both directions. The maximum observed error
+is a sampled distance in drawing units. A failed check rejects the operation.
+Insufficient precision for certification leaves the result unverified.
+
+Cross-ring guards cover vertex collisions, straight edge contacts and supported
+disk relations. The separate readback check compares exact directed bulge cycles
+after decoding. It cannot certify the source set or unrelated DXF attributes.
+The independent benchmark checks bounded synthetic families. No v0.1 run
+claims verified_exact. The offline CGAL reference is a separate process with
+its own build and license requirements.
 
 Background: [Regularized operations](https://doc.cgal.org/6.0.1/Boolean_set_operations_2/index.html),
 [adaptive predicates](https://www.cs.cmu.edu/~quake/robust.html),

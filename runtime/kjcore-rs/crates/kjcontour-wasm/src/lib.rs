@@ -12,6 +12,7 @@ use cavalier_contours::{
     },
     shape_algorithms::{Shape, ShapeOffsetOptions},
 };
+mod disk_separation;
 mod disks;
 mod offset_guard;
 mod writeback;
@@ -296,7 +297,7 @@ fn turn(a: PlineVertex, b: PlineVertex, c: PlineVertex, level: &mut u8) -> std::
     if size >= f64::MIN_POSITIVE && det.abs() > 8.0 * f64::EPSILON * size {
         return det.partial_cmp(&0.0).unwrap();
     }
-    *level = 3;
+    *level = (*level).max(3);
     exact_turn(a, b, c)
 }
 
@@ -774,6 +775,12 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
         }
         if let Some(result) = disks::boolean(&plines, &request.operation, eps, &mut level)? {
             result
+        } else if request.operation == "intersection"
+            && request.contours.iter().flatten().all(|v| v[2].abs() <= 1.0)
+            && disk_separation::certified(&plines[0], &plines[1])
+        {
+            level = level.max(3);
+            Vec::new()
         } else {
             // Clip both operands in the same power-of-two frame. Scaling
             // their tolerances together preserves the drawing-unit contract.
