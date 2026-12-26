@@ -12,7 +12,17 @@ function previewFailure(){if(previewStatus.hidden)return;clearPreviewTimers();pr
 function previewReady(){clearPreviewTimers();previewStatus.hidden=true}
 function checkPreview(){try{const workbench=frame.contentDocument?.querySelector('.workbench');if(workbench?.dataset.demoState==='ready'){previewReady();return}if(workbench?.dataset.lastError)previewFailure()}catch{previewFailure()}}
 function watchPreview(){clearPreviewTimers();previewStatus.hidden=false;previewStatus.dataset.state='loading';previewLoading.hidden=false;previewFailed.hidden=true;pollTimer=setInterval(checkPreview,250);deadlineTimer=setTimeout(previewFailure,45000);checkPreview()}
-frame.addEventListener('load',()=>{checkPreview();emptyFrameTimer=setTimeout(()=>{try{if(!previewStatus.hidden&&!frame.contentDocument?.querySelector('.workbench'))previewFailure()}catch{previewFailure()}},1500)})
+function previewLoaded(){
+  window.removeEventListener('load',previewLoaded)
+  clearTimeout(emptyFrameTimer)
+  checkPreview()
+  if(previewStatus.hidden||previewStatus.dataset.state!=='loading')return
+  emptyFrameTimer=setTimeout(()=>{try{if(!previewStatus.hidden&&!frame.contentDocument?.querySelector('.workbench'))previewFailure()}catch{previewFailure()}},1500)
+}
+frame.addEventListener('load',previewLoaded)
+// The eager frame can finish before this module runs. The parent load
+// waits for both, and the first observed frame load disarms the fallback.
+window.addEventListener('load',previewLoaded,{once:true})
 frame.addEventListener('error',previewFailure)
 document.getElementById('preview-retry').onclick=()=>{watchPreview();frame.src=frame.src}
 watchPreview()

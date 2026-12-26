@@ -110,6 +110,13 @@ test('Showcase case detail opens a real editable workspace instead of a raw SVG'
 
 test('Showcase detail reports a failed workspace and recovers on retry', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'chromium', 'One Chromium journey covers the detail loading state')
+  // Hold back the module until the eager iframe has already fired load.
+  const failedFrame = page.waitForEvent('framenavigated', frame =>
+    frame.parentFrame() === page.mainFrame() && frame.url().endsWith('/?sample=sample-mechanical&layout=focus'))
+  await page.route('**/showcase/detail.js', async route => {
+    await (await failedFrame).waitForLoadState('load')
+    await route.continue()
+  })
   let failFirstLoad = true
   await page.route(/\/\?sample=sample-mechanical&layout=focus$/, route => failFirstLoad
     ? route.fulfill({ status: 503, contentType: 'text/plain', body: 'Temporarily unavailable' })
