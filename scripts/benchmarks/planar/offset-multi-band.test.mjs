@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { computePlanarContours } from '../../../packages/kjdraw-sdk/src/planar-contours.js'
-import { extraArcContacts } from './offset-chain-audit.mjs'
+import { extraArcContacts, extraMixedContacts } from './offset-chain-audit.mjs'
 
 const full = process.env.KJDRAW_MULTI_BAND_FULL === '1'
 const bits = new DataView(new ArrayBuffer(8))
@@ -24,7 +24,7 @@ function reverse(vertices) {
 
 // Round lobes on a grid. Trace each face by turning to the next neighbor
 // in angular order. Opposite directed edges identify the two neck tips.
-function fixture(nodes, u, v, origin, mode, layer, spacing = 0) {
+function fixture(nodes, u, v, origin, mode, layer, spacing = 0, style = 'arcs') {
   const point = (x,y) => [origin+x*u-y*v, -origin+x*v+y*u, 0]
   const centers = nodes.map(([x,y]) => [x*40+(x > 0 ? spacing : 0), y*40])
   const neighbors = centers.map(([x,y],i) => centers
@@ -63,6 +63,19 @@ function fixture(nodes, u, v, origin, mode, layer, spacing = 0) {
         const k = ns.findIndex(e => e.j === j)
         const w = ns[(k+1)%ns.length]
         const g = ((w.t-ns[k].t+turn)%turn || turn)-(half(ns[k])+half(w))
+        // A leaf pointing left extends into a slot with a round or flat cap.
+        if (nodes[i][0] === -1) {
+          const side = Math.tan((Math.PI/2-half(ns[k]))/4)
+          const y = centers[i][1]
+          vertices.push({point:ends[j][i], bulge:side},
+            {point:point(-40,y+25), bulge:0},
+            {point:point(-60,y+25), bulge:style === 'flat' ? 0 : 1},
+            {point:point(-60,y-25), bulge:0},
+            {point:point(-40,y-25), bulge:side})
+          j = i
+          i = w.j
+          continue
+        }
         const bulge = Math.tan(g/(g > Math.PI ? 8 : 4))
         vertices.push({point:ends[j][i], bulge})
         if (g > Math.PI) {
@@ -71,6 +84,10 @@ function fixture(nodes, u, v, origin, mode, layer, spacing = 0) {
         }
         j = i
         i = w.j
+      }
+      if (style === 'slots' && vertices.length === 4) {
+        vertices[0].bulge = 0
+        vertices[2].bulge = 0
       }
       contours.push({closed:true, vertices:layer ? reverse(vertices) : vertices})
     }
@@ -108,8 +125,8 @@ function expected(nodes, tips, d, layer) {
   return {parts:layer ? holes+layer : c, holes:layer ? c+layer-1 : holes, contacts:contacts.sort()}
 }
 
-async function check(nodes,contours,tips,d,layer) {
-  const req = {operation:'offset', tolerance:1e-7, distance:layer ? d : -d, contours}
+async function check(nodes,contours,tips,d,layer,prior = 0, audit = extraArcContacts) {
+  const req = {operation:'offset', tolerance:1e-7, distance:layer ? d-prior : prior-d, contours}
   const out = await computePlanarContours(req)
   const holes = out.contours.filter(c => c.hole).length
   const seen = new Set(), contacts = []
@@ -117,8 +134,9 @@ async function check(nodes,contours,tips,d,layer) {
     if (seen.has(String(point))) contacts.push(String(point))
     seen.add(String(point))
   }
-  assert.deepEqual(extraArcContacts(out.contours), [])
+  assert.deepEqual(audit(out.contours), [])
   assert.deepEqual({parts:out.contours.length-holes, holes, contacts:contacts.sort()}, expected(nodes,tips,d,layer))
+  return out.contours.map(({vertices}) => ({closed:true,vertices}))
 }
 
 const rect = (w,h) => Array.from({length:w*h}, (_,i) => [i%w, Math.floor(i/w)])
@@ -207,4 +225,40 @@ for (const [width,size] of [[9,258],[10,288]]) {
     assert.deepEqual(extraArcContacts(contours), [])
     await check(nodes,contours,tips,15,0)
   })
+}
+
+// Staggered mixed bands. Opposed endpoints are unchanged when replacing
+// two arcs of a hole with their chords. The tails remain wide enough to
+// survive each offset. The same lobe graph therefore supplies the oracle.
+const mixedFull = process.env.KJDRAW_MIXED_BAND_FULL === '1'
+for (const style of ['round','flat','slots']) {
+  const slots = style === 'slots'
+  const sets = {
+    two:slots ? rect(3,2) : [...rect(3,2),[-1,0]],
+    four:slots ? rect(3,3) : [...rect(3,3),[-1,1]],
+    fork:[...rect(3,3),[-1,0],[-1,2]]
+  }
+  for (const [label,nodes] of Object.entries(sets)) {
+    if (!mixedFull && label !== 'two') continue
+    for (const origin of [0,99000000]) for (const layer of mixedFull ? [0,1,2,3] : [0,1]) {
+      const modes = mixedFull ? [0,1,2,3] : [slots ? 1 : 3]
+      for (const mode of modes) for (const [u,v] of mixedFull ? [[1,0],[3,4],[1,1]] : [[1,0]]) {
+        const {contours,tips} = fixture(nodes,u,v,origin,mode,layer,0,style)
+        assert.deepEqual(extraMixedContacts(contours), [])
+        const h = 15*Math.hypot(u,v)
+        const name = `mixed ${style} ${label} ${origin} layer ${layer} mode ${mode} axis ${u},${v}`
+        for (const d of [h-.1,next(h,-1),h,next(h,1),h+.1]) {
+          test(`${name} d ${d}`, () => check(nodes,contours,tips,d,layer,0,extraMixedContacts))
+        }
+        if (slots) test(`${name} three successive offsets`, async () => {
+          let prior = 0
+          let current = contours
+          for (const d of [h-.1,h+.1,h+.25]) {
+            current = await check(nodes,current,tips,d,layer,prior,extraMixedContacts)
+            prior = d
+          }
+        })
+      }
+    }
+  }
 }

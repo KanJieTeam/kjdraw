@@ -82,7 +82,56 @@ export function extraArcContacts(contours) {
   return contacts(contours, false)
 }
 
-function contacts(contours, mixed) {
+
+// Test all finite line/arc and line/line pairs in addition to arc/arc.
+// Ignore a shared endpoint only. Its location is checked by the fixture.
+export function extraMixedContacts(contours) {
+  return contacts(contours, true, true)
+}
+
+function lineArc(a, b) {
+  const dx = a.X-a.x, dy = a.Y-a.y
+  const x = b.w*a.x-b.u, y = b.w*a.y-b.v
+  const u = b.w*dx, v = b.w*dy
+  // Segment parameter t = (-B +/- sqrt(H)) / A.
+  const A = u*u+v*v, B = x*u+y*v
+  const H = B*B - A*(x*x+y*y-b.r)
+  if (H < 0n) return false
+  for (const s of [1n,-1n]) {
+    const start = radical(-B,s,H), end = radical(A+B,-s,H)
+    if (start < 0n || end < 0n) continue
+    const where = side(b,A*a.x-B*dx,A*a.y-B*dy,A,s*dx,s*dy,H)
+    if (where < 0n || (where === 0n && start > 0n && end > 0n)) return true
+    if (!H) break
+  }
+  return false
+}
+
+function lineLine(a,b) {
+  const dx = a.X-a.x, dy = a.Y-a.y
+  const ux = b.X-b.x, uy = b.Y-b.y
+  const x = b.x-a.x, y = b.y-a.y
+  const den = dx*uy-dy*ux
+  const first = x*uy-y*ux, second = x*dy-y*dx
+  if (den) {
+    const inside = n => sign(den)*n >= 0n && abs(n) <= abs(den)
+    const endpoint = n => !n || n === den
+    return inside(first) && inside(second) && (!endpoint(first) || !endpoint(second))
+  }
+  if (second) return false
+  const length = dx*dx+dy*dy
+  const p = dx*x+dy*y, q = p+dx*ux+dy*uy
+  return (p < q ? q > 0n && p < length : p > 0n && q < length)
+}
+
+function intersects(a,b) {
+  if (a.arc && b.arc) return extra(a.arc,b.arc)
+  if (a.arc) return lineArc(b.line,a.arc)
+  if (b.arc) return lineArc(a.line,b.arc)
+  return lineLine(a.line,b.line)
+}
+
+function contacts(contours, mixed, all = false) {
   let scale = 0
   for (const {closed,vertices} of contours) {
     if (!closed || vertices.length < 2) throw new Error('expected closed arc rings')
@@ -100,6 +149,10 @@ function contacts(contours, mixed) {
     for (let i=0;i<p.length;i++) {
       const a = p.at(i-1), b = p[i], c = p[(i+1)%p.length]
       if (!mixed || b[2]) edges.push({id:[ring,i],arc:support(b,c)})
+      if (all) {
+        if (!b[2]) edges.push({id:[ring,i],line:{x:b[0],y:b[1],X:c[0],Y:c[1]}})
+        continue
+      }
       if (!mixed || Boolean(a[2]) === Boolean(b[2])) continue
       const arc = a[2] ? support(a,b) : support(b,c)
       const lineEnd = a[2] ? c : a
@@ -112,7 +165,7 @@ function contacts(contours, mixed) {
     }
   }
   for (let i=0;i<edges.length;i++) for (let j=0;j<i;j++) {
-    if (extra(edges[j].arc, edges[i].arc)) hits.push([edges[j].id,edges[i].id])
+    if (intersects(edges[j], edges[i])) hits.push([edges[j].id,edges[i].id])
   }
   return hits
 }

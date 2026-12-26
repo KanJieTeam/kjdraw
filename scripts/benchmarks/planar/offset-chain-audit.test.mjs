@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {computePlanarContours} from '../../../packages/kjdraw-sdk/src/planar-contours.js'
-import {extraArcContacts} from './offset-chain-audit.mjs'
+import {extraArcContacts,extraMixedContacts} from './offset-chain-audit.mjs'
 
 const ring = rows => ({closed:true,vertices:rows.map(([x,y,bulge])=>({point:[x,y,0],bulge}))})
 
@@ -56,3 +56,15 @@ for (const o of [0,99000000]) for (const hole of [false,true]) {
     }
   })
 }
+
+test('the mixed audit sees nonincident tangencies, crossings and collinear overlaps', () => {
+  const disk = ring([[-1,0,1],[1,0,1]])
+  const box = y => ring([[-2,y,0],[2,y,0],[2,y+1,0],[-2,y+1,0]])
+  assert.deepEqual(extraMixedContacts([disk,box(adjacent(1,1))]), [])
+  assert.deepEqual(extraMixedContacts([disk,box(1)]), [[[0,1],[1,0]]])
+  assert.deepEqual(extraMixedContacts([disk,box(adjacent(1,-1))]), [[[0,1],[1,0]]])
+  assert.ok(extraMixedContacts([box(0),box(1)]).length)
+  assert.deepEqual(extraMixedContacts([box(0),box(2)]), [])
+  const cross = ring([[0,0,0],[2,2,0],[2,0,0],[0,2,0]])
+  assert.deepEqual(extraMixedContacts([cross]), [[[0,0],[0,2]]])
+})

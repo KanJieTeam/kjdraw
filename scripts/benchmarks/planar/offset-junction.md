@@ -55,7 +55,7 @@ The check is specific to identified necks. Other synthetic tests with
 576 rotated, unequal-radius trees produced 403 checked results and
 173 explicit refusals. Refusals are kept separate.
 
-The constructor handles one outer boundary and one or more holes, with up to 942 positive minor arcs in total after orientation. Each hole must have at least three paired tips. A smooth intermediate vertex can remain unpaired if its parallel arcs meet within the local construction budget. Two neighboring holes may share a neck. The matcher starts with tips facing each other whose separation differs from the target diameter by at most 0.02 times the offset distance. If only part of a band matches, a second pass looks for unique opposed partners among the remaining tips within three times the offset distance. These windows select a construction. The squared gap determines each actual closure. Once the full set of pairs is identified, failure to preserve its topology causes an explicit refusal.
+The constructor handles one outer boundary and one or more holes, with up to 942 segments in total, consisting of positive minor arcs and optional straight edges after orientation. Each hole must have at least three paired tips. A smooth intermediate vertex can remain unpaired if its parallel arcs meet within the local construction budget. Two neighboring holes may share a neck. The matcher starts with tips facing each other whose separation differs from the target diameter by at most 0.02 times the offset distance. If only part of a band matches, a second pass looks for unique opposed partners among the remaining tips within three times the offset distance. These windows select a construction. The squared gap determines each actual closure. Once the full set of pairs is identified, failure to preserve its topology causes an explicit refusal.
 
 Each input arc produces one parallel and at most two joining arcs. The direct construction budgets 4,000,000 candidate pairs, including the worst case when every output arc needs comparison. For 942 input arcs this bound is 3,991,725 pairs. At 943 the bound reaches 4,000,206. Larger inputs can still use the general offset routine, subject to the same checks of the resulting rings, shared points and crossings.
 
@@ -74,7 +74,7 @@ In a six-lobe example with two holes, offsetting by one binary64 step below 15 u
 
 The constructor makes one graph vertex per boundary ring and an edge for each closing neck. An edge that connects previously separate regions of the complement opens a passage. A redundant edge splits the material. An exact contact that is a bridge in this graph keeps two simple rings touching at one point. The graph distinguishes parallel edges between the same pair of rings.
 
-The independent test starts with the lobes instead. It connects them across strictly open necks, counts components and computes holes from cycles, including the effect of exact contacts that close a cycle. It checks all shared points and all pairs of output arcs. The full fixtures include two to 63 holes, staggered and simultaneous events, three directions, two coordinate origins and alternating outer layers. Nesting is handled by the existing decomposition. These tests cover the identified necks of synthetic circular lobes. They do not establish support for mixed line and arc bands, ambiguous pairs or arbitrary offsets.
+The independent test starts with the lobes instead. It connects them across strictly open necks, counts components and computes holes from cycles, including the effect of exact contacts that close a cycle. It checks all shared points and all pairs of output arcs. The full fixtures include two to 63 holes, staggered and simultaneous events, three directions, two coordinate origins and alternating outer layers. Nesting is handled by the existing decomposition. These tests cover the identified necks of synthetic circular lobes. Coverage of straight edges is described below. Ambiguous pairs and arbitrary offsets remain outside this guarantee.
 
 ## Checking the cross-ring bounds
 
@@ -96,3 +96,36 @@ The resulting 156 components passed the independent contact check.
 The 943-arc case exhausted the direct construction budget and the
 fallback was refused. These observations apply to the supplied
 fixtures only.
+
+## Straight edges in curved bands
+
+Run the mixed cases with the committed WASM. The default subset has
+60 single offsets and four three-step sequences. The full set has 4,320
+single offsets and 288 sequences. The audit file also tests the checker.
+
+```sh
+KJDRAW_MIXED_BAND_FULL=1 node --test --test-name-pattern=mixed scripts/benchmarks/planar/offset-multi-band.test.mjs scripts/benchmarks/planar/offset-chain-audit.test.mjs
+```
+
+The fixtures add round and flat ends to a pair of parallel straight
+edges, or replace two opposite hole arcs with their chords. All three
+changes preserve the input neck endpoints. The reference uses their
+actual binary64 positions and the surviving lobe graph. A separate
+integer audit checks all line and arc pairs, including nonincident
+edges. It solves the segment parameter on a line against a circle
+using an integer discriminant. Shared endpoints are checked separately.
+
+The sequences start just before closure, pass it and continue on the
+returned contours. They compare each step with a cumulative erosion or
+dilation of the original shape. Reversing the ring roles changes the
+offset sign. No inverse relationship between dilation and erosion is
+assumed. The fixtures include translations by 99 million drawing units.
+
+The local construction handles smooth line-to-arc transitions, straight
+edges between necks and convex line corners with turns up to 120 degrees.
+It declines a reversed or collapsed straight segment. A general fallback
+for recognized mixed bands still has to pass the same topology, contact
+and intersection checks. Pure polygons keep their existing route.
+These checks do not cover every mixed curve. Concave input arcs,
+unpaired sharp vertices on holes and ambiguous necks can still require
+the general offset path or an explicit refusal.

@@ -44,12 +44,22 @@ fn blend(
     let mut adjust = |index: usize, end: Point, normal: Point, sign: f64| {
         let e = Edge::new(p[index]).ok()?;
         let b = e.start.bulge;
+        let delta = [mid[0] - end[0], mid[1] - end[1]];
+        let radial = delta[0] * normal[0] + delta[1] * normal[1];
+        // A line has no angular correction. Its distance to the original
+        // supporting line is affine along the adjusted segment. A bound
+        // on the normal displacement at both ends also bounds the interior.
+        if b == 0. {
+            if gap > 1e-5 * e.length {
+                return None;
+            }
+            cost += radial.abs() + 16. * f64::EPSILON * e.length;
+            return Some(0.);
+        }
         let radius = e.length * (1. + b * b) / (4. * b) - d;
         if gap > 1e-5 * radius || gap > 1e-5 * norm(arcs[index].a, arcs[index].b) {
             return None;
         }
-        let delta = [mid[0] - end[0], mid[1] - end[1]];
-        let radial = delta[0] * normal[0] + delta[1] * normal[1];
         // Apply the polar angle correction directly in quarter-angle
         // tangent coordinates. Its sign reverses at an arc start.
         let x = radius - radial;
@@ -121,13 +131,16 @@ pub(in crate::offset_guard) fn band(
     let candidate = match matched {
         Band::Absent => return None,
         Band::Matched => output,
-        Band::Check(topology) => fallback(level)
-            .ok()
-            .and_then(|rings| certify(rings, topology, origin, eps, level)),
+        Band::Check(topology) => output.or_else(|| {
+            fallback(level)
+                .ok()
+                .and_then(|rings| certify(rings, topology, origin, eps, level))
+        }),
     };
     Some(candidate.ok_or_else(|| "Cannot preserve the offset contacts of a closed band".into()))
 }
 
+#[derive(Clone)]
 struct Topology {
     parts: usize,
     holes: usize,
@@ -257,9 +270,17 @@ fn build(
         edges.extend(q.iter_segments());
         face.resize(edges.len(), index + 1);
     }
-    if edges.iter().any(|(v, _)| v.bulge <= 0. || v.bulge > 1.) {
+    if edges
+        .iter()
+        .any(|(v, _)| v.bulge < 0. || v.bulge > 1. || (!band && v.bulge == 0.))
+    {
         return None;
     }
+    // Pure line work keeps its existing offset path.
+    if edges.iter().all(|(v, _)| v.bulge == 0.) {
+        return None;
+    }
+    let mixed = edges.iter().any(|(v, _)| v.bulge == 0.);
     let supported = |q: f64| q == 0. || q.abs() >= 2f64.powi(-180);
     if !supported(d)
         || edges
@@ -367,6 +388,11 @@ fn build(
         *matched = Band::Check(topology);
         return None;
     }
+    // An unsupported turn may still have a valid general solution.
+    // Check that result against the same neck graph before returning it.
+    if mixed {
+        *matched = Band::Check(topology.clone());
+    }
     let mut joints = vec![Vec::new(); n];
     let mut next = vec![0; n];
     for j in 0..n {
@@ -386,6 +412,21 @@ fn build(
                 arcs[i].a = mid;
             } else if let Some(charge) = blend(&edges, &mut arcs, k, i, d, eps) {
                 cost = cost.max(charge);
+            } else if arcs[k].bulge == 0.
+                && arcs[i].bulge == 0.
+                && cross(u, arcs[i].inward_start) > 0.
+            {
+                // Convex line corner. The intersection of the two inward
+                // parallels is on the bisector of their unit normals.
+                let v = arcs[i].inward_start;
+                let den = 1. + u[0] * v[0] + u[1] * v[1];
+                if den < 0.5 {
+                    return None;
+                }
+                let p = pt(i);
+                let m = combine([u[0] + v[0], u[1] + v[1]], d / den, p, 1.);
+                cost = cost.max(64. * f64::EPSILON * (p[0].abs() + p[1].abs() + d));
+                arcs[i].a = m;
             } else if i >= mid {
                 return None;
             } else {
@@ -470,6 +511,21 @@ fn build(
         joints[k].push((arcs[k].b, k1));
         joints[k].push((tip, k2));
         next[k] = to;
+    }
+    // A pair of convex miters may consume an entire straight edge.
+    // Reject a reversed or collapsed segment before assembling cycles.
+    if mixed {
+        for (i, &pair) in edges.iter().enumerate() {
+            if pair.0.bulge != 0. {
+                continue;
+            }
+            let e = Edge::new(pair).ok()?;
+            let a = arcs[i].a;
+            let b = joints[i].first().map_or(arcs[next[i]].a, |j| j.0);
+            if (b[0] - a[0]) * e.ux + (b[1] - a[1]) * e.uy <= eps {
+                return None;
+            }
+        }
     }
     cost = (cost + anchor) * 2f64.sqrt() + sweep;
     if cost > eps {
