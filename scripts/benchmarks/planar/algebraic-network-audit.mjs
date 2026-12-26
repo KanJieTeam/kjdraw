@@ -1,3 +1,4 @@
+import { auditRadians } from './algebraic-audit-degrees.mjs'
 // Supplemental verifier for JSON kjdraw.algebraic-network.v1.
 // Reconstruct all expected cuts and directed uses before reading edges.
 // Production code and the frozen verifier are not dependencies.
@@ -29,7 +30,7 @@ function phase(row,name) {
 }
 const phaseOrder=(a,b)=>sign(a.n*b.d-b.n*a.d)
 
-function read(raw,g,closed) {
+function read(raw,g,closed,degreeMode) {
   ensure(g?.schema==='kjdraw.algebraic-network.v1' && Number.isInteger(g.exponent) &&
     Math.abs(g.exponent)<=4096,'network schema or exponent')
   ensure(array(raw,512) && Array.isArray(g.sources) && raw.length===g.sources.length &&
@@ -61,7 +62,7 @@ function read(raw,g,closed) {
         if (!Object.hasOwn(row,field)) continue
         const value=row[field]
         ensure(arc && Number.isFinite(value) && value===t[field],'degree source mismatch')
-        ensure(value*Math.PI/180===row[name],'degree/radian mismatch')
+        ensure(auditRadians(value,degreeMode)===row[name],'degree/radian mismatch')
         fields++
       }
       ensure(Object.keys(row).length===fields && Object.keys(t).length===fields &&
@@ -113,7 +114,7 @@ function checkCut(s,p) {
   }
 }
 
-function rebuild(raw,g,points,base,closed) {
+function rebuild(raw,g,points,base,closed,degreeMode) {
   const find=lookup(points), lift=x=>scaled(x,base)
   const groups=new Map(), sources=[], angles=[]
   const register=(source,s)=>{
@@ -168,7 +169,7 @@ function rebuild(raw,g,points,base,closed) {
         'angle id or exactness')
       const p=points[id]
       ensure(onCircle(s,p) && latitude(s,p)===(f.n?sign(f.d-2n*f.n):0),'wrong angular half')
-      const proof=certifyAngle(angle,x,y,r,p,bound[name+'Bits']??bound.bits,exact,degrees)
+      const proof=certifyAngle(angle,x,y,r,p,bound[name+'Bits']??bound.bits,exact,degrees,degreeMode)
       const [n,d]=proof.evidence.turn.map(BigInt)
       ensure(n*f.d===d*f.n,'inconsistent angle phase')
       angles.push({source:i,endpoint:name,id,evidence:proof.evidence})
@@ -349,9 +350,9 @@ function correspondence(raw,g,{angles,sources},refs,routes) {
   return {routes,vertices,edges,upper}
 }
 
-export function auditNetwork(raw,g,{closed=false}={}) {
-  const {points,base}=read(raw,g,closed)
-  const result=rebuild(raw,g,points,base,closed)
+export function auditNetwork(raw,g,{closed=false,degreeMode}={}) {
+  const {points,base}=read(raw,g,closed,degreeMode)
+  const result=rebuild(raw,g,points,base,closed,degreeMode)
   const {curves,refs,uses,routes}=verifyEdges(g,points,result)
   const topology=auditTopology(g,points,curves)
   const sections=auditFaces(g,points,refs,result.supports)

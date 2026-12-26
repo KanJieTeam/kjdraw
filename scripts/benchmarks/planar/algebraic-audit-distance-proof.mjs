@@ -1,3 +1,4 @@
+import { auditRadians } from './algebraic-audit-degrees.mjs'
 // Replay after network validation. The trigonometric proof establishes that
 // each given disk encloses its direction. Only the displacement disk is used
 // here, even if ordering a cut required a separate, finer disk.
@@ -20,11 +21,11 @@ function ticks(value) {
 
 // Check which raw angle the supplied direction describes, including
 // degree annotations that differ in phase from their rounded radians.
-function phase(row,name,proof) {
+function phase(row,name,proof,degreeMode) {
   const degrees=row[name+'AngleDegrees']
   const radians=row[name+'Angle']
   check(Number.isFinite(radians) && (degrees===undefined ||
-    (Number.isFinite(degrees) && degrees*Math.PI/180===radians)),'degree/radian mismatch')
+    (Number.isFinite(degrees) && auditRadians(degrees,degreeMode)===radians)),'degree/radian mismatch')
   check(proof.degrees===degrees,'endpoint degrees')
   const period=ticks(degrees===undefined ? 2*Math.PI : 360)
   const angle=ticks(degrees??radians)
@@ -106,7 +107,7 @@ function upper(units) {
 }
 
 const validBits=n=>[96,192,384,768,1536,3072,maxBits].includes(n)
-export function verifyDisplacement(raw,graph,{angles,displacement}) {
+export function verifyDisplacement(raw,graph,{angles,displacement},{degreeMode}={}) {
   const {exponent,points,angleBounds=[]}=graph
   check(Number.isInteger(exponent) && Math.abs(exponent)<=4096,'graph exponent')
   check(Array.isArray(angleBounds) && Array.isArray(angles) &&
@@ -129,7 +130,7 @@ export function verifyDisplacement(raw,graph,{angles,displacement}) {
       check(entry?.source===source && entry.endpoint===endpoint && entry.id===id &&
         Number.isInteger(id) && id>=0 && id<points.length,'endpoint reference')
       const proof=entry.evidence
-      const turn=phase(row,endpoint,proof)
+      const turn=phase(row,endpoint,proof,degreeMode)
       check(proof.bits===bits && proof.exact===turn.exact &&
         bound[endpoint+'Exact']===turn.exact,'endpoint precision or exactness')
       const p=offset(points[id],exponent,row.center,radius)

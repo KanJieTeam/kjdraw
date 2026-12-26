@@ -33,10 +33,10 @@ function previewInput({type,raw},source) {
   return row
 }
 
-function check(raw,g) {
-  const network=auditNetwork(raw,g)
+function check(raw,g,options) {
+  const network=auditNetwork(raw,g,options)
   verifyDisks(network.angles)
-  verifyDisplacement(raw,g,network)
+  verifyDisplacement(raw,g,network,options)
   verifyOrder(raw,g,network)
   verifyRotation(raw,g,network)
   verifySections(raw,g,network)
@@ -44,8 +44,8 @@ function check(raw,g) {
   return network
 }
 
-function preview(rows,g) {
-  return check(rows.map((row,i)=>previewInput(row,g.sources[i])),g)
+function preview(rows,g,options) {
+  return check(rows.map((row,i)=>previewInput(row,g.sources[i])),g,options)
 }
 
 // Compare decoded binary64 values, allowing the two encodings of zero.
@@ -57,15 +57,16 @@ function sameShape(a,b,reverse=false) {
       a.raw.clockwise===(reverse?!b.raw.clockwise:b.raw.clockwise) &&
       a.raw.center.length===3 && a.raw.center.every((x,i)=>x===b.raw.center[i]))
 }
-export function auditExchange(sourceText,outputText,graph) {
-  const rows=readExchangeTags(sourceText),out=readExchangeTags(outputText)
+export function auditExchange(sourceText,outputText,graph,{degreeMode}={}) {
+  const options={degreeMode}
+  const rows=readExchangeTags(sourceText,options),out=readExchangeTags(outputText,options)
   ensure(rows.length===out.length,'DXF entity count mismatch')
   for (const [i,row] of rows.entries()) {
     ensure(sameShape(row,out[i]),'DXF geometry or handle mismatch')
     if (row.type==='ARC') for (const name of ['startAngleDegrees','endAngleDegrees'])
       ensure(row.raw[name]===out[i].raw[name],'DXF degree tag mismatch')
   }
-  return graph===undefined?{entities:rows.length}:{entities:rows.length,network:preview(rows,graph)}
+  return graph===undefined?{entities:rows.length}:{entities:rows.length,network:preview(rows,graph,options)}
 }
 
 // For a programmatically created or edited arc the initial phase may
@@ -73,8 +74,9 @@ export function auditExchange(sourceText,outputText,graph) {
 // [{handle,type,raw}] and both previews. Only unannotated endpoints may
 // change phase. DXF stores clockwise arcs with their endpoints exchanged.
 // The subdivision certificate measures their actual drift.
-export function auditArcExport(rows,outputText,before,after) {
-  const out=readExchangeTags(outputText)
+export function auditArcExport(rows,outputText,before,after,{degreeMode}={}) {
+  const options={degreeMode}
+  const out=readExchangeTags(outputText,options)
   ensure(Array.isArray(rows) && rows.length===out.length,'DXF entity count mismatch')
   for (const [i,row] of rows.entries()) {
     const reverse=row.type==='ARC' && row.raw.clockwise
@@ -84,13 +86,13 @@ export function auditArcExport(rows,outputText,before,after) {
       if (Object.hasOwn(row.raw,name))
         ensure(row.raw[name]===out[i].raw[fields[reverse?1-k:k]],'DXF degree tag mismatch')
   }
-  const a=check(rows.map(row=>row.raw),before),b=preview(out,after)
+  const a=check(rows.map(row=>row.raw),before,options),b=preview(out,after,options)
   const map=matchSubdivision(rows,before,after,a,b)
   return {entities:rows.length,map}
 }
 
-export function replayArcExport(rows,outputText,before,after,proof) {
-  const result=auditArcExport(rows,outputText,before,after)
+export function replayArcExport(rows,outputText,before,after,proof,options) {
+  const result=auditArcExport(rows,outputText,before,after,options)
   ensure(isDeepStrictEqual(result,proof),'DXF subdivision evidence mismatch')
   return result
 }

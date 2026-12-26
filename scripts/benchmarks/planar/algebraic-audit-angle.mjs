@@ -1,3 +1,4 @@
+import { auditRadians } from './algebraic-audit-degrees.mjs'
 // Independent endpoint audit. Coordinates are (x + u sqrt(r), y + v sqrt(r)) / w.
 // Only the input angle and the convention for one turn use binary64.
 const sign = a => a < 0n ? -1 : a > 0n ? 1 : 0
@@ -99,12 +100,12 @@ function describe({cos, sin, precision}) {
   return {precision, cos: String(cos), sin: String(sin), radius: Number(diskRadius)}
 }
 
-export function certifyAngle(angle, centerX, centerY, radius, p, bits, exact, degrees) {
+export function certifyAngle(angle, centerX, centerY, radius, p, bits, exact, degrees, degreeMode) {
   if (!Number.isFinite(angle) || [centerX, centerY, radius].some(v => typeof v !== 'bigint') ||
       radius <= 0n || ![96, 192, 384, 768, 1536, 3072, 6144].includes(bits))
     throw new Error('invalid angle or circle bound')
   validatePoint(p)
-  if (degrees!==undefined && (!Number.isFinite(degrees) || degrees*Math.PI/180!==angle))
+  if (degrees!==undefined && (!Number.isFinite(degrees) || auditRadians(degrees,degreeMode)!==angle))
     throw new Error('degree/radian mismatch')
   const [n, d] = fraction(angle,degrees)
   const octantPhase = 8n % d === 0n

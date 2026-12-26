@@ -1,3 +1,4 @@
+import { auditRadians } from './algebraic-audit-degrees.mjs'
 // Independent reader for synthetic ASCII DXF exchanges. Only ENTITIES contributes
 // geometry. Keep the original degree fields even when their radians coincide.
 const required = new Map([
@@ -46,8 +47,8 @@ function decimal(value, code) {
   return n
 }
 
-function radians(degrees) {
-  const angle = degrees * Math.PI / 180
+function radians(degrees,degreeMode) {
+  const angle = auditRadians(degrees,degreeMode)
   check(Number.isFinite(angle), 'degree conversion overflow')
   return angle
 }
@@ -71,7 +72,7 @@ function drawingProperty(type, code, value) {
   }
 }
 
-function entity(type, fields, owners) {
+function entity(type, fields, owners, degreeMode) {
   const codes = required.get(type)
   check(codes, 'unsupported entity')
   const seen = new Set(), numbers = new Map()
@@ -110,13 +111,13 @@ function entity(type, fields, owners) {
   if (type === 'ARC') {
     raw.startAngleDegrees = numbers.get(50)
     raw.endAngleDegrees = numbers.get(51)
-    raw.startAngle = radians(raw.startAngleDegrees)
-    raw.endAngle = radians(raw.endAngleDegrees)
+    raw.startAngle = radians(raw.startAngleDegrees, degreeMode)
+    raw.endAngle = radians(raw.endAngleDegrees, degreeMode)
   }
   return { handle, type, raw }
 }
 
-export function readExchangeTags(text) {
+export function readExchangeTags(text, {degreeMode} = {}) {
   const rows = [], handles = new Set()
   const owners = new Set(), paper = new Set()
   let section, found = false, eof = false
@@ -148,7 +149,7 @@ export function readExchangeTags(text) {
         paper.add(hex(id[1]))
       }
       if (section !== 'ENTITIES') continue
-      const row = entity(name, fields, owners)
+      const row = entity(name, fields, owners, degreeMode)
       check(!handles.has(row.handle), 'duplicate handle')
       handles.add(row.handle)
       rows.push(row)

@@ -41,3 +41,9 @@ The 23 synthetic geometries produce 276 correlated requests. 156 were certified 
 * sloping-cap/0/intersection clips the unit disk about (O,O) just above a line of slope 2^−26 through its north pole. The second intersection lies less than a quarter of one world ULP away.
 * diagonal-1/0/union has radii 5 and displacement (6−4U,8+3U) for U=2^−23. The squared center distance is exactly 100+25U². Ordinary rounded squared distances can erase the positive gap.
 * sloping-cross/0/intersection translates the sloping cut downward by U. All twelve sloping-cross variants produced cell discrepancies. They demonstrate the distinction between a matching ring count and exact boundaries.
+
+## Degree witnesses across the binary64 range
+
+The default offline audit requires a finite product of the angle in degrees and binary64 pi. To reproduce the full SDK conversion contract, pass `{degreeMode: 'sdk'}` to the network, displacement, tag, export and replay checks. The independent decoder reduces the exact integer input modulo 360 only when the product overflows. It retains the source value for the witness. A finite product keeps its original rounding order.
+
+Run `node --test scripts/benchmarks/planar/algebraic-audit-degree-range.test.mjs` to exercise both endpoint orders, positive and negative 2^1023, the greatest finite magnitudes, mismatched radians and altered export evidence. This checks the supplied binary64 fields. It cannot recover a value rounded before import.
