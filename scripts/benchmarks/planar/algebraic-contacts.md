@@ -44,6 +44,18 @@ The 23 synthetic geometries produce 276 correlated requests. 156 were certified 
 
 ## Degree witnesses across the binary64 range
 
-The default offline audit requires a finite product of the angle in degrees and binary64 pi. To reproduce the full SDK conversion contract, pass `{degreeMode: 'sdk'}` to the network, displacement, tag, export and replay checks. The independent decoder reduces the exact integer input modulo 360 only when the product overflows. It retains the source value for the witness. A finite product keeps its original rounding order.
+The default offline audit requires a finite product of the angle in degrees and binary64 pi. To reproduce the full SDK conversion contract, pass `{degreeMode: 'sdk'}` to the network, displacement, tag, export, rounding, refusal, region and replay checks. The independent decoder reduces the exact integer input modulo 360 only when the product overflows. It retains the source value for the witness. A finite product keeps its original rounding order.
 
 Run `node --test scripts/benchmarks/planar/algebraic-audit-degree-range.test.mjs` to exercise both endpoint orders, positive and negative 2^1023, the greatest finite magnitudes, mismatched radians and altered export evidence. This checks the supplied binary64 fields. It cannot recover a value rounded before import.
+
+Run `node --test scripts/benchmarks/planar/algebraic-audit-degree-region.test.mjs` for the region and rounding paths. These tests check separate exterior rings for externally tangent disks, the projection refusal at a subnormal seam and rejection of unexpected claims inside a replayed projection. A single circular edge from 2^1023 degrees to 90 degrees exercises the SDK reduction. Its reduced starting angle is 8 degrees.
+
+The offline manifest includes the degree conversion module. This changes the audit fingerprint. Replay historical evidence using the recorded revision and its original manifest.
+
+The integrity test enumerates the static imports from the offline replay entry point and substitutes an incorrect local hash for each module in turn. Dynamic imports are outside this check. Run the integration comparison from this directory with Node 22 or newer.
+
+```sh
+node algebraic-audit-regression.mjs --jsonl | node algebraic-audit-replay.mjs --coverage --rounding
+```
+
+All 2,110 graphs in the eleven suites replayed. Nearest-even projection to binary64 passed 1,761 cases and refused 349. These refusals comprised 218 vertex collisions, 105 non-vertex contacts and 26 bulge underflows. The projection counts are separate from network verification and DXF exchange.

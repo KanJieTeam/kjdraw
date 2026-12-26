@@ -5,6 +5,7 @@ import {createInterface} from 'node:readline'
 import {Readable} from 'node:stream'
 import test from 'node:test'
 import {replay} from './algebraic-audit-replay.mjs'
+import {checkManifest} from './algebraic-audit-manifest.mjs'
 
 // Generate the synthetic subject once. Keep the original JSONL lines in memory.
 const lines=execFileSync(process.execPath,['algebraic-audit-regression.mjs','degrees','--jsonl'],{
@@ -161,8 +162,36 @@ test('a recomputed manifest digest cannot hide missing, extra or malformed inven
 })
 
 test('well-formed but incorrect local hashes fail the offline byte comparison',async()=>{
-  for (const path of ['./algebraic-network-audit.mjs','./algebraic-audit-suites.mjs']) {
+  for (const path of ['./algebraic-network-audit.mjs','./algebraic-audit-suites.mjs','./algebraic-audit-degrees.mjs']) {
     const changed=replaceFiles({...manifest.files,[path]:hash('changed')})
     await reject(changed,{message:'offline verifier or fixture changed: '+path})
+  }
+})
+
+// Ask Node's ESM parser for the static closure, without executing any
+// verifier in the child. A file listed only as a subject is not checked
+// locally, so merely seeing its name in the inventory is insufficient.
+test('the offline manifest enforces every static replay dependency',()=>{
+  const deps=execFileSync(process.execPath,['--experimental-vm-modules','--no-warnings',
+    '--input-type=module','-e',`
+      import {readFileSync} from 'node:fs'
+      import {SourceTextModule} from 'node:vm'
+      import {isBuiltin} from 'node:module'
+      const files=new Set()
+      function visit(path) {
+        if (isBuiltin(path) || files.has(path)) return
+        if (!path.startsWith('./') || path.slice(2).includes('/')) throw Error(path)
+        files.add(path)
+        const mod=new SourceTextModule(readFileSync(path,'utf8'))
+        const deps=mod.moduleRequests?.map(req=>req.specifier) ?? mod.dependencySpecifiers
+        for (const specifier of deps) visit(specifier)
+      }
+      visit('./algebraic-audit-replay.mjs')
+      console.log(JSON.stringify([...files]))
+    `],{cwd:new URL('.',import.meta.url),encoding:'utf8',windowsHide:true})
+  for (const path of JSON.parse(deps)) {
+    const files={...manifest.files,[path]:hash('changed')}
+    assert.throws(()=>checkManifest({...manifest,files,versionSha256:hash(JSON.stringify(files))}),
+      {message:'offline verifier or fixture changed: '+path})
   }
 })

@@ -16,10 +16,10 @@ import {auditRoundedEmbedding} from './algebraic-audit-round-embedding.mjs'
 import {auditTangents} from './algebraic-audit-tangent.mjs'
 export {auditRoundedEmbedding}
 
-function checked(raw,graph,closed) {
-  const network=auditNetwork(raw,graph,{closed})
+function checked(raw,graph,closed,degreeMode) {
+  const network=auditNetwork(raw,graph,{closed,degreeMode})
   verifyDisks(network.angles)
-  verifyDisplacement(raw,graph,network)
+  verifyDisplacement(raw,graph,network,{degreeMode})
   verifyOrder(raw,graph,network)
   verifyCorrespondence(raw,graph,network)
   return network
@@ -32,8 +32,8 @@ function certify(raw,graph,network,projection) {
   return {projection,distance,...embedding,tangents}
 }
 
-export function auditRounding(raw,graph,{closed=false}={}) {
-  return roundVerified(raw,graph,checked(raw,graph,closed))
+export function auditRounding(raw,graph,{closed=false,degreeMode}={}) {
+  return roundVerified(raw,graph,checked(raw,graph,closed,degreeMode))
 }
 
 // Also used by the offline reader immediately after graph verification.
@@ -55,9 +55,12 @@ export function roundVerified(raw,graph,network) {
 
 // Use the submitted coordinates and sweeps for the cell checks. Do not
 // obtain the expected result by running either rounding algorithm again.
-export function replayRounding(raw,graph,proof,{closed=false}={}) {
-  const network=checked(raw,graph,closed)
-  const actual=certify(raw,graph,network,proof.projection)
+export function replayRounding(raw,graph,proof,{closed=false,degreeMode}={}) {
+  const network=checked(raw,graph,closed,degreeMode)
+  // Rebuild the payload from the verified fields. Returning the submitted
+  // object here would preserve unrelated claims inside proof.projection.
+  const {points,bulges}=proof.projection
+  const actual=certify(raw,graph,network,{points,bulges})
   if (!isDeepStrictEqual(proof,actual)) throw new Error('rounded evidence mismatch')
   return actual
 }
@@ -102,8 +105,8 @@ export function explainRefusal(raw,graph,network,error) {
   return local(raw,graph,network,{reason:error.message,...error.witness})
 }
 
-export function auditRoundingRefusal(raw,graph,{closed=false}={}) {
-  const network=checked(raw,graph,closed)
+export function auditRoundingRefusal(raw,graph,{closed=false,degreeMode}={}) {
+  const network=checked(raw,graph,closed,degreeMode)
   try {
     roundVerified(raw,graph,network)
   } catch (error) {
@@ -112,8 +115,8 @@ export function auditRoundingRefusal(raw,graph,{closed=false}={}) {
   throw new Error('projection was certified')
 }
 
-export function verifyRoundingRefusal(raw,graph,proof,{closed=false}={}) {
-  const actual=local(raw,graph,checked(raw,graph,closed),proof)
+export function verifyRoundingRefusal(raw,graph,proof,{closed=false,degreeMode}={}) {
+  const actual=local(raw,graph,checked(raw,graph,closed,degreeMode),proof)
   if (!isDeepStrictEqual(actual,proof)) throw new Error('projection witness mismatch')
   return actual
 }

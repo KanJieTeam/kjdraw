@@ -129,11 +129,11 @@ function boundaryJoins(graph,vertices,boundary) {
   return joins
 }
 
-export function auditRegion(request,result) {
+export function auditRegion(request,result,{degreeMode}={}) {
   const raw=inputs(request,result),graph=result.network
-  const network=auditNetwork(raw,graph,{closed:true})
+  const network=auditNetwork(raw,graph,{closed:true,degreeMode})
   verifyDisks(network.angles)
-  verifyDisplacement(raw,graph,network)
+  verifyDisplacement(raw,graph,network,{degreeMode})
   verifyOrder(raw,graph,network)
   verifyRotation(raw,graph,network)
   verifySections(raw,graph,network)

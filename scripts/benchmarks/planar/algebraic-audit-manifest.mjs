@@ -6,7 +6,7 @@ import {createHash} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 
 const offline=[
-  'network-audit','audit-geometry','audit-faces','audit-angle','audit-topology',
+  'network-audit','audit-geometry','audit-faces','audit-angle','audit-degrees','audit-topology',
   'audit-section-proof','audit-disk-proof','audit-distance-proof',
   'audit-order-events','audit-order-proof',
   'audit-rotation-rays','audit-rotation-proof',
