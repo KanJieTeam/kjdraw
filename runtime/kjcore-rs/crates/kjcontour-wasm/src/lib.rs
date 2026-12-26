@@ -1097,7 +1097,7 @@ fn local_geometry(
     mut request: Request,
     moving_offset: Option<f64>,
     origin: [f64; 2],
-    allow_reverse: bool,
+    may_flip_path: bool,
 ) -> Result<ResultGeometry, String> {
     let eps = request.tolerance;
     for vertices in &mut request.contours {
@@ -1153,7 +1153,7 @@ fn local_geometry(
         // A single CAD outline has no hole ambiguity: clockwise input describes
         // the same filled region. Multiple boundaries use explicit outer/hole
         // winding and are checked against their actual nesting below.
-        if allow_reverse && plines.len() == 1 {
+        if may_flip_path && plines.len() == 1 {
             let area = source_area(&plines[0], moving_offset.is_some());
             if area < 0. {
                 plines[0].invert_direction_mut();
