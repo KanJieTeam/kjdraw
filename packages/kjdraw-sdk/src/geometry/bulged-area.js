@@ -18,9 +18,50 @@ function series(n, d, unit, area) {
         sum + error
     ];
 }
+const filterUnit = 1n << 84n;
+const anchors = [];
+const coefficients = [];
+function anchor(k) {
+    const cached = anchors[k];
+    if (cached) return cached;
+    const unit = 1n << 128n;
+    if (!coefficients.length) {
+        coefficients.push(unit / 3n, unit / 15n);
+        for(let n = 1; n < 96; n++){
+            const m = BigInt(2 * n + 4);
+            coefficients.push(coefficients[n] * m / (m + 1n));
+        }
+    }
+    const a = Array(14).fill(0n), j = BigInt(k);
+    for(let n = 96; n >= 0; n--){
+        for(let i = 13; i > 0; i--)a[i] = a[i - 1] + (j * a[i] >> 6n);
+        a[0] = coefficients[n] + (j * a[0] >> 6n);
+    }
+    const translated = a.map((value)=>value >> 44n);
+    anchors[k] = translated;
+    return translated;
+}
+function filter(u, v) {
+    const t = filterUnit * u / (u + v);
+    if (!t) return filterUnit / 3n;
+    const k = t + (1n << 77n) >> 78n;
+    const z = t - (k << 78n);
+    const a = anchor(Number(k));
+    let value = a[13];
+    for(let i = 12; i >= 0; i--)value = a[i] + (value * z >> 84n);
+    return value;
+}
 function coefficient(b, unit, quarterPi) {
     const [m, e] = dyadic(b);
     const n = m << BigInt(Math.max(0, e)), d = 1n << BigInt(Math.max(0, -e));
+    if (unit === filterUnit && b <= 1) {
+        const h = filter(n * n, d * d);
+        return [
+            m * (h - 7n),
+            m * (h + 7n),
+            e
+        ];
+    }
     if (b <= 0.5) {
         const [lo, hi] = series(n, d, unit, true);
         return [
@@ -30,6 +71,16 @@ function coefficient(b, unit, quarterPi) {
         ];
     }
     const [p, q] = quarterPi();
+    if (unit === filterUnit) {
+        const u = n * n, v = d * d;
+        const h = filter(v, u), sum = u + v;
+        const circle = sum * sum, den = 4n * u * v, adjust = 4n * n * v * d;
+        return [
+            (p * circle - adjust * (h + 7n)) / den,
+            (q * circle - adjust * (h - 7n) + den - 1n) / den,
+            0
+        ];
+    }
     let low, high;
     if (b >= 2) {
         const [lo, hi] = series(d, n, unit, false);
@@ -50,32 +101,42 @@ function coefficient(b, unit, quarterPi) {
 }
 export function bulgedArea(points, bulges) {
     let grid = 0;
-    const coordinates = points.map(([x, y])=>{
-        const [a, i] = dyadic(x), [b, j] = dyadic(y);
-        grid = Math.min(grid, i, j);
-        return [
-            a,
-            i,
-            b,
-            j
-        ];
-    });
-    const scaled = coordinates.map(([x, i, y, j])=>[
-            x << BigInt(i - grid),
-            y << BigInt(j - grid)
-        ]);
+    for (const [x, y] of points){
+        if (!Number.isInteger(x)) grid = Math.min(grid, dyadic(x)[1]);
+        if (!Number.isInteger(y)) grid = Math.min(grid, dyadic(y)[1]);
+    }
+    function scale(value) {
+        if (!grid) return BigInt(value);
+        const [m, e] = dyadic(value);
+        return m << BigInt(e - grid);
+    }
     const weights = new Map();
     let twice = 0n;
-    for(let i = 0; i < scaled.length; i++){
-        const [x, y] = scaled[i], [u, v] = scaled[(i + 1) % scaled.length];
+    let x = scale(points[0][0]), y = scale(points[0][1]);
+    for(let i = 0; i < points.length; i++){
+        const point = points[(i + 1) % points.length];
+        const u = scale(point[0]), v = scale(point[1]);
         twice += x * v - y * u;
-        const b = bulges[i], key = Math.abs(b);
+        const b = bulges[i];
         if (!Number.isFinite(b)) throw new KJValidationError('Expected a finite arc bulge');
-        if (!b) continue;
-        const chord2 = (x - u) ** 2n + (y - v) ** 2n;
-        weights.set(key, (weights.get(key) ?? 0n) + (b < 0 ? -chord2 : chord2));
+        if (b) {
+            const dx = u - x, dy = v - y;
+            const chord2 = dx * dx + dy * dy, key = Math.abs(b);
+            weights.set(key, (weights.get(key) ?? 0n) + (b < 0 ? -chord2 : chord2));
+        }
+        x = u;
+        y = v;
     }
-    for(let bits = 96; bits <= 6144; bits *= 2){
+    for (const bits of [
+        84,
+        96,
+        192,
+        384,
+        768,
+        1536,
+        3072,
+        6144
+    ]){
         const unit = 1n << BigInt(bits);
         let pi;
         function quarterPi() {
