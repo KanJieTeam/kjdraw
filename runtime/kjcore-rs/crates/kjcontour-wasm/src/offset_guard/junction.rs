@@ -246,6 +246,81 @@ fn topology(
     }
 }
 
+// Replace one endpoint of a positive minor arc while preserving its
+// radius. Account for the displacement of the entire supporting circle,
+// including roundoff in the two center calculations.
+fn refit_minor(
+    old: [Point; 2],
+    new: [Point; 2],
+    bulge: f64,
+    extension: f64,
+    eps: f64,
+) -> Option<(f64, f64)> {
+    let circle = |[a, b]: [Point; 2], k: f64| {
+        let chord_normal = [a[1] - b[1], b[0] - a[0]];
+        let mid = combine(a, 0.5, b, 0.5);
+        let center = combine(mid, 1., chord_normal, (1. - k * k) / (4. * k));
+        (center, norm(a, b) * (1. + k * k) / (4. * k))
+    };
+    let (center, radius) = circle(old, bulge);
+    let half = 0.5 * norm(new[0], new[1]);
+    if half <= eps || half >= radius || radius <= 4. * eps {
+        return None;
+    }
+    let k = half / (radius + ((radius - half) * (radius + half)).sqrt());
+    if !(k > 0. && k < 1.) {
+        return None;
+    }
+    let (other, r) = circle(new, k);
+    let scale = radius + center[0].abs() + center[1].abs();
+    let roundoff = 128. * f64::EPSILON * scale / k.min(bulge);
+    // A short tangent extension also replaces the segment between the
+    // two joins. Its sagitta is bounded by the squared chord over radius.
+    let charge =
+        4. * (norm(center, other) + (radius - r).abs()) + extension * extension / radius + roundoff;
+    (charge.is_finite() && charge <= eps).then_some((k, charge))
+}
+
+// p -> a and b -> q flank the vanishing straight side a -> b.
+// Exactly one neighbor is a circular arc. A reversed side requires
+// a unique intersection on the two finite neighbors. Near coincidence,
+// keep the miter and charge the short tangent span to the arc instead.
+fn clip_side(
+    [p, a, b, q]: [Point; 4],
+    [left, right]: [f64; 2],
+    reversed: bool,
+    eps: f64,
+    level: &mut u8,
+) -> Option<(Point, f64, f64)> {
+    let span = norm(a, b);
+    let (touch, extension) = if span <= 2. * eps {
+        (if left > 0. { b } else { a }, span)
+    } else {
+        if !reversed {
+            return None;
+        }
+        let vertex = |p: Point, b: f64| crate::PlineVertex::new(p[0], p[1], b);
+        let hits = events_with_level(
+            vertex(p, left),
+            vertex(a, 0.),
+            vertex(b, right),
+            vertex(q, 0.),
+            level,
+        )
+        .ok()?;
+        let &[point] = hits.as_slice() else {
+            return None;
+        };
+        (point, 0.)
+    };
+    let (bulge, charge) = if left > 0. {
+        refit_minor([p, a], [p, touch], left, extension, eps)?
+    } else {
+        refit_minor([b, q], [touch, q], right, extension, eps)?
+    };
+    Some((touch, bulge, charge))
+}
+
 fn build(
     outer: &Polyline,
     inner: &[&Polyline],
@@ -341,8 +416,16 @@ fn build(
                 if width > 3. * d || (!wide && (width - 2. * d).abs() > 0.02 * d) {
                     continue;
                 }
-                let facing = |k: usize, q: Point| {
-                    cross(arcs[prev(k)].inward_end, q) < 0. && cross(q, arcs[k].inward_start) < 0.
+                // A convex corner also passes both half-plane tests in
+                // the cone opposite its inward normals. Only a reflex
+                // line corner can contribute an inward joining fillet.
+                let mut facing = |k: usize, q: Point| {
+                    let (a, b) = edges[prev(k)];
+                    cross(arcs[prev(k)].inward_end, q) < 0.
+                        && cross(q, arcs[k].inward_start) < 0.
+                        && (a.bulge != 0.
+                            || b.bulge != 0.
+                            || crate::turn(a, b, edges[k].1, level).is_lt())
                 };
                 let dir = [b[0] - a[0], b[1] - a[1]];
                 if !facing(i, dir) || !facing(j, [-dir[0], -dir[1]]) {
@@ -420,7 +503,8 @@ fn build(
                 // parallels is on the bisector of their unit normals.
                 let v = arcs[i].inward_start;
                 let den = 1. + u[0] * v[0] + u[1] * v[1];
-                if den < 0.5 {
+                // Bound the miter displacement by sqrt(5) times the offset.
+                if den < 0.4 {
                     return None;
                 }
                 let p = pt(i);
@@ -512,11 +596,58 @@ fn build(
         joints[k].push((tip, k2));
         next[k] = to;
     }
-    // A pair of convex miters may consume an entire straight edge.
-    // Reject a reversed or collapsed segment before assembling cycles.
+    let mut seen = vec![false; n];
     if mixed {
+        let world = |p: Point| [p[0] + origin[0], p[1] + origin[1]];
+        // A convex miter can pass the smooth join at the other end of
+        // a short side. Clip its neighboring arc and line to each other
+        // before tracing the cycles. Never bypass a fillet or a neck.
         for (i, &pair) in edges.iter().enumerate() {
-            if pair.0.bulge != 0. {
+            if pair.0.bulge != 0. || !joints[i].is_empty() {
+                continue;
+            }
+            let k = prev(i);
+            let j = next[i];
+            let a = arcs[i].a;
+            let b = arcs[j].a;
+            let e = Edge::new(pair).ok()?;
+            let length = (b[0] - a[0]) * e.ux + (b[1] - a[1]) * e.uy;
+            if length > eps && norm(world(a), world(b)) > eps {
+                continue;
+            }
+            if next[k] != i
+                || !joints[k].is_empty()
+                || seen[k]
+                || seen[j]
+                || pairs[i].is_some()
+                || pairs[j].is_some()
+            {
+                return None;
+            }
+            let left = arcs[k].bulge;
+            let right = arcs[j].bulge;
+            if (left == 0.) == (right == 0.) {
+                return None;
+            }
+            let (smooth, corner) = if left > 0. { (i, j) } else { (j, i) };
+            if norm(arcs[prev(smooth)].inward_end, arcs[smooth].inward_start) > 1e-5
+                || cross(arcs[prev(corner)].inward_end, arcs[corner].inward_start) <= 0.
+            {
+                return None;
+            }
+            let p = arcs[k].a;
+            let q = joints[j].first().map_or(arcs[next[j]].a, |v| v.0);
+            let (touch, bulge, charge) =
+                clip_side([p, a, b, q], [left, right], length < 0., eps, level)?;
+            arcs[if left > 0. { k } else { j }].bulge = bulge;
+            cost += charge;
+            arcs[j].a = touch;
+            next[k] = j;
+            seen[i] = true;
+        }
+        // Both ends of the same flat cap may have moved during clipping.
+        for (i, &pair) in edges.iter().enumerate() {
+            if pair.0.bulge != 0. || seen[i] {
                 continue;
             }
             let e = Edge::new(pair).ok()?;
@@ -531,7 +662,6 @@ fn build(
     if cost > eps {
         return None;
     }
-    let mut seen = vec![false; n];
     let mut rings = Vec::new();
     for i in 0..n {
         if seen[i] {
@@ -666,8 +796,25 @@ fn certify(
 
 #[cfg(test)]
 mod tests {
-    use super::{arc_bounds, separated};
+    use super::{arc_bounds, clip_side, norm, separated};
     use crate::PlineVertex;
+
+    #[test]
+    fn disappearing_side_needs_a_unique_finite_hit_and_a_bounded_refit() {
+        let k = 2.0_f64.sqrt() - 1.;
+        let eps = 1e-7;
+        let clip = |b, q| clip_side([[1., 0.], [0., 1.], b, q], [k, 0.], true, eps, &mut 0);
+        let (hit, bulge, charge) = clip([0.6, 1.], [0.6, 0.]).unwrap();
+        assert!(norm(hit, [0.6, 0.8]) < 1e-14);
+        assert!((bulge - (0.8_f64.atan2(0.6) / 4.).tan()).abs() < 1e-14);
+        assert!(charge > 0. && charge < eps);
+        // The supporting line reaches the arc beyond its finite segment.
+        assert!(clip([0.6, 1.], [0.6, 0.9]).is_none());
+        // Two distinct crossings cannot determine the surviving join.
+        assert!(clip([0., 1.2], [1.2, 0.]).is_none());
+        // A nearby miter off the tangent would change the support too much.
+        assert!(clip([0., 1. + eps], [0., 0.]).is_none());
+    }
 
     #[test]
     fn chord_boxes_keep_tangencies_and_ignore_only_strictly_separate_arcs() {
