@@ -36,7 +36,7 @@ function baseline(raw,graph,network) {
   return {points,bulges}
 }
 
-function saturate(raw,graph,base) {
+export function restoreBulges(raw,graph,base) {
   return graph.edges.map(({uses:[{source,reverse}]},i)=>{
     const r=raw[source],turn=Array.isArray(r)?Math.sign(r[2]):r.clockwise?-1:1
     return base.bulges[i] || (turn?(reverse?-turn:turn)*Number.MIN_VALUE:0)
@@ -89,14 +89,23 @@ function checkObstruction(graph,base,witness,block,initial) {
 function inspect(raw,graph,network,{witness,base,block,assignment,bulges}) {
   ensure(supportsRecovery(witness),'unsupported recovery refusal')
   const distance=verifyRecoveryBase(raw,graph,network,base)
-  const initial=saturate(raw,graph,base)
+  const initial=restoreBulges(raw,graph,base)
   const fixed=checkObstruction(graph,base,witness,block,initial)
   verifyAssignment(base.points,assignment)
   if (assignment.kind==='crowded') {
     ensure(bulges===null && block?.kind==='collision','invalid crowded recovery')
     return {status:'crowded',fixed}
   }
-  const points=assignment.points,candidate={points,bulges}
+  const {status,...details}=inspectRecoveryImage(raw,graph,network,base,
+    {points:assignment.points,bulges},distance,initial)
+  ensure(status!=='certified' || details.moved || !block,'contradictory recovery obstruction')
+  return {status,fixed:details.moved===0?'certified':fixed,...details}
+}
+
+// Both coordinate budgets use identical arc, embedding, tangent and
+// drift checks. The caller proves the coordinate budget separately.
+export function inspectRecoveryImage(raw,graph,network,base,candidate,distance,initial) {
+  const {points,bulges}=candidate
   ensure(Array.isArray(bulges) && bulges.length===base.bulges.length,'missing recovery bulge')
   for (const [i,b] of base.bulges.entries()) {
     if (!b) ensure(bulges[i]===initial[i],'incorrect underflow or straight recovery')
@@ -107,16 +116,15 @@ function inspect(raw,graph,network,{witness,base,block,assignment,bulges}) {
     embedding=auditRoundedEmbedding(graph,candidate)
   } catch (error) {
     // A rejected assignment is never a proof against other assignments.
-    return {status:'unresolved',fixed,reason:failure(error)}
+    return {status:'unresolved',reason:failure(error)}
   }
   const moved=points.reduce((n,[x,y],i)=>n+Number(x!==base.points[i][0] || y!==base.points[i][1]),0)
-  ensure(moved || !block,'contradictory recovery obstruction')
   const changed=bulges.reduce((n,b,i)=>n+Number(b!==base.bulges[i]),0)
   const labels=tangentLabels(raw,graph,network,candidate)
   verifyTangentLabels(raw,graph,network,candidate,labels)
   const tangents=same(labels.before,labels.after)?'preserved':'changed'
   const drift=recoveryDrift(graph,base,candidate,distance.upper)
-  return {status:'certified',fixed:moved?fixed:'certified',moved,changed,tangents,
+  return {status:'certified',moved,changed,tangents,
     drift,topology:embedding.topology}
 }
 
@@ -128,7 +136,7 @@ export function recoverVerified(raw,graph,network,witness) {
   let block=obstruction(graph,base,witness)
   let assignment=assignVertices(base.points),bulges=null
   if (assignment.kind==='assigned') {
-    const initial=saturate(raw,graph,base)
+    const initial=restoreBulges(raw,graph,base)
     const tried=new Set()
     function inspectPair(edges) {
       if (block || witness.reason!=='rounded non-vertex contact') return
