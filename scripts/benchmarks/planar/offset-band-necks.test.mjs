@@ -110,8 +110,45 @@ test('a 52-arc band keeps its positive gaps on the world grid', async () => {
   assert.deepEqual(extraArcContacts(out.contours), [])
 })
 
-test('a recognized band over the construction budget cannot silently close a gap', async () => {
-  const { contours } = fixture(64, 1, 0, 99_000_000, true)
+function staggered(n, splits) {
+  const sample = fixture(n, 1, 0, 99_000_000, true)
+  const vertices = sample.contours[0].vertices
+  for (let i = 0; i < splits; i++) {
+    const at = 3*i
+    const [{point:[x,y],bulge:k},{point:[z,w]}] = vertices.slice(at,at+2)
+    const point = [(x+z)/2+k*(w-y)/2,(y+w)/2-k*(z-x)/2,0]
+    const bulge = k/(1+Math.hypot(1,k))
+    vertices.splice(at,1,{point:vertices[at].point,bulge},{point,bulge})
+  }
+  return sample
+}
+
+for (const [n,splits,size,count] of [[64,0,132,22],[116,0,236,39],[468,2,942,156]]) {
+  test(`a ${size}-arc band preserves the gaps at one step below closure`, async () => {
+    const { contours, necks } = staggered(n,splits)
+    assert.equal(contours.reduce((sum,c) => sum+c.vertices.length, 0), size)
+    const d = next(15,-1)
+    let cuts = 0
+    for (const [a,b] of necks) {
+      const dx = lift(a[0]) - lift(b[0])
+      const dy = lift(a[1]) - lift(b[1])
+      const gap = dx*dx + dy*dy - 4n*lift(d)**2n
+      assert.notEqual(gap, 0n)
+      if (gap < 0n) cuts++
+    }
+    assert.equal(cuts, count)
+    const out = await compute({ operation:'offset', distance:-d, tolerance:1e-7, contours })
+    assert.equal(out.contours.length, cuts)
+    assert.equal(out.contours.filter(c => c.hole).length, 0)
+    const points = out.contours.flatMap(c => c.vertices.map(v => String(v.point)))
+    assert.equal(new Set(points).size, points.length)
+    assert.deepEqual(extraArcContacts(out.contours), [])
+  })
+}
+
+test('a 943-arc band over the candidate budget cannot silently close a gap', async () => {
+  const { contours } = staggered(468,3)
+  assert.equal(contours.reduce((sum,c) => sum+c.vertices.length, 0), 943)
   await assert.rejects(
     compute({ operation: 'offset', distance: -next(15, -1), tolerance: 1e-7, contours }),
     /Cannot preserve the offset contacts of a closed band/,

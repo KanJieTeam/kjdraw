@@ -824,7 +824,7 @@ fn simple(
     level: &mut u8,
     origin: [f64; 2],
 ) -> Result<Rings, String> {
-    if distance < 0. && input.len() == 2 {
+    if distance < 0. && input.len() >= 2 {
         if let Some(band) =
             arc_chain::junction::band(input, -distance, eps, origin, level, |level| {
                 simple_other(input, distance, eps, level, origin)

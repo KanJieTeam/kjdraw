@@ -4,6 +4,9 @@
 use super::*;
 use crate::{arrangement, arrangement_events::events_with_level};
 
+const CROSS_RING_PAIRS: usize = 250_000;
+const CANDIDATE_PAIRS: usize = 4_000_000;
+
 fn cross(u: Point, v: Point) -> f64 {
     u[0] * v[1] - u[1] * v[0]
 }
@@ -80,13 +83,13 @@ pub(super) fn erode(
     origin: Point,
     level: &mut u8,
 ) -> Option<Rings> {
-    build(p, None, d, eps, origin, level, &mut Band::Absent)
+    build(p, &[], d, eps, origin, level, &mut Band::Absent)
 }
 
 enum Band {
     Absent,
     Matched,
-    Check(usize, Vec<Point>),
+    Check(Topology),
 }
 
 pub(in crate::offset_guard) fn band(
@@ -97,47 +100,162 @@ pub(in crate::offset_guard) fn band(
     level: &mut u8,
     fallback: impl FnOnce(&mut u8) -> Result<Rings, String>,
 ) -> Option<Result<Rings, String>> {
-    let (outer, hole) = if crate::stable_area(&input[0]) > 0. {
-        (&input[0], &input[1])
-    } else {
-        (&input[1], &input[0])
-    };
-    if crate::stable_area(outer) <= 0. || crate::stable_area(hole) >= 0. || hole.vertex_count() < 3
-    {
-        return None;
+    let mut outer = None;
+    let mut holes = Vec::new();
+    for ring in input {
+        if crate::stable_area(ring) > 0. {
+            if outer.replace(ring).is_some() {
+                return None;
+            }
+        } else {
+            if ring.vertex_count() < 3 {
+                return None;
+            }
+            holes.push(ring);
+        }
     }
     let mut matched = Band::Absent;
-    let output = build(outer, Some(hole), d, eps, origin, level, &mut matched);
+    let output = build(outer?, &holes, d, eps, origin, level, &mut matched);
     // Once the complete ring of opposed tips is known, an unchecked
     // fallback could turn a positive gap into a contact.
     let candidate = match matched {
         Band::Absent => return None,
         Band::Matched => output,
-        Band::Check(cuts, tips) => fallback(level)
+        Band::Check(topology) => fallback(level)
             .ok()
-            .and_then(|rings| certify(rings, true, cuts, tips, origin, eps, level)),
+            .and_then(|rings| certify(rings, topology, origin, eps, level)),
     };
     Some(candidate.ok_or_else(|| "Cannot preserve the offset contacts of a closed band".into()))
 }
 
+struct Topology {
+    parts: usize,
+    holes: usize,
+    contacts: Vec<Point>,
+    keep: Vec<bool>,
+}
+
+// Boundary cycles form the dual graph. Removing a neck joins two
+// complementary regions or, if they are connected already, splits
+// material. A point contact on a bridge does not open a passage:
+// leave its two cycles separate to avoid a self-touching walk.
+fn topology(
+    pairs: &[Option<usize>],
+    face: &[usize],
+    count: usize,
+    pt: impl Fn(usize) -> Point,
+    d: f64,
+    origin: Point,
+) -> Topology {
+    let mut graph = vec![Vec::new(); count];
+    let mut cuts = 0;
+    let mut exact = vec![false; pairs.len()];
+    let mut contacts = Vec::new();
+    let de = difference(d, 0.);
+    let d2 = de.product(&de);
+    for (i, partner) in pairs.iter().enumerate() {
+        let Some(j) = *partner else {
+            continue;
+        };
+        if i >= j {
+            continue;
+        }
+        let (a, b) = (pt(i), pt(j));
+        let delta = [
+            difference(b[0] * 0.5, a[0] * 0.5),
+            difference(b[1] * 0.5, a[1] * 0.5),
+        ];
+        let gap = Expansion::norm2(&delta).plus(&d2, -1.).value();
+        if gap > 0. {
+            continue;
+        }
+        cuts += 1;
+        if gap == 0. {
+            exact[i] = true;
+            let q = combine(a, 0.5, b, 0.5);
+            contacts.push([q[0] + origin[0], q[1] + origin[1]]);
+        }
+        let (a, b) = (face[i], face[j]);
+        graph[a].push((b, i));
+        graph[b].push((a, i));
+    }
+    // Depth is bounded by the input ring count. Use the edge ID for
+    // the parent test: parallel cuts between the same faces are common.
+    fn dfs(
+        root: usize,
+        parent: usize,
+        graph: &[Vec<(usize, usize)>],
+        seen: &mut [usize],
+        depth: usize,
+        bridges: &mut Vec<usize>,
+    ) -> usize {
+        seen[root] = depth;
+        let mut low = depth;
+        for &(other, id) in &graph[root] {
+            if id == parent {
+                continue;
+            }
+            if seen[other] != 0 {
+                low = low.min(seen[other]);
+            } else {
+                let child = dfs(other, id, graph, seen, depth + 1, bridges);
+                if child > depth {
+                    bridges.push(id);
+                }
+                low = low.min(child);
+            }
+        }
+        low
+    }
+    let mut seen = vec![0; count];
+    let mut bridges = Vec::new();
+    let mut regions = 0;
+    for id in 0..count {
+        if seen[id] == 0 {
+            regions += 1;
+            dfs(id, usize::MAX, &graph, &mut seen, 1, &mut bridges);
+        }
+    }
+    let mut keep = vec![false; pairs.len()];
+    let mut holes = regions - 1;
+    for id in bridges {
+        if exact[id] {
+            keep[id] = true;
+            keep[pairs[id].unwrap()] = true;
+            holes += 1;
+        }
+    }
+    Topology {
+        parts: 1 + cuts + regions - count,
+        holes,
+        contacts,
+        keep,
+    }
+}
+
 fn build(
     outer: &Polyline,
-    inner: Option<&Polyline>,
+    inner: &[&Polyline],
     d: f64,
     eps: f64,
     origin: Point,
     level: &mut u8,
     matched: &mut Band,
 ) -> Option<Rings> {
-    let band = inner.is_some();
+    let band = !inner.is_empty();
     let mid = outer.vertex_count();
-    let n = mid + inner.map_or(0, |q| q.vertex_count());
+    let n = mid + inner.iter().map(|q| q.vertex_count()).sum::<usize>();
     if n < 6 || (!band && n > 48) {
         return None;
     }
     let mut edges: Vec<_> = outer.iter_segments().collect();
-    if let Some(q) = inner {
+    let mut face = vec![0; mid];
+    let mut previous: Vec<_> = (0..n).map(|i| i.saturating_sub(1)).collect();
+    previous[0] = mid - 1;
+    for (index, q) in inner.iter().enumerate() {
+        previous[edges.len()] = edges.len() + q.vertex_count() - 1;
         edges.extend(q.iter_segments());
+        face.resize(edges.len(), index + 1);
     }
     if edges.iter().any(|(v, _)| v.bulge <= 0. || v.bulge > 1.) {
         return None;
@@ -170,83 +288,90 @@ fn build(
             inward_end: v,
         });
     }
-    // Flatten the two edge lists without joining their cycles.
-    // Branch closures will swap successors only at matched tips.
-    let prev = |i: usize| {
-        if i == 0 {
-            mid - 1
-        } else if i == mid {
-            n - 1
-        } else {
-            i - 1
-        }
-    };
+    // Keep the independent cycles until a cut exchanges successors.
+    let prev = |i: usize| previous[i];
     let pt = |i: usize| [edges[i].0.x, edges[i].0.y];
     let mut pairs = vec![None; n];
-    for i in 0..n {
-        for j in i + 1..n {
-            if prev(j) == i || prev(i) == j {
-                continue;
+    // Complete a partially matched band without disturbing its near-critical pairs.
+    // The second pass only considers unpaired tips in the local neighborhood.
+    // As in the first pass, both tips must face each other and the matching
+    // must be unique. The parallel fillets below also have to fit both normal cones.
+    for wide in [false, true] {
+        if wide
+            && (!band
+                || pairs.iter().all(Option::is_none)
+                || pairs[mid..].iter().all(Option::is_some))
+        {
+            break;
+        }
+        let fixed: Vec<_> = pairs.iter().map(Option::is_some).collect();
+        for i in 0..n {
+            for j in i + 1..n {
+                if prev(j) == i || prev(i) == j || fixed[i] || fixed[j] {
+                    continue;
+                }
+                let (a, b) = (pt(i), pt(j));
+                if (a[0] - b[0]).abs() > 3. * d || (a[1] - b[1]).abs() > 3. * d {
+                    continue;
+                }
+                // This filter only selects a local construction. The
+                // exact squared gap below determines the event type.
+                let width = norm(a, b);
+                if width > 3. * d || (!wide && (width - 2. * d).abs() > 0.02 * d) {
+                    continue;
+                }
+                let facing = |k: usize, q: Point| {
+                    cross(arcs[prev(k)].inward_end, q) < 0. && cross(q, arcs[k].inward_start) < 0.
+                };
+                let dir = [b[0] - a[0], b[1] - a[1]];
+                if !facing(i, dir) || !facing(j, [-dir[0], -dir[1]]) {
+                    continue;
+                }
+                if pairs[i].is_some() || pairs[j].is_some() {
+                    return None;
+                }
+                pairs[i] = Some(j);
+                pairs[j] = Some(i);
             }
-            let (a, b) = (pt(i), pt(j));
-            if (a[0] - b[0]).abs() > 3. * d || (a[1] - b[1]).abs() > 3. * d {
-                continue;
-            }
-            // This filter only selects a local construction. The
-            // exact squared gap below determines the event type.
-            if (norm(a, b) - 2. * d).abs() > 0.02 * d {
-                continue;
-            }
-            let facing = |k: usize, q: Point| {
-                cross(arcs[prev(k)].inward_end, q) < 0. && cross(q, arcs[k].inward_start) < 0.
-            };
-            let dir = [b[0] - a[0], b[1] - a[1]];
-            if !facing(i, dir) || !facing(j, [-dir[0], -dir[1]]) {
-                continue;
-            }
-            if pairs[i].is_some() || pairs[j].is_some() || (band && (i < mid) == (j < mid)) {
-                return None;
-            }
-            pairs[i] = Some(j);
-            pairs[j] = Some(i);
         }
     }
-    if pairs.iter().flatten().count() < 4 || (band && pairs[mid..].iter().any(Option::is_none)) {
+    if pairs.iter().flatten().count() < 4 {
         return None;
+    }
+    // A CAD export can split a smooth arc across several vertices.
+    // Require every unmatched hole join to fit the same local smooth
+    // construction as an outer join. Check the full cost below.
+    if band {
+        let mut opposed = vec![0; inner.len() + 1];
+        for i in mid..n {
+            if pairs[i].is_some() {
+                opposed[face[i]] += 1;
+            } else if norm(arcs[prev(i)].b, arcs[i].a) > 1e-5 * d {
+                return None;
+            }
+        }
+        if opposed[1..].iter().any(|&n| n < 3) {
+            return None;
+        }
     }
     *level = (*level).max(3);
     if band {
         *matched = Band::Matched;
-        // Above the direct construction limit, keep the ordinary
-        // offset only if it preserves the independently predicted cuts.
-        if n > 128 {
-            let mut cuts = 0;
-            let mut tips = Vec::new();
-            for (i, j) in pairs.iter().enumerate().skip(mid) {
-                let (a, b) = (pt(i), pt((*j)?));
-                let delta = [
-                    difference(b[0] * 0.5, a[0] * 0.5),
-                    difference(b[1] * 0.5, a[1] * 0.5),
-                ];
-                let de = difference(d, 0.);
-                let gap = Expansion::norm2(&delta).plus(&de.product(&de), -1.).value();
-                cuts += usize::from(gap <= 0.);
-                if gap == 0. {
-                    let center = combine(a, 0.5, b, 0.5);
-                    tips.push([center[0] + origin[0], center[1] + origin[1]]);
-                }
-            }
-            *matched = Band::Check(cuts, tips);
-            return None;
-        }
+    }
+    let topology = topology(&pairs, &face, inner.len() + 1, pt, d, origin);
+    // One parallel and at most two fillets per input arc. Bound
+    // all candidate pairs before the quadratic output checks. Only
+    // potentially overlapping boxes spend the separate event budget.
+    let max_edges = 3 * n;
+    if max_edges * (max_edges - 1) / 2 > CANDIDATE_PAIRS {
+        *matched = Band::Check(topology);
+        return None;
     }
     let mut joints = vec![Vec::new(); n];
     let mut next = vec![0; n];
     for j in 0..n {
         next[prev(j)] = j;
     }
-    let mut splits = 0;
-    let mut contacts = Vec::new();
     let mut sweep: f64 = 0.;
     let mut anchor: f64 = 0.;
     for i in 0..n {
@@ -261,6 +386,8 @@ fn build(
                 arcs[i].a = mid;
             } else if let Some(charge) = blend(&edges, &mut arcs, k, i, d, eps) {
                 cost = cost.max(charge);
+            } else if i >= mid {
+                return None;
             } else {
                 let v = arcs[i].inward_start;
                 let mid = unit(combine(u, 1., v, 1.));
@@ -278,10 +405,7 @@ fn build(
         let h = h2.value().sqrt();
         let de = difference(d, 0.);
         let gap = h2.plus(&de.product(&de), -1.).value();
-        let split = gap <= 0.;
-        if split && i < j {
-            splits += 1;
-        }
+        let split = gap <= 0. && !topology.keep[i];
         let z = if split { (-gap).sqrt() } else { gap / (h + d) };
         let normal = unit([b[0] - a[0], b[1] - a[1]]);
         let axis = [-normal[1], normal[0]];
@@ -296,9 +420,6 @@ fn build(
         let moved = z.max(shift(center[x], origin[x], z * dir[x].abs()) / dir[x].abs());
         let tip = combine(dir, moved, center, 1.);
         cost = cost.max(moved - z);
-        if gap == 0. && i < j {
-            contacts.push([tip[0] + origin[0], tip[1] + origin[1]]);
-        }
         if gap != 0. {
             for o in [[0., 0.], origin] {
                 let diff = |k: usize| {
@@ -383,34 +504,61 @@ fn build(
         }
         rings.push((r, area < 0., cost));
     }
-    certify(rings, band, splits, contacts, origin, eps, level)
+    certify(rings, topology, origin, eps, level)
+}
+
+// A minor circular arc projects onto its chord segment. Its maximum
+// displacement normal to the chord is |bulge| times the half-chord,
+// so the coordinate radii use the opposite chord components. Expand
+// every rounded operation outwards, even for subnormal intermediates.
+// Failure to bound either axis must take the full event path.
+fn arc_bounds(a: crate::PlineVertex, b: crate::PlineVertex) -> Option<[f64; 4]> {
+    let k = a.bulge.abs();
+    if k > 1. || ![a.x, a.y, b.x, b.y, k].iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    let radius = |u: f64, v: f64| {
+        let length = (u - v).abs().next_up();
+        let scaled = (length * k).next_up();
+        (scaled * 0.5).next_up()
+    };
+    let dx = radius(a.y, b.y);
+    let dy = radius(a.x, b.x);
+    let bounds = [
+        (a.x.min(b.x) - dx).next_down(),
+        (a.y.min(b.y) - dy).next_down(),
+        (a.x.max(b.x) + dx).next_up(),
+        (a.y.max(b.y) + dy).next_up(),
+    ];
+    bounds.iter().all(|v| v.is_finite()).then_some(bounds)
+}
+
+fn separated(a: Option<[f64; 4]>, b: Option<[f64; 4]>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => a[2] < b[0] || b[2] < a[0] || a[3] < b[1] || b[3] < a[1],
+        _ => false,
+    }
 }
 
 fn certify(
     rings: Rings,
-    band: bool,
-    splits: usize,
-    contacts: Vec<Point>,
+    topology: Topology,
     origin: Point,
     eps: f64,
     level: &mut u8,
 ) -> Option<Rings> {
-    // The first cut opens a band. Each further cut adds a component.
-    // Before any cut the original hole must remain.
-    let expected = if !band {
-        splits + 1
-    } else if splits == 0 {
-        2
-    } else {
-        splits
-    };
-    if rings.len() != expected
-        || rings.iter().filter(|r| r.1).count() != usize::from(band && splits == 0)
-    {
+    let Topology {
+        parts,
+        holes,
+        contacts,
+        ..
+    } = topology;
+    if rings.len() != parts + holes || rings.iter().filter(|r| r.1).count() != holes {
         return None;
     }
-    let mut written: Vec<Polyline> = Vec::new();
-    let mut budget = 250_000usize;
+    let mut written: Vec<(Polyline, Vec<Option<[f64; 4]>>)> = Vec::new();
+    let mut candidates = CANDIDATE_PAIRS;
+    let mut budget = CROSS_RING_PAIRS;
     for (p, _, cost) in &rings {
         let mut q = p.clone();
         let translation = crate::translate(&mut q, origin[0], origin[1]);
@@ -424,10 +572,15 @@ fn certify(
         {
             return None;
         }
-        for other in &written {
-            budget = budget.checked_sub(q.vertex_count() * other.vertex_count())?;
-            for (a, b) in q.iter_segments() {
-                for (c, d) in other.iter_segments() {
+        let boxes: Vec<_> = q.iter_segments().map(|(a, b)| arc_bounds(a, b)).collect();
+        for (other, other_boxes) in &written {
+            candidates = candidates.checked_sub(q.vertex_count() * other.vertex_count())?;
+            for ((a, b), &ab) in q.iter_segments().zip(&boxes) {
+                for ((c, d), &cd) in other.iter_segments().zip(other_boxes) {
+                    if separated(ab, cd) {
+                        continue;
+                    }
+                    budget = budget.checked_sub(1)?;
                     for point in events_with_level(a, b, c, d, level).ok()? {
                         if !contacts.contains(&point)
                             || ![[a.x, a.y], [b.x, b.y]].contains(&point)
@@ -439,12 +592,12 @@ fn certify(
                 }
             }
         }
-        written.push(q);
+        written.push((q, boxes));
     }
     for tip in contacts {
         if written
             .iter()
-            .flat_map(|r| r.iter_vertexes())
+            .flat_map(|(r, _)| r.iter_vertexes())
             .filter(|v| [v.x, v.y] == tip)
             .count()
             != 2
@@ -453,4 +606,45 @@ fn certify(
         }
     }
     Some(rings)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{arc_bounds, separated};
+    use crate::PlineVertex;
+
+    #[test]
+    fn chord_boxes_keep_tangencies_and_ignore_only_strictly_separate_arcs() {
+        let v = PlineVertex::new;
+        let upper = arc_bounds(v(-1., 0., -1.), v(1., 0., 0.));
+        let lower = |y| arc_bounds(v(-1., y, 1.), v(1., y, 0.));
+        // Chord intervals do not intersect. The two semicircles touch at (0,1).
+        assert!(!separated(upper, lower(2.)));
+        assert!(!separated(upper, lower(2f64.next_down())));
+        assert!(separated(upper, lower(2.00001)));
+        let axis = arc_bounds(v(0., -1., 1.), v(0., 1., 0.)).unwrap();
+        assert!(axis[0] <= -1. && axis[2] >= 1.);
+        let slanted = arc_bounds(v(0., 0., 0.5), v(4., -2., 0.)).unwrap();
+        assert!(slanted[0] <= -0.5 && slanted[1] <= -3. && slanted[2] >= 4.5 && slanted[3] >= 1.);
+    }
+
+    #[test]
+    fn boxes_round_outwards_or_fall_back() {
+        let v = PlineVertex::new;
+        let end = v(0., 0., 0.);
+        let tiny = f64::from_bits(1);
+        let bounds = arc_bounds(v(tiny, 0., tiny), end).unwrap();
+        assert!(bounds[1] < 0. && bounds[3] > 0.);
+        let large = arc_bounds(v(1e9, 2., 0.25), v(1e9, 2f64.next_up(), 0.)).unwrap();
+        assert!(large[0] < 1e9 && large[2] > 1e9);
+        for invalid in [
+            arc_bounds(v(1., 2., 1f64.next_up()), end),
+            arc_bounds(v(f64::MAX, 0., 1.), v(-f64::MAX, 0., 0.)),
+            arc_bounds(v(f64::NAN, 1., 0.), end),
+            arc_bounds(v(1., 0., f64::INFINITY), end),
+        ] {
+            assert!(invalid.is_none());
+            assert!(!separated(invalid, Some(large)));
+        }
+    }
 }

@@ -37,7 +37,7 @@ A separate local run covered 3,096 synthetic requests, including these trees. Al
 
 ## Closed bands
 
-The same environment flag enables 448 closed-band cases. Without it, the test runs 28 cases. Both modes also check a 52-arc band and both accepted and refused offsets beyond the direct construction limit.
+The same environment flag enables 448 closed-band cases. Without it, the test runs 28 cases. Both modes also check 52, 132, 236, 942 and 943 arcs, including a refusal above the direct construction budget.
 
 ```sh
 KJDRAW_STAGGERED_FULL=1 node --test scripts/benchmarks/planar/offset-band-necks.test.mjs
@@ -55,6 +55,44 @@ The check is specific to identified necks. Other synthetic tests with
 576 rotated, unequal-radius trees produced 403 checked results and
 173 explicit refusals. Refusals are kept separate.
 
-The constructor handles an outer boundary and a single hole, with up to 128 positive minor arcs in total after orientation. Every hole vertex must have a unique opposed tip on the outer boundary. Once the full set of pairs is identified, failure to preserve its topology causes an explicit refusal.
+The constructor handles one outer boundary and one or more holes, with up to 942 positive minor arcs in total after orientation. Each hole must have at least three paired tips. A smooth intermediate vertex can remain unpaired if its parallel arcs meet within the local construction budget. Two neighboring holes may share a neck. The matcher starts with tips facing each other whose separation differs from the target diameter by at most 0.02 times the offset distance. If only part of a band matches, a second pass looks for unique opposed partners among the remaining tips within three times the offset distance. These windows select a construction. The squared gap determines each actual closure. Once the full set of pairs is identified, failure to preserve its topology causes an explicit refusal.
 
-Above 128 arcs the general offset routine may still produce a candidate. Accept it only after independently counting the actual neck closures, checking component and hole counts, and testing the emitted rings for additional intersections or missing shared tips. The cross-ring check allows at most 250,000 candidate edge pairs.
+Each input arc produces one parallel and at most two joining arcs. The direct construction budgets 4,000,000 candidate pairs, including the worst case when every output arc needs comparison. For 942 input arcs this bound is 3,991,725 pairs. At 943 the bound reaches 4,000,206. Larger inputs can still use the general offset routine, subject to the same checks of the resulting rings, shared points and crossings.
+
+The limit on full cross-ring intersection tests remains 250,000. Only strictly separated bounding boxes can skip the test. A minor arc projects onto its chord segment. Its furthest normal displacement is the absolute bulge times half the chord length. Expand the chord box along each coordinate by the absolute bulge times half the other coordinate's chord difference, rounding every step outwards. A major arc, non-finite bound or overlapping box always requires the full test.
+
+## Multiple connected bands
+
+Run the default 76 cases or set the flag for the full set of 3,388. Both runs include 16 uneven bands with column spacings of 39.6 and 40.4. Another eight cases subdivide a hole arc before offsetting. Four cases exercise 146, 235, 258 and 288 arcs. The last two have over 250,000 cross-ring pairs before filtering.
+
+```sh
+node --test scripts/benchmarks/planar/offset-multi-band.test.mjs
+KJDRAW_MULTI_BAND_FULL=1 node --test scripts/benchmarks/planar/offset-multi-band.test.mjs
+```
+
+In a six-lobe example with two holes, offsetting by one binary64 step below 15 used to split the material into four components with two spurious shared points. Two necks were still open. The correct result has two components and no shared points.
+
+The constructor makes one graph vertex per boundary ring and an edge for each closing neck. An edge that connects previously separate regions of the complement opens a passage. A redundant edge splits the material. An exact contact that is a bridge in this graph keeps two simple rings touching at one point. The graph distinguishes parallel edges between the same pair of rings.
+
+The independent test starts with the lobes instead. It connects them across strictly open necks, counts components and computes holes from cycles, including the effect of exact contacts that close a cycle. It checks all shared points and all pairs of output arcs. The full fixtures include two to 63 holes, staggered and simultaneous events, three directions, two coordinate origins and alternating outer layers. Nesting is handled by the existing decomposition. These tests cover the identified necks of synthetic circular lobes. They do not establish support for mixed line and arc bands, ambiguous pairs or arbitrary offsets.
+
+## Checking the cross-ring bounds
+
+Run `python scripts/benchmarks/planar/check-arc-bounds.py` with Python 3.9+
+and a Rust compiler that supports `f64::next_up`. The script compiles
+the two bounding functions from the working tree. A second calculation
+uses the circle center and exact integer comparisons against the axis
+extrema. It checks signed bulges, subnormal inputs, adjacent coordinates
+and reversals. A local run checked 24,240 bounded arcs with 18,362
+interior or endpoint extrema, plus 704 ordered tangencies. Another
+4,104 inputs took the full event path because a finite minor-arc bound
+was unavailable.
+
+The 3,360 regular multi-band fixtures gave 676 matching results,
+2,612 refusals and 72 mismatches at `80b6ba5e`. With the new construction
+all 3,360 matched the topology and contact oracle. In a separate
+942-arc fixture, 3,933,914 cross-ring pairs required 624 full tests.
+The resulting 156 components passed the independent contact check.
+The 943-arc case exhausted the direct construction budget and the
+fallback was refused. These observations apply to the supplied
+fixtures only.
