@@ -84,7 +84,7 @@ function checkRust() {
     assert.ok(suites.length > 0, 'Missing Rust test summaries')
     for (const suite of suites) assert.ok(suite.slice(2).every(n => n === '0'), suite[0])
     counts[profile] = suites.reduce((total, suite) => total + Number(suite[1]), 0)
-    assert.ok(counts[profile] >= 83, 'Incomplete Rust suite in ' + profile)
+    assert.ok(counts[profile] >= 91, 'Incomplete Rust suite in ' + profile)
   }
   cargo('build', '-p', 'kjcore-wasm', '--target', 'wasm32-unknown-unknown', '--release')
   const rebuilt = readFileSync(join(target, 'wasm32-unknown-unknown/release/kjcore_wasm.wasm'))
@@ -148,7 +148,7 @@ function checkLab() {
 const sdkModules = checkSdk()
 const rustTests = checkRust()
 const nodeTests = {
-  precision: test('precision tests', 280, [
+  precision: test('precision tests', 315, [
     'adaptive-predicates', 'line-circle-precision', 'closest-circle-precision', 'precision-wasm-abi',
     'precision-mixed-scales', 'precision-exchange', 'precision-filter', 'precision-measure',
   ].map(name => 'tests/' + name + '.spec.mjs')),

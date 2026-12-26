@@ -368,7 +368,7 @@ function validateCoverage(records) {
 function pointCircleCases(rows) {
   const seen = new Set()
   const records = []
-  let contacts = 0, onLimit = 0, oneGateOnly = 0
+  let contacts = 0, onLimit = 0, oneGateOnly = 0, centralOverrides = 0, negativeZeros = 0
   for (const [i, { group, c, p, r, a, b, tag, hit, gap, height }] of rows.entries()) {
     const id = `${CC}/point-circle-${group}-${i}`
     assert.ok([c, p].every(v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite)), id)
@@ -376,11 +376,16 @@ function pointCircleCases(rows) {
     const key = diagnostic([c, p, r, a, b])
     assert.ok(!seen.has(key), 'Duplicate pair ' + id)
     seen.add(key)
+    negativeZeros += [...c, ...p].filter(x => Object.is(x, -0)).length
     assert.match(tag, /^(exact|(central|inner|outer)-(hit|miss))$/)
     assert.equal(hit, tag === 'exact' || tag.endsWith('-hit'), id)
-    if (tag.startsWith('inner-') || tag.startsWith('outer-')) {
-      assert.ok([gap, height].every(x => [-1, 0, 1].includes(x)), id)
-      assert.equal(hit, gap <= 0 && height <= 0, id)
+    assert.ok([gap, height].every(x => [-1, 0, 1].includes(x)), id)
+    const bothPass = gap <= 0 && height <= 0
+    if (tag.startsWith('central-')) {
+      // For d <= epsilon the radius check takes precedence over both gates.
+      if (hit !== bothPass) centralOverrides++
+    } else {
+      assert.equal(hit, bothPass, id)
       if ((gap <= 0) !== (height <= 0)) oneGateOnly++
       if (hit && (gap === 0 || height === 0)) onLimit++
     }
@@ -394,8 +399,8 @@ function pointCircleCases(rows) {
     records.push({ id: id + '-0', op: CC, args: [c, r, p, zero], options, expected })
     records.push({ id: id + '-1', op: CC, args: [p, zero, c, r], options, expected })
   }
-  assert.deepEqual({ pairs: seen.size, contacts, onLimit, oneGateOnly },
-    { pairs: 4838, contacts: 3104, onLimit: 192, oneGateOnly: 1519 })
+  assert.deepEqual({ pairs: seen.size, contacts, onLimit, oneGateOnly, centralOverrides, negativeZeros },
+    { pairs: 4838, contacts: 3104, onLimit: 192, oneGateOnly: 1519, centralOverrides: 106, negativeZeros: 192 })
   return records
 }
 
