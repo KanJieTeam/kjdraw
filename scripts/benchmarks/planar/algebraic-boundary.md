@@ -111,6 +111,30 @@ the unit cells between line barriers, and 320 mixed networks generated
 with seed 81293. Chromium also runs the 222 analytic cases outside the
 timing window.
 
+### Sparse network audit
+
+The supplemental offline checker in `algebraic-network-audit.mjs` accepts
+`auditNetwork(raw, graph, {sparse:true})`. The default exhaustive checker
+and the separately maintained comparison checker keep their original limits.
+
+For a line the sweep encloses all input segments on that support. For any
+arc it encloses the entire supporting circle, since even an unoccupied
+part can affect the ordering of an angular endpoint. The sweep compares
+quadratic radicals exactly, retains equal endpoints and visits the remaining
+pairs in their original order. The proof's `pairs` counts all support pairs.
+The added `sweep` record gives the selected axis, the number of closed
+interval overlaps on that axis and the candidate count after both axes.
+
+The opt-in mode allows at most 4,096 sources and 4,096 expanded spans,
+subject to 130,816 projected overlaps and separate three-million limits on
+vertex-span products, angular-source/span products and estimated cut work.
+Existing output and face-section budgets still apply. Exceeding a budget
+is inconclusive. These limits apply to independent verification only.
+
+```sh
+node --test scripts/benchmarks/planar/algebraic-audit-sparse.test.mjs
+```
+
 ## Center and radius inputs
 
 ```sh

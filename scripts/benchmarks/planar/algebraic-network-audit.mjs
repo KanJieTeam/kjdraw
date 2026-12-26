@@ -30,10 +30,11 @@ function phase(row,name) {
 }
 const phaseOrder=(a,b)=>sign(a.n*b.d-b.n*a.d)
 
-function read(raw,g,closed,degreeMode) {
+function read(raw,g,closed,degreeMode,sparse) {
+  const limit=sparse ? 4096 : 512
   ensure(g?.schema==='kjdraw.algebraic-network.v1' && Number.isInteger(g.exponent) &&
     Math.abs(g.exponent)<=4096,'network schema or exponent')
-  ensure(array(raw,512) && Array.isArray(g.sources) && raw.length===g.sources.length &&
+  ensure(array(raw,limit) && Array.isArray(g.sources) && raw.length===g.sources.length &&
     array(g.points,16384) && array(g.edges,16384) && array(g.walks,g.edges.length*2) &&
     array(g.faces,g.edges.length+1) && g.faces.length,'network shape or size')
   let base=g.exponent, arcs=0, spans=0
@@ -77,7 +78,7 @@ function read(raw,g,closed,degreeMode) {
       spans+=2
     }
   }
-  ensure(spans<=512 && spans*g.points.length<=3_000_000,'incidence budget')
+  ensure(spans<=limit && spans*g.points.length<=3_000_000 && spans*arcs<=3_000_000,'incidence budget')
   ensure(arcs?Array.isArray(g.angleBounds) && g.angleBounds.length===arcs:
     g.angleBounds===undefined || array(g.angleBounds,0),'angle bounds count')
   const lift=s=>integer(s)<<BigInt(g.exponent-base)
@@ -114,7 +115,69 @@ function checkCut(s,p) {
   }
 }
 
-function rebuild(raw,g,points,base,closed,degreeMode) {
+// Only the source data determines these intervals. For a line the
+// original rational endpoints enclose all occupied intervals. A circle
+// uses C +/- sqrt(rr)/d, even for a tiny trim: another angular endpoint
+// must be checked against the entire opposing circular support.
+function supportIntervals(s,y) {
+  if (s.d) return [point(s.cx,s.cy,s.d,-1n,-1n,s.rr),point(s.cx,s.cy,s.d,1n,1n,s.rr)]
+  let low=s.parts[0].lo,high=low
+  for (const part of s.parts) for (const p of [part.lo,part.hi]) {
+    if (axis(p,low,y)<0) low=p
+    if (axis(p,high,y)>0) high=p
+  }
+  return [low,high]
+}
+
+// Count one-dimensional overlaps first. The cheaper axis limits the
+// sweep to the old 512-source all-pairs budget. Open the interval
+// before closing an equal endpoint so tangencies always survive.
+function sparsePairs(supports) {
+  function plan(y) {
+    const spans=supports.map((s,id)=>({id,range:supportIntervals(s,y)}))
+    const ends=spans.map(s=>s.range[1]).sort((a,b)=>axis(a,b,y))
+    spans.sort((a,b)=>axis(a.range[0],b.range[0],y))
+    let closed=0,count=0
+    for (const [i,{range}] of spans.entries()) {
+      while (closed<i && axis(ends[closed],range[0],y)<0) closed++
+      count+=i-closed
+    }
+    return {y,spans,count}
+  }
+  const xPlan=plan(false),yPlan=plan(true)
+  const {y,spans,count}=xPlan.count<=yPlan.count?xPlan:yPlan
+  ensure(count<=512*511/2,'inconclusive: sparse sweep budget')
+  const other=(y?xPlan:yPlan).spans
+  const ranges=[]
+  for (const {id,range} of other) ranges[id]=range
+  const peers=supports.map(()=>[]),active=[]
+  let work=0,candidates=0
+  for (const {fixed,tips} of supports) work+=fixed.length*tips.length
+  ensure(work<=3_000_000,'inconclusive: sparse cut budget')
+  for (const current of spans) {
+    const i=current.id,[lo,hi]=ranges[i]
+    let alive=0
+    for (const prev of active) {
+      if (axis(prev.range[1],current.range[0],y)<0) continue
+      active[alive++]=prev
+      const j=prev.id,[a,b]=ranges[j]
+      if (axis(hi,a,!y)<0 || axis(b,lo,!y)<0) continue
+      const s=supports[i],t=supports[j]
+      work+=2*(s.parts.length+t.parts.length+s.tips.length+t.tips.length)
+      ensure(work<=3_000_000,'inconclusive: sparse cut budget')
+      peers[Math.max(i,j)].push(Math.min(i,j))
+      candidates++
+    }
+    active.length=alive
+    active.push(current)
+  }
+  // Keep the original root order so that the angular disks selected
+  // during refinement agree with the exhaustive proof.
+  for (const list of peers) list.sort((a,b)=>a-b)
+  return {peers,stats:{axis:y?'y':'x',overlaps:count,candidates}}
+}
+
+function rebuild(raw,g,points,base,closed,degreeMode,sparse) {
   const find=lookup(points), lift=x=>scaled(x,base)
   const groups=new Map(), sources=[], angles=[]
   const register=(source,s)=>{
@@ -193,6 +256,7 @@ function rebuild(raw,g,points,base,closed,degreeMode) {
     }
   }
   const supports=[...groups.values()]
+  const sweep=sparse?sparsePairs(supports):undefined
   let pairs=0,contacts=0,tangencies=0
   for (const [i,s] of supports.entries()) {
     for (const p of s.fixed) checkCut(s,p)
@@ -201,9 +265,10 @@ function rebuild(raw,g,points,base,closed,degreeMode) {
       const a=s.tips[j-1],b=s.tips[j]
       ensure(order(s,a.p,b.p)===phaseOrder(a.f,b.f),'same-circle angular order')
     }
-    for (let j=0;j<i;j++) {
-      const t=supports[j], roots=intersections(s,t)
-      pairs++
+    pairs+=i
+    const peers=sweep?.peers[i]
+    for (let k=0;k<(peers?.length??i);k++) {
+      const t=supports[peers?peers[k]:k], roots=intersections(s,t)
       for (const p of roots) {
         const insideS=s.parts.some(a=>covers(s,a,p)), insideT=t.parts.some(a=>covers(t,a,p))
         if (insideT || t.angular) checkCut(s,p)
@@ -217,7 +282,7 @@ function rebuild(raw,g,points,base,closed,degreeMode) {
       }
     }
   }
-  return {supports,sources,angles,pairs,contacts,tangencies}
+  return {supports,sources,angles,pairs,contacts,tangencies,sweep:sweep?.stats}
 }
 
 // A slot starts at one vertex in ascending support order and ends at
@@ -350,15 +415,19 @@ function correspondence(raw,g,{angles,sources},refs,routes) {
   return {routes,vertices,edges,upper}
 }
 
-export function auditNetwork(raw,g,{closed=false,degreeMode}={}) {
-  const {points,base}=read(raw,g,closed,degreeMode)
-  const result=rebuild(raw,g,points,base,closed,degreeMode)
+// Opt-in sparse mode admits more source spans without raising the
+// incidence, output, face-section or pair-comparison budgets.
+export function auditNetwork(raw,g,{closed=false,degreeMode,sparse=false}={}) {
+  ensure(typeof sparse==='boolean','invalid sparse mode')
+  const {points,base}=read(raw,g,closed,degreeMode,sparse)
+  const result=rebuild(raw,g,points,base,closed,degreeMode,sparse)
   const {curves,refs,uses,routes}=verifyEdges(g,points,result)
   const topology=auditTopology(g,points,curves)
   const sections=auditFaces(g,points,refs,result.supports)
   const {angles,pairs,contacts,tangencies}=result
   return {gridExponent:base,vertices:points.length,edges:refs.length,uses,
     supports:result.supports.length,pairs,contacts,tangencies,angles,topology,sections,
+    ...(sparse?{sweep:result.sweep}:{}),
     displacement:displacement(raw,angles),
     correspondence:correspondence(raw,g,result,refs,routes)}
 }
