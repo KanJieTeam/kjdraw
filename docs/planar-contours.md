@@ -746,6 +746,17 @@ A 30° endpoint of a radius-two circle at the origin is then exactly
 extra edge. A bare `Math.PI / 6` is a different turn fraction. The
 solver never infers an intended degree value from nearby radians.
 
+Pass the imported ARC entity to `entityLength2(entity)` to preserve its
+DXF degree tags. Measuring its bare payload loses the source record.
+On a radius-two arc from 11° to 10.999999999999998°, both tags decode
+to the same binary64 radians. The counterclockwise length still rounds
+to 12.566370614359172. An edited endpoint uses its current radians
+when the original tag no longer matches. The untouched endpoint keeps
+its degree fraction. For a programmatic arc, `arcSweep` and
+`entityLength2` also accept the two optional degree fields above.
+An explicit full circle is measured separately.
+
+
 These guarantees concern imported binary64 inputs. Arbitrary decimal
 text can already have lost precision during conversion to binary64.
 For other radian endpoints the [DXF writer](#native-arc-angle-writeback)

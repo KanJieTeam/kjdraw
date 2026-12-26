@@ -1,5 +1,5 @@
 import type { Point2 } from './vector2.js';
-export declare function directedArc(start: number, end: number, clockwise: boolean, radius?: number): number;
+export declare function directedArc(start: number, end: number, clockwise: boolean, radius?: number, startDegrees?: number, endDegrees?: number): number;
 export declare function circleMeasure(radius: number, area: boolean): number;
 export declare function arcMeasurements(start: Point2, end: Point2, bulge: number): {
     chord: number;

@@ -5,6 +5,7 @@ import { roundedRatio } from './dyadic-ratio.js';
 import { KJValidationError } from '../errors.js';
 import { invokeGeometryBackend } from './backend.js';
 import { ellipseArcLength2, ellipseRadii, splineLength2 } from './curves.js';
+import { arcRadians, sourceArcDegrees } from './arc-angle-units.js';
 import { arcMeasurements, bulgedLength, circleMeasure, directedArc } from './arc-measure.js';
 import { distance2, vec2 } from './vector2.js';
 function vertexPoint(vertex) {
@@ -113,9 +114,23 @@ export function polylineArea2(vertices) {
     }
     return bulgedArea(points, vertices.map(vertexBulge));
 }
+function measureArc(payload, source, radius) {
+    const start = Number(payload.startAngle ?? 0), end = Number(payload.endAngle ?? 0);
+    const original = sourceArcDegrees(source, start, end);
+    function degree(name, radians) {
+        if (source?.format === 'DXF') return original[name];
+        if (!Object.hasOwn(payload, name)) return undefined;
+        const d = payload[name];
+        if (typeof d !== 'number' || !Number.isFinite(d) || arcRadians(d) !== radians) {
+            throw new KJValidationError('ARC degrees disagree with SDK radians');
+        }
+        return d;
+    }
+    return directedArc(start, end, !!payload.clockwise, radius, degree('startAngleDegrees', start), degree('endAngleDegrees', end));
+}
 export function arcSweep(payload) {
     if (payload.fullCircle) return payload.clockwise ? -Math.PI * 2 : Math.PI * 2;
-    return directedArc(Number(payload.startAngle ?? 0), Number(payload.endAngle ?? 0), !!payload.clockwise);
+    return measureArc(payload, payload.source);
 }
 export function entityLength2(object) {
     const type = String(object?.type ?? '').toUpperCase();
@@ -139,7 +154,7 @@ export function entityLength2(object) {
             };
         case 'ARC':
             return {
-                value: payload.fullCircle ? circleMeasure(Number(payload.radius), false) : directedArc(Number(payload.startAngle ?? 0), Number(payload.endAngle ?? 0), !!payload.clockwise, Number(payload.radius)),
+                value: payload.fullCircle ? circleMeasure(Number(payload.radius), false) : measureArc(payload, object?.source, Number(payload.radius)),
                 approximate: false
             };
         case 'LWPOLYLINE':

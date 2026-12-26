@@ -3,7 +3,7 @@
   "package": "@kanjieteam/kjdraw",
   "version": "1.2.0",
   "source": "packages/kjdraw-sdk/types",
-  "sourceDigest": "sha256:bacb98d3094824d746d68ca587f2241131588ad2906c21ebe431da639b50fa73",
+  "sourceDigest": "sha256:e036bb8b5ea58074a8f334dc5bd9839a467b7b0732ddc40042d0c3ba42944e85",
   "modules": [
     {
       "exportPath": "./planar-boundaries",
@@ -2217,7 +2217,7 @@
         {
           "name": "ArcDefinition",
           "kind": "interface",
-          "declaration": "export interface ArcDefinition {\n    startAngle?: number;\n    endAngle?: number;\n    clockwise?: boolean;\n    fullCircle?: boolean;\n    [property: string]: unknown;\n}",
+          "declaration": "export interface ArcDefinition {\n    startAngle?: number;\n    endAngle?: number;\n    startAngleDegrees?: number;\n    endAngleDegrees?: number;\n    clockwise?: boolean;\n    fullCircle?: boolean;\n    [property: string]: unknown;\n}",
           "source": "geometry/measure.d.ts",
           "anchor": "core-interface-arcdefinition"
         },
@@ -6745,7 +6745,7 @@
         {
           "name": "ArcDefinition",
           "kind": "interface",
-          "declaration": "export interface ArcDefinition {\n    startAngle?: number;\n    endAngle?: number;\n    clockwise?: boolean;\n    fullCircle?: boolean;\n    [property: string]: unknown;\n}",
+          "declaration": "export interface ArcDefinition {\n    startAngle?: number;\n    endAngle?: number;\n    startAngleDegrees?: number;\n    endAngleDegrees?: number;\n    clockwise?: boolean;\n    fullCircle?: boolean;\n    [property: string]: unknown;\n}",
           "source": "geometry/measure.d.ts",
           "anchor": "root-interface-arcdefinition"
         },
@@ -14858,7 +14858,7 @@
         {
           "name": "ArcDefinition",
           "kind": "interface",
-          "declaration": "export interface ArcDefinition {\n    startAngle?: number;\n    endAngle?: number;\n    clockwise?: boolean;\n    fullCircle?: boolean;\n    [property: string]: unknown;\n}",
+          "declaration": "export interface ArcDefinition {\n    startAngle?: number;\n    endAngle?: number;\n    startAngleDegrees?: number;\n    endAngleDegrees?: number;\n    clockwise?: boolean;\n    fullCircle?: boolean;\n    [property: string]: unknown;\n}",
           "source": "geometry/measure.d.ts",
           "anchor": "geometry-interface-arcdefinition"
         },

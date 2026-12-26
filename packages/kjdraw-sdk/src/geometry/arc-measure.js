@@ -4,16 +4,28 @@ import { KJValidationError } from '../errors.js';
 import { areaCoefficient, precisionBits, quarterPi } from './bulged-area.js';
 import { floorRoot, quadraticRounder, roundedRatio } from './dyadic-ratio.js';
 import { dyadic } from './primitive-input.js';
-export function directedArc(start, end, clockwise, radius) {
-    const [a, i] = dyadic(start), [b, j] = dyadic(end), [t, e] = dyadic(2 * Math.PI);
+export function directedArc(start, end, clockwise, radius, startDegrees, endDegrees) {
+    const [t, e] = dyadic(2 * Math.PI);
+    const den = startDegrees === undefined && endDegrees === undefined ? 1n : 360n;
+    function endpoint(radians, degrees) {
+        const [m, k] = dyadic(degrees ?? radians);
+        return degrees === undefined ? [
+            m * den,
+            k
+        ] : [
+            m * t,
+            k + e
+        ];
+    }
+    const [a, i] = endpoint(start, startDegrees), [b, j] = endpoint(end, endDegrees);
     const grid = Math.min(i, j, e);
-    const turn = t << BigInt(e - grid);
+    const turn = t * den << BigInt(e - grid);
     let delta = ((b << BigInt(j - grid)) - (a << BigInt(i - grid))) % turn;
     if (clockwise && delta > 0n) delta -= turn;
     if (!clockwise && delta < 0n) delta += turn;
-    if (radius === undefined) return roundedRatio(delta, 1n, grid);
+    if (radius === undefined) return roundedRatio(delta, den, grid);
     const [m, k] = dyadic(radius);
-    return roundedRatio((delta < 0n ? -delta : delta) * m, 1n, grid + k);
+    return roundedRatio((delta < 0n ? -delta : delta) * m, den, grid + k);
 }
 export function circleMeasure(radius, area) {
     const [m, e] = dyadic(radius);

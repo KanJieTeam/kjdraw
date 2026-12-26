@@ -2,7 +2,7 @@
   "schema": "com.kanjie.kjdraw.api-search-index@1",
   "package": "@kanjieteam/kjdraw",
   "version": "1.2.0",
-  "sourceDigest": "sha256:bacb98d3094824d746d68ca587f2241131588ad2906c21ebe431da639b50fa73",
+  "sourceDigest": "sha256:e036bb8b5ea58074a8f334dc5bd9839a467b7b0732ddc40042d0c3ba42944e85",
   "entries": [
     {
       "name": "KJPlanarBoundary",
@@ -2290,7 +2290,7 @@
       "module": "@kanjieteam/kjdraw/core",
       "href": "./api/reference/#core-interface-arcdefinition",
       "anchor": "core-interface-arcdefinition",
-      "summary": "export interface ArcDefinition { startAngle?: number; endAngle?: number; clockwise?: boolean; fullCircle?: boolean; [property: string]: unknown; }"
+      "summary": "export interface ArcDefinition { startAngle?: number; endAngle?: number; startAngleDegrees?: number; endAngleDegrees?: number; clockwise?: boolean; fullCircle?: boolean; [property: string]: unknown; }"
     },
     {
       "name": "arcSweep",
@@ -7410,7 +7410,7 @@
       "module": "@kanjieteam/kjdraw",
       "href": "./api/reference/#root-interface-arcdefinition",
       "anchor": "root-interface-arcdefinition",
-      "summary": "export interface ArcDefinition { startAngle?: number; endAngle?: number; clockwise?: boolean; fullCircle?: boolean; [property: string]: unknown; }"
+      "summary": "export interface ArcDefinition { startAngle?: number; endAngle?: number; startAngleDegrees?: number; endAngleDegrees?: number; clockwise?: boolean; fullCircle?: boolean; [property: string]: unknown; }"
     },
     {
       "name": "arcSweep",
@@ -16618,7 +16618,7 @@
       "module": "@kanjieteam/kjdraw/geometry",
       "href": "./api/reference/#geometry-interface-arcdefinition",
       "anchor": "geometry-interface-arcdefinition",
-      "summary": "export interface ArcDefinition { startAngle?: number; endAngle?: number; clockwise?: boolean; fullCircle?: boolean; [property: string]: unknown; }"
+      "summary": "export interface ArcDefinition { startAngle?: number; endAngle?: number; startAngleDegrees?: number; endAngleDegrees?: number; clockwise?: boolean; fullCircle?: boolean; [property: string]: unknown; }"
     },
     {
       "name": "arcSweep",

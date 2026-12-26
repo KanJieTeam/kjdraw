@@ -10,6 +10,7 @@ import {
   type EllipseDefinition,
   type SplineDefinition,
 } from './curves.js'
+import { arcRadians, sourceArcDegrees } from './arc-angle-units.js'
 import { arcMeasurements, bulgedLength, circleMeasure, directedArc } from './arc-measure.js'
 import { distance2, vec2, type Point2, type Point2Input } from './vector2.js'
 
@@ -38,6 +39,8 @@ export interface BulgeSegmentMetrics {
 export interface ArcDefinition {
   startAngle?: number
   endAngle?: number
+  startAngleDegrees?: number
+  endAngleDegrees?: number
   clockwise?: boolean
   fullCircle?: boolean
   [property: string]: unknown
@@ -179,9 +182,27 @@ export function polylineArea2(vertices: readonly PolylineVertex[] | null | undef
   return bulgedArea(points, vertices.map(vertexBulge))
 }
 
+// Use the same endpoint convention as the network and DXF writer.
+// An edited endpoint loses its own source angle, never its neighbor's.
+function measureArc(payload: ArcDefinition, source?: unknown, radius?: number) {
+  const start = Number(payload.startAngle ?? 0), end = Number(payload.endAngle ?? 0)
+  const original = sourceArcDegrees(source, start, end)
+  function degree(name: 'startAngleDegrees' | 'endAngleDegrees', radians: number) {
+    if ((source as { format?: unknown } | null)?.format === 'DXF') return original[name]
+    if (!Object.hasOwn(payload, name)) return undefined
+    const d = payload[name]
+    if (typeof d !== 'number' || !Number.isFinite(d) || arcRadians(d) !== radians) {
+      throw new KJValidationError('ARC degrees disagree with SDK radians')
+    }
+    return d
+  }
+  return directedArc(start, end, !!payload.clockwise, radius,
+    degree('startAngleDegrees', start), degree('endAngleDegrees', end))
+}
+
 export function arcSweep(payload: ArcDefinition): number {
   if (payload.fullCircle) return payload.clockwise ? -Math.PI * 2 : Math.PI * 2
-  return directedArc(Number(payload.startAngle ?? 0), Number(payload.endAngle ?? 0), !!payload.clockwise)
+  return measureArc(payload, payload.source)
 }
 
 export function entityLength2(object: GeometryEntityLike | null | undefined): EntityLengthMeasurement {
@@ -199,8 +220,7 @@ export function entityLength2(object: GeometryEntityLike | null | undefined): En
       return {
         value: payload.fullCircle
           ? circleMeasure(Number(payload.radius), false)
-          : directedArc(Number(payload.startAngle ?? 0), Number(payload.endAngle ?? 0),
-            !!payload.clockwise, Number(payload.radius)),
+          : measureArc(payload, object?.source, Number(payload.radius)),
         approximate: false,
       }
     case 'LWPOLYLINE':

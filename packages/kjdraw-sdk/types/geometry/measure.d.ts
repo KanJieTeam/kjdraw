@@ -20,6 +20,8 @@ export interface BulgeSegmentMetrics {
 export interface ArcDefinition {
     startAngle?: number;
     endAngle?: number;
+    startAngleDegrees?: number;
+    endAngleDegrees?: number;
     clockwise?: boolean;
     fullCircle?: boolean;
     [property: string]: unknown;
