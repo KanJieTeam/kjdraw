@@ -79,3 +79,22 @@ test('the AI page excludes closed navigation from keyboard access and keeps the 
   await expect(page.locator('#chat-input')).toHaveValue('draft')
   await reachable(page.locator('#chat-send'))
 })
+
+test('resizing a desktop chat keeps the mobile ribbon and the draft usable', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto('/?lang=zh')
+  await expect(page.locator('.workbench')).toHaveAttribute('data-demo-state', 'ready')
+  await page.locator('#ai-assistant-launcher').click()
+  const draft = page.locator('#chat-input')
+  await draft.fill('保留我的草稿')
+  for (const [width, height] of [[390, 844], [360, 640], [320, 531], [768, 1024]]) {
+    await page.setViewportSize({ width, height })
+    const inspector = page.locator('#toggle-inspector')
+    await inspector.scrollIntoViewIfNeeded()
+    await reachable(inspector)
+    await inspector.click()
+    await reachable(draft)
+    await reachable(page.locator('#chat-send'))
+    await expect(draft).toHaveValue('保留我的草稿')
+  }
+})

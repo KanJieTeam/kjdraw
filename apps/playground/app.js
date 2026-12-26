@@ -1150,7 +1150,19 @@ function initializeAgentWindow(){
   document.body.classList.toggle('ai-surface',AI_SURFACE)
   let saved={open:false,left:null,top:null},drag=null
   try{const value=JSON.parse(localStorage.getItem(storageKey)??'null');if(value&&typeof value==='object')saved={open:value.open===true,left:Number.isFinite(value.left)?value.left:null,top:Number.isFinite(value.top)?value.top:null}}catch{}
-  const bounds=()=>{const rect=panel.getBoundingClientRect(),padding=8,topSafe=52,bottomSafe=136;return{width:rect.width,height:rect.height,minLeft:padding,maxLeft:Math.max(padding,innerWidth-rect.width-padding),minTop:topSafe,maxTop:Math.max(topSafe,innerHeight-bottomSafe-rect.height)}}
+  const bounds=()=>{
+    const padding=8
+    // A saved desktop position can sit on top of the wrapped mobile ribbon.
+    // Keep the ribbon accessible when there is room for the composer below it.
+    const narrow=!AI_SURFACE&&innerWidth<=780
+    const header=narrow?Math.ceil(document.querySelector('.site-header')?.getBoundingClientRect().bottom??0):0
+    const ribbon=narrow?Math.ceil(workbench.querySelector('.cad-ribbon')?.getBoundingClientRect().bottom??0):0
+    const topSafe=Math.max(52,header+padding,innerHeight-ribbon>=330?ribbon+padding:0)
+    const bottomSafe=narrow?padding:136
+    panel.style.maxHeight=narrow?`calc(100dvh - ${topSafe+bottomSafe}px)`:''
+    const rect=panel.getBoundingClientRect()
+    return{width:rect.width,height:rect.height,minLeft:padding,maxLeft:Math.max(padding,innerWidth-rect.width-padding),minTop:topSafe,maxTop:Math.max(topSafe,innerHeight-bottomSafe-rect.height)}
+  }
   const place=(left,top)=>{const limit=bounds(),nextLeft=Math.max(limit.minLeft,Math.min(limit.maxLeft,Number.isFinite(left)?left:limit.maxLeft-66)),nextTop=Math.max(limit.minTop,Math.min(limit.maxTop,Number.isFinite(top)?top:limit.maxTop));panel.style.left=`${Math.round(nextLeft)}px`;panel.style.top=`${Math.round(nextTop)}px`;return{left:Math.round(nextLeft),top:Math.round(nextTop)}}
   const current=()=>({left:Number.parseFloat(panel.style.left),top:Number.parseFloat(panel.style.top)})
   const persist=open=>{const position=current();saved={open,...position};try{localStorage.setItem(storageKey,JSON.stringify(saved))}catch{}}
