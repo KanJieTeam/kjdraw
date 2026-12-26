@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   deploy:
-    timeout-minutes: 25
+    timeout-minutes: 55
     env:
       PAGES_ARTIFACT_NAME: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
     environment:
@@ -46,7 +46,11 @@ jobs:
       - name: Run SDK and fixture tests
         env:
           KJDRAW_PYTHON: ${{ steps.setup-python.outputs.python-path }}
-          KJDRAW_TEST_CONCURRENCY: '1'
+          # Run two test files at a time without multiplying NumPy thread pools.
+          KJDRAW_TEST_CONCURRENCY: '2'
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+          MKL_NUM_THREADS: '1'
         run: node scripts/test.mjs
       - run: node scripts/check.mjs
       - run: node scripts/build.mjs
