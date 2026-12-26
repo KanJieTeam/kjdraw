@@ -158,6 +158,7 @@ const ui = {
 }
 let language = navigator.language?.toLowerCase().startsWith('zh') ? 'zh' : 'en'
 let settings = null
+let settingsEdited = false
 let sessions = []
 let active = null
 let pendingSend = false
@@ -429,6 +430,12 @@ async function restoreSessions() {
     showImportError(t('storageFailed'))
   } finally {
     hydrated = loaded
+    // The dialog can open before IndexedDB delivers the saved connection.
+    // Never replace a draft that the user has already started editing.
+    if (settings && ui.dialog.open) {
+      if (settingsEdited) refreshKeyPlaceholder()
+      else populateSettingsForm()
+    }
     updateConnection()
     render()
   }
@@ -971,6 +978,12 @@ async function downloadDrawing(session) {
 function showSettings(continueSend = false) {
   pendingSend = continueSend
   ui.settingsError.hidden = true
+  settingsEdited = false
+  populateSettingsForm()
+  ui.dialog.showModal()
+  ui.provider.focus()
+}
+function populateSettingsForm() {
   ui.provider.value = settings?.provider ?? (language === 'zh' ? 'deepseek' : 'openai-responses')
   const preset = getChatModelProviderPreset(ui.provider.value)
   ui.model.value = settings?.model ?? preset.models[0] ?? ''
@@ -980,8 +993,6 @@ function showSettings(continueSend = false) {
   ui.details.open = ui.provider.value === 'custom'
   ui.key.value = ''
   refreshKeyPlaceholder()
-  ui.dialog.showModal()
-  ui.provider.focus()
 }
 function hideSettings() {ui.key.value='';ui.dialog.close();pendingSend=false}
 function canReuseKey(endpoint = ui.endpoint.value.trim(), provider = ui.provider.value, protocol = ui.protocol.value) {
@@ -1367,6 +1378,7 @@ ui.protocol.addEventListener('change',()=>{
   }
   refreshKeyPlaceholder()
 })
+for (const event of ['input', 'change']) ui.settingsForm.addEventListener(event,()=>{ settingsEdited = true })
 ui.settingsForm.addEventListener('submit',async event=>{
   event.preventDefault()
   await initialLoad

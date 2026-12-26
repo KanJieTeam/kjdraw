@@ -113,13 +113,44 @@ test('settings Save waits for actual initial hydration and closes only after rea
   // Reload immediately: visible closure itself is the durability boundary, not a later poll or sleep.
   await page.reload()
   await expect.poll(() => page.evaluate(() => window.__settingsHydrationGate.initialDeliveries.length)).toBe(1)
-  await releaseInitialRead(page)
+  // Open before delivery so this race is deterministic even on a fast browser.
   await page.getByTestId('settings-open').click()
+  await expect(page.locator('#settings-dialog')).toBeVisible()
+  await releaseInitialRead(page)
+  await expect(page.locator('#connection-pill')).toHaveClass(/connected/)
+  await expect(page.getByTestId('settings-provider')).toHaveValue(connection.provider)
   await expect(page.getByTestId('settings-model')).toHaveValue(connection.model)
   await expect(page.getByTestId('settings-endpoint')).toHaveValue(connection.endpoint)
   await expect(page.getByTestId('settings-key')).toHaveValue('')
   await expect(page.getByTestId('settings-key')).toHaveAttribute('placeholder', /leave blank|留空/)
   expect(await savedConnection(page)).toEqual(connection)
+})
+
+test('late hydration preserves a new endpoint and never attaches the saved key to it', async ({ page }) => {
+  await page.route('**/__settings-seed__', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
+  await page.goto('/__settings-seed__')
+  await page.evaluate(async saved => {
+    const { saveLocalHistory } = await import('/apps/playground/ai/local-history.js')
+    await saveLocalHistory({ version: 1, activeId: null, sessions: [], connection: saved })
+  }, connection)
+  await installNativeSettingsGate(page)
+  await page.goto('/ai/')
+  await expect.poll(() => page.evaluate(() => window.__settingsHydrationGate.initialDeliveries.length)).toBe(1)
+  const endpoint = 'https://other-settings-fixture.invalid/v1/chat/completions'
+  await page.getByTestId('settings-open').click()
+  await page.getByTestId('settings-provider').selectOption('custom')
+  await page.getByTestId('settings-endpoint').fill(endpoint)
+  await page.getByTestId('settings-model').fill('edited-before-load')
+  await releaseInitialRead(page)
+  await expect(page.locator('#connection-pill')).toHaveClass(/connected/)
+  await expect(page.getByTestId('settings-endpoint')).toHaveValue(endpoint)
+  await expect(page.getByTestId('settings-model')).toHaveValue('edited-before-load')
+  await expect(page.getByTestId('settings-key')).toHaveValue('')
+  await expect(page.getByTestId('settings-key')).not.toHaveAttribute('placeholder', /leave blank|留空/)
+  await page.evaluate(() => { window.__settingsHydrationGate.writesReleased = true })
+  await page.getByTestId('settings-save').click()
+  await expect(page.locator('#settings-dialog')).not.toBeVisible()
+  expect(await savedConnection(page)).toEqual({ ...connection, endpoint, model: 'edited-before-load', apiKey: '' })
 })
 
 test('settings Save leaves the dialog open and reports a real aborted storage write', async ({ page }) => {
