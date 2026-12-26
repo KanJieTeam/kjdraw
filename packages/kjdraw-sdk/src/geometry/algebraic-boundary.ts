@@ -420,11 +420,15 @@ function strictlyNested(e: Source,d: DiskBounds) {
   return dx*dx+dy*dy<gap*gap
 }
 
+function boxesMeet(a:Box,b:Box) {
+  return a.right>=b.left && a.left<=b.right && a.high>=b.low && a.low<=b.high
+}
+
 function candidates(index: Tree,e: Source,result: Source[]) {
-  const box=e.box,family=e.trim?.owner
+  const family=e.trim?.owner
   // Trims on this circle already have all their shared endpoints.
   if (family && index.family===family) return
-  if (index.right<box.left || index.left>box.right || index.high<box.low || index.low>box.high) return
+  if (!boxesMeet(index,e.box)) return
   if ('leaf' in index) result.push(index.leaf)
   else {
     if (e.disk && index.disks && strictlyNested(e,index.disks)) return
@@ -874,8 +878,7 @@ function lineJunction(edges: Source[],minimum=512) {
 // Parallel lines and concentric arcs can have pairwise overlapping
 // boxes but disjoint supports. Find a dominant direction or center by
 // cancellation. Only certified members may skip cross-support queries.
-function separatedSupports(edges:Source[]) {
-  if (edges.length<bundleSize) return
+function supportGroups(edges:Source[],mixed=false) {
   function related(a:Source,b:Source) {
     const c=a.circle,d=b.circle
     if (!c || !d) return !c && !d && a.dx*b.dy===a.dy*b.dx
@@ -900,37 +903,519 @@ function separatedSupports(edges:Source[]) {
     group.push(e)
     groups.set(id,group)
   }
-  if (groups.size<16) return
-  return independentGroups(edges,groups.values())
+  const index=supportIndex([...groups.values()],mixed)
+  if (index.members.size<edges.length/4) return
+  return {anchor,...index}
 }
 
-function independentGroups(edges:Source[],groups:Iterable<Source[]>) {
-  const members=new Set<Source>(),siblings=new Map<Source,Source[]>()
+function supportIndex(groups:Source[][],mixed:boolean) {
+  const index=new Map<Source,Source[]|Tree>()
   for (const group of groups) {
-    // Leave large groups to the spatial index. Keep small groups
-    // together so overlaps, crossings and T-junctions still get events.
-    if (group.length>8) continue
-    for (const e of group) {
-      members.add(e)
-      siblings.set(e,group)
-    }
+    // As in candidates(), trims with a common owner already share
+    // every endpoint. Keep even long chains in the mixed sweep without
+    // enumerating their internal pairs. Bulge copies still need events.
+    const owner=group[0]!.trim?.owner
+    const shared=owner && group.every(e=>e.trim?.owner===owner)
+    if (!mixed && !shared && (groups.length<16 || group.length>8)) continue
+    // In a mixed sweep, a long chain must still participate in queries
+    // against the other supports. Index its own overlaps independently.
+    const same=shared ? [] : group.length>8 ? tree(group) : group
+    for (const e of group) index.set(e,same)
   }
-  if (members.size<edges.length/4) return
+  const siblings={get(e:Source) {
+    const group=index.get(e)!
+    if (Array.isArray(group)) return group
+    const near:Source[]=[]
+    candidates(group,e,near)
+    return near
+  }}
+  return {members:new Set(index.keys()),siblings}
+}
+
+function separatedSupports(edges:Source[]) {
+  if (edges.length<bundleSize) return
+  const group=supportGroups(edges)
+  if (!group) return
+  const {members,siblings}=group
   const rest=edges.filter(e=>!members.has(e))
   return {members,siblings,cuts:[],required:0,other:rest.length ? tree(rest) : undefined}
 }
 
-// For nonparallel lines without a common hub, compare the supports on
-// both boundaries of a slab containing every segment. Strict order on
-// both boundaries implies strict order throughout by linearity. Sweep
-// in left order, admitting a gap only when the maximum right ordinate
-// of the prefix is below the minimum right ordinate of the suffix.
-function orderedLines(edges:Source[]) {
+// The two roots on a line lie on opposite sides of the perpendicular
+// foot. Keep separate offset intervals so the line and the arc must
+// admit the same root. A tangent belongs to both closed half-circles.
+const backRoot=1,frontRoot=2
+type Offsets={lo:bigint;hi:bigint}
+function arcOffsets(e:Source,axis:Source,norm:bigint) {
+  const {dx,dy}=axis,c=e.circle!,t=e.trim
+  let back:Offsets|undefined,front:Offsets|undefined
+  const extend=(a:Offsets|undefined,b:Offsets)=>a ? {lo:min(a.lo,b.lo),hi:max(a.hi,b.hi)} : b
+  // Parallel lines have integer offsets along N=(-dy,dx). A tip box
+  // straddling the normal contributes to both branches, including the
+  // proxy and its certified displacement from the true tip.
+  function tip({left,right,low,high}:Box,unit:bigint) {
+    const lo=min(dx*low,dx*high)-max(dy*left,dy*right)
+    const hi=max(dx*low,dx*high)-min(dy*left,dy*right)
+    const range={lo:-floorQuotient(-lo,unit),hi:floorQuotient(hi,unit)}
+    const center=(dx*c.x+dy*c.y)*unit
+    if ((min(dx*left,dx*right)+min(dy*low,dy*high))*c.w<=center) back=extend(back,range)
+    if ((max(dx*left,dx*right)+max(dy*low,dy*high))*c.w>=center) front=extend(front,range)
+  }
+  if (t) {
+    for (const p of [t.start,t.end]) tip(tipBox(p,abs(e.dx)/2n,t.owner),trimUnit)
+  } else {
+    for (const p of [e.a,e.b]) tip({left:p.x,right:p.x,low:p.y,high:p.y},1n)
+  }
+  // Between tips, a branch can begin or end only at C +/- N*r/|N|.
+  const x=c.x*norm,y=c.y*norm,w=c.w*norm,r=c.rr*norm
+  function reaches(side:bigint) {
+    const u=-side*dy,v=side*dx
+    if (!covers(e,{x,y,w,r,u,v})) return false
+    // A native trim is x-monotone on its horizontal half-circle.
+    return !t || (radical(x*trimUnit-e.box.left*w,u*trimUnit,r)>=0 &&
+      radical(x*trimUnit-e.box.right*w,u*trimUnit,r)<=0)
+  }
+  // The numerator of a line offset over c.w is integral. Flooring
+  // the square root before division therefore preserves equality.
+  const center=dx*c.y-dy*c.x, radius=floorRoot(r)
+  function extremum(k:bigint) {
+    back=extend(back,{lo:k,hi:k})
+    front=extend(front,{lo:k,hi:k})
+  }
+  if (reaches(-1n)) extremum(-floorQuotient(radius-center,c.w))
+  if (reaches(1n)) extremum(floorQuotient(center+radius,c.w))
+  // A major arc can occupy two disjoint intervals on one branch.
+  // Strictly between the chord offsets, the line crosses the chord
+  // inside the disk. Its roots are on opposite sides of the chord.
+  // Along +axis the signed chord predicate in covers() increases
+  // with sign(m)*(a-b), so only the other root can be on this arc.
+  const a=dx*e.a.y-dy*e.a.x,b=dx*e.b.y-dy*e.b.x
+  const inside=sign(e.m)*sign(a-b)>0 ? backRoot : frontRoot
+  return {back,front,inside,gapLo:min(a,b),gapHi:max(a,b)}
+}
+
+// Use the same center denominator even when bulges differ. Squared
+// distances are scaled by w²*norm so a perpendicular foot costs no
+// division. Otherwise the nearer endpoint gives the minimum.
+function segmentRadii(e:Source,axis:Source,c:NonNullable<Piece['circle']>,norm:bigint) {
+  const {dx,dy}=axis
+  const x=e.a.x*c.w-c.x,y=e.a.y*c.w-c.y,u=e.b.x*c.w-c.x,v=e.b.y*c.w-c.y
+  const a=(x*x+y*y)*norm,b=(u*u+v*v)*norm
+  const s=sign(dx*x+dy*y),t=sign(dx*u+dy*v)
+  // A segment crossing its foot reaches both roots at the minimum
+  // radius, then loses each independently at the respective endpoint.
+  const lo=s*t<0 ? (dx*y-dy*x)**2n : min(a,b)
+  const back=s<0 ? t<0 ? max(a,b) : a : t<0 ? b : undefined
+  const front=s>0 ? t>0 ? max(a,b) : a : t>0 ? b : undefined
+  return {e,k:dx*e.a.y-dy*e.a.x,lo,back,front}
+}
+
+function radiusOrder(e:Source,f:Source) {
+  const a=e.circle!,b=f.circle!
+  return sign(a.rr*b.w*b.w-b.rr*a.w*a.w)
+}
+
+// Compare the implicit circles on a common denominator. Checking
+// adjacent levels suffices by transitivity. If nonadjacent circles
+// touch, every intervening disk must share that same boundary point.
+function nestedSupports(arcs:Source[]) {
+  function supportOrder(e:Source,f:Source) {
+    const a=e.circle!,b=f.circle!
+    return radiusOrder(e,f) || sign(a.x*b.w-b.x*a.w) || sign(a.y*b.w-b.y*a.w)
+  }
+  const sorted=arcs.slice().sort(supportOrder)
+  const levels:{group:Source[];weight:number;touch:Point|undefined}[]=[]
+  // A conflicting pair costs at least one support in any nested chain.
+  // Cancel equal weights so one stray arc cannot evict an entire chain
+  // of trims on a single circle. All omitted rows use the ordinary tree.
+  for (let i=0;i<sorted.length;) {
+    const e=sorted[i]!,b=e.circle!
+    let j=i+1
+    while (j<sorted.length && !supportOrder(e,sorted[j]!)) j++
+    let weight=j-i,touch:Point|undefined
+    while (weight && levels.length) {
+      const top=levels.at(-1)!,f=top.group[0]!,a=f.circle!
+      const d=(a.x*b.w-b.x*a.w)**2n+(a.y*b.w-b.y*a.w)**2n
+      const r=a.rr*b.w*b.w,s=b.rr*a.w*a.w
+      // sqrt(s) >= sqrt(r) + sqrt(d), without approximate roots.
+      const gap=s-r-d,disc=gap*gap-4n*r*d
+      if (gap>0n && disc>=0n) {
+        if (!disc) touch=intersections(f,e)![0]!
+        break
+      }
+      const cost=Math.min(weight,top.weight)
+      weight-=cost
+      top.weight-=cost
+      if (!top.weight) levels.pop()
+    }
+    if (weight) levels.push({group:sorted.slice(i,j),weight,touch})
+    i=j
+  }
+  const groups=levels.map(l=>l.group),order=groups.flat()
+  if (8*(arcs.length-order.length)>arcs.length) return
+  const contacts:{p:Point;first:number;last:number}[]=[]
+  for (const [i,{touch:p}] of levels.entries()) {
+    if (!p) continue
+    const prev=contacts.at(-1)
+    if (prev && prev.last===i-1 && !cmp(prev.p,p)) prev.last++
+    else contacts.push({p,first:i-1,last:i})
+  }
+  return {order,groups,contacts,...supportIndex(groups,true)}
+}
+
+// Intersecting a line with nested disks gives nested closed intervals.
+// After the first disk meeting the segment, the back root can only move
+// backward and the front root forward, even if the foot moves. Each
+// root remains on the segment until it passes the corresponding tip.
+function nestedRange(e:Source,axis:Source,order:Source[],norm:bigint) {
+  function first(start:number,test:(row:ReturnType<typeof segmentRadii>,r:bigint)=>boolean) {
+    let end=order.length
+    while (start<end) {
+      const mid=(start+end)>>>1,c=order[mid]!.circle!
+      if (test(segmentRadii(e,axis,c,norm),c.rr*norm)) end=mid
+      else start=mid+1
+    }
+    return start
+  }
+  const i=first(0,(row,r)=>row.lo<=r)
+  function last(side:'back'|'front') {
+    const end=first(i,(row,r)=>row[side]===undefined || row[side]<r)
+    return end===i ? undefined : BigInt(end-1)
+  }
+  return {e,k:axis.dx*e.a.y-axis.dy*e.a.x,lo:BigInt(i),back:last('back'),front:last('front')}
+}
+
+type SweepRow=ReturnType<typeof segmentRadii>
+type SweepQuery={source:Source;key:bigint}
+type SweepBounds=ReturnType<typeof arcOffsets>|{back:Offsets;front:undefined}
+
+// Active leaves are finite segments ordered by signed offset. A query
+// can be an arc at the current disk level, or a transverse line at the
+// current offset along the other family's normal.
+function sweepPairs(rows:SweepRow[],queries:SweepQuery[],bounds:(e:Source)=>SweepBounds,
+    add:(a:Source,b:Source)=>boolean) {
+  rows.sort((a,b)=>sign(a.k-b.k))
+  const starts=rows.map((_,i)=>i).sort((a,b)=>sign(rows[a]!.lo-rows[b]!.lo))
+  const ends:{i:number;hi:bigint;side:number}[]=[]
+  for (const [i,{back,front}] of rows.entries()) {
+    if (back!==undefined) ends.push({i,hi:back,side:backRoot})
+    if (front!==undefined) ends.push({i,hi:front,side:frontRoot})
+  }
+  ends.sort((a,b)=>sign(a.hi-b.hi))
+  const base=2**Math.ceil(Math.log2(rows.length))
+  const active=new Uint8Array(2*base)
+  function update(i:number,mask:number) {
+    active[base+i]=mask
+    for (let j=(base+i)>>1;j;j>>=1) active[j]=active[2*j]!|active[2*j+1]!
+  }
+  let start=0,end=0
+  for (const {source,key} of queries) {
+    while (start<rows.length && rows[starts[start]!]!.lo<=key) {
+      const i=starts[start++]!,{back,front}=rows[i]!
+      update(i,(back===undefined ? 0 : backRoot)|(front===undefined ? 0 : frontRoot))
+    }
+    while (end<ends.length && ends[end]!.hi<key) {
+      const {i,side}=ends[end++]!
+      update(i,active[base+i]! & ~side)
+    }
+    if (!active[1]) continue
+    const range=bounds(source),{back,front}=range
+    function visit(node:number,i:number,j:number):boolean {
+      let mask=active[node]!
+      if (!mask) return true
+      const lo=rows[i]!.k,hi=rows[Math.min(j,rows.length)-1]!.k
+      if ('inside' in range && range.gapLo<lo && hi<range.gapHi) mask &= range.inside
+      if (!((mask & backRoot) && back && lo<=back.hi && hi>=back.lo) &&
+          !((mask & frontRoot) && front && lo<=front.hi && hi>=front.lo)) return true
+      if (j-i===1) return add(rows[i]!.e,source)
+      const mid=(i+j)>>>1
+      return visit(node*2,i,mid) && visit(node*2+1,mid,j)
+    }
+    if (!visit(1,0,base)) return false
+  }
+  return true
+}
+
+// Cancellation with several slots retains distinct frequent directions
+// even when two equally large bundles would cancel each other. Verify
+// each member by a cross product. Other directions can still use the
+// disk order when each finite segment meets few supports.
+function parallelFamilies(lines:Source[]) {
+  const slots:{axis:Source;votes:number;part:Source[]}[]=[]
+  const match=(e:Source)=>slots.find(({axis})=>axis.dx*e.dy===axis.dy*e.dx)
+  for (const e of lines) {
+    const slot=match(e)
+    if (slot) slot.votes++
+    else if (slots.length<4) slots.push({axis:e,votes:1,part:[]})
+    else for (let i=slots.length-1;i>=0;i--) {
+      if (--slots[i]!.votes===0) slots.splice(i,1)
+    }
+  }
+  for (const e of lines) match(e)?.part.push(e)
+  return slots.filter(s=>s.part.length>=8).map(s=>supportGroups(s.part,true)!)
+}
+
+// Coordinates in the two independent normals turn both families into
+// axis-aligned segments. The closed sweep keeps endpoint contacts and
+// excludes crossings of extensions beyond either finite segment.
+function transversePairs(a:NonNullable<ReturnType<typeof supportGroups>>,
+    b:NonNullable<ReturnType<typeof supportGroups>>,add:(x:Source,y:Source)=>boolean) {
+  const offset=(e:Source,d:Source)=>d.dx*e.a.y-d.dy*e.a.x
+  function range(e:Source,d:Source) {
+    const lo=offset(e,d),hi=d.dx*e.b.y-d.dy*e.b.x
+    return {lo:min(lo,hi),hi:max(lo,hi)}
+  }
+  const rows=Array.from(a.members,e=>{
+    const {lo,hi}=range(e,b.anchor)
+    return {e,k:offset(e,a.anchor),lo,back:hi,front:undefined}
+  })
+  const queries=Array.from(b.members,source=>({source,key:offset(source,b.anchor)}))
+  queries.sort((u,v)=>sign(u.key-v.key))
+  return sweepPairs(rows,queries,e=>({back:range(e,a.anchor),front:undefined}),add)
+}
+
+function parallelArcs(edges:Source[]) {
+  const arcs=edges.filter(e=>e.circle)
+  if (arcs.length<16) return
+  const straight=edges.filter(e=>!e.circle),families=parallelFamilies(straight)
+  const c=arcs[0]!.circle!
+  const concentric=arcs.every(({circle:d})=>c.x*d!.w===d!.x*c.w && c.y*d!.w===d!.y*c.w)
+  // A chain of internally tangent disks can have quadratic box overlap
+  // even when no lines are present. Keep the pure pencil path for
+  // non-nested supports with only a few lines.
+  const nested=!concentric && nestedSupports(arcs)
+  if (!nested && straight.length<16) return
+  const circles=nested || supportGroups(arcs,true)
+  if (!circles) return
+  const pairs=new Map<Source,Source[]>()
+  let budget=Math.min(arrangementSpanLimit,16*edges.length)
+  // Transverse segment pairs have already intersected in both closed
+  // coordinates. A dense grid must not exhaust the arc search budget.
+  let lineBudget=arrangementSpanLimit
+  function add(a:Source,b:Source) {
+    if (!boxesMeet(a.box,b.box)) return true
+    if ((a.circle || b.circle ? --budget : --lineBudget)<0) return false
+    const later=a.ring>b.ring ? a : b
+    const row=pairs.get(later)??[]
+    row.push(later===a ? b : a)
+    pairs.set(later,row)
+    return true
+  }
+  // For a full tangent pencil preserve the established native witness
+  // order, including the sign of the coefficients of a zero radical.
+  const contact=nested && nested.order.length===arcs.length && nested.contacts.length===1 && nested.contacts[0]
+  const pencil=contact && contact.first===0 && contact.last===nested.groups.length-1
+    ? circleJunction(arcs,active,tip) : undefined
+  const cuts=pencil?.members.size===arcs.length ? pencil.cuts : undefined
+  if (!cuts && 'contacts' in circles) for (const {p,first,last} of circles.contacts) {
+    // An intermediate trim can omit the contact. Give each incident
+    // arc one witness on a different support, even across such gaps.
+    // Restore source order, since the first incident pair determines
+    // the integer representation of a shared point.
+    const live=circles.groups.slice(first,last+1).flatMap((group,id)=>
+      group.filter(e=>active(e,p)).map(e=>({e,id})))
+    live.sort((a,b)=>a.e.ring-b.e.ring || a.e.index-b.e.index)
+    const head=live[0]
+    if (!head) continue
+    const second=live.find(q=>q.id!==head.id)
+    if (!second) continue
+    for (let i=1;i<live.length;i++) {
+      const {e,id}=live[i]!
+      if (!add(e,id===head.id ? second.e : head.e)) return
+    }
+  }
+  const members=circles.members
+  const owners=new Map<Source,{get(e:Source):Source[]|undefined}>()
+  for (const [i,family] of families.entries()) {
+    const axis=family.anchor,norm=axis.dx*axis.dx+axis.dy*axis.dy
+    for (let j=0;j<i;j++) if (!transversePairs(families[j]!,family,add)) return
+    let rows:SweepRow[],queries:SweepQuery[]
+    if ('order' in circles) {
+      const order=circles.order
+      rows=Array.from(family.members,e=>nestedRange(e,axis,order,norm))
+      queries=order.map((source,i)=>({source,key:BigInt(i)}))
+    } else {
+      // A common center gives the entire active interval directly.
+      const d=circles.anchor.circle!
+      rows=Array.from(family.members,e=>segmentRadii(e,axis,d,norm))
+      queries=Array.from(circles.members,source=>{
+        const x=source.a.x*d.w-d.x,y=source.a.y*d.w-d.y
+        return {source,key:(x*x+y*y)*norm}
+      }).sort((u,v)=>sign(u.key-v.key))
+    }
+    if (!sweepPairs(rows,queries,e=>arcOffsets(e,axis,norm),add)) return
+    for (const e of family.members) owners.set(e,family.siblings)
+  }
+  // For short segments every direction can be different. Intersect
+  // their radial ranges with the disk order directly when sparse.
+  // Do not replace a useful bundle index if one long outlier would
+  // expand to a dense table: leave those lines in the ordinary tree.
+  const otherLines=straight.filter(e=>!owners.has(e))
+  if (otherLines.length) {
+    const order='order' in circles ? circles.order : [...circles.members].sort(radiusOrder)
+    const ranges=[]
+    let available=budget
+    for (const e of otherLines) {
+      const {lo,back,front}=nestedRange(e,e,order,e.dx*e.dx+e.dy*e.dy)
+      const start=Number(lo),end=Number(max(back??-1n,front??-1n))
+      if ((available-=Math.max(0,end-start+1))<0) break
+      ranges.push({e,start,end})
+    }
+    if (available>=0) {
+      // With no parallel bundles, reuse the slab index for all the
+      // straight segments. Otherwise only the outliers query the tree.
+      const axis=straight.every(e=>e.dx) ? 'x' : straight.every(e=>e.dy) ? 'y' : undefined
+      const slab=!families.length && axis && orderedLines(straight,straight,axis)
+      if (!slab) {
+        const index=tree(straight)
+        for (const e of otherLines) {
+          const near:Source[]=[]
+          candidates(index,e,near)
+          for (const f of near) {
+            if (e.ring<=f.ring && !owners.has(f)) continue
+            if (!add(e,f)) return
+          }
+        }
+      }
+      const same=slab ? slab.siblings : new Map<Source,Source[]>()
+      for (const {e,start,end} of ranges) {
+        for (let j=start;j<=end;j++) if (!add(e,order[j]!)) return
+        owners.set(e,same)
+      }
+    } else if (owners.size<straight.length/4) return
+  }
+  for (const e of owners.keys()) members.add(e)
+  const siblings={get(e:Source) {
+    const same=(owners.get(e)??circles.siblings).get(e)??[]
+    const cross=pairs.get(e)
+    return cross ? same.concat(cross) : same
+  }}
+  const rest=edges.filter(e=>!members.has(e))
+  return {members,siblings,cuts:cuts??[],required:0,other:rest.length ? tree(rest) : undefined}
+}
+
+const bundleSize=64
+function lineBundle(edges:Source[]) {
   const lines=edges.filter(e=>!e.circle && e.dx && e.dy)
   if (lines.length<bundleSize || lines.length<edges.length/4) return
+  const first=lines[0]!
+  if (lines.every(e=>first.dx*e.dy===first.dy*e.dx)) return
   let width=0n,height=0n
   for (const e of lines) { width+=abs(e.dx); height+=abs(e.dy) }
-  const x=width>=height?'x':'y',y=x==='x'?'y':'x'
+  const x=width>=height ? 'x' as const : 'y' as const
+  return {lines,x}
+}
+
+// Many crossings between two internally ordered families need not be
+// stored as a list of pairs. Split the left-sorted rows into runs whose
+// supports are strictly ordered over the actual extent of each run.
+// Rechecking that extent also excludes intersections of extensions past
+// a short segment, even when another segment makes the global slab long.
+function lineRuns(sources:Source[],x:'x'|'y') {
+  const y=x==='x'?'y':'x'
+  const rows=sources.map(source=>{
+    const {a,b}=source
+    const d=abs(b[x]-a[x]),rise=b[x]>a[x]?b[y]-a[y]:a[y]-b[y]
+    return {source,d,rise,offset:a[y]*d-a[x]*rise,lo:min(a[x],b[x]),hi:max(a[x],b[x]),run:-1}
+  })
+  type Row=typeof rows[number]
+  type Node={first:Row;last:Row;earliest:number;lo:bigint;hi:bigint;children?:[Node,Node]}
+  const compareAt=(a:Row,b:Row,t:bigint)=>
+    sign((a.offset+a.rise*t)*b.d-(b.offset+b.rise*t)*a.d)
+  const runs:Node[]=[]
+  function build(i:number,j:number,reverse:boolean):Node {
+    const first=rows[reverse?j-1:i]!,last=rows[reverse?i:j-1]!
+    if (j-i===1) {
+      first.run=runs.length
+      return {first,last,earliest:first.source.ring,lo:first.lo,hi:first.hi}
+    }
+    const mid=(i+j)>>>1,a=build(i,mid,reverse),b=build(mid,j,reverse)
+    return {first,last,earliest:Math.min(a.earliest,b.earliest),children:[a,b],
+      lo:min(a.lo,b.lo),hi:max(a.hi,b.hi)}
+  }
+  // Bound the number of roots visited per line. Dense pencils that
+  // cannot be separated here still go through junction detection.
+  const limit=2*Math.ceil(Math.log2(rows.length))
+  for (let i=0;i<rows.length;) {
+    if (runs.length>=limit) return
+    let lo=rows[i]!.lo,hi=rows[i]!.hi,j=i+1,order=0
+    let lower:LineCut|undefined,upper:LineCut|undefined
+    for (;j<rows.length;j++) {
+      const a=rows[j-1]!,b=rows[j]!
+      lo=min(lo,b.lo)
+      hi=max(hi,b.hi)
+      // A shorter run can lie beyond the intersections that reversed
+      // its global order. Accept either direction, but never a tie.
+      if (!order) order=compareAt(a,b,lo)
+      if (!order) break
+      const low=order<0?a:b,high=order<0?b:a
+      // low(t) < high(t) iff d*t > n. Intersect these open half-lines
+      // for every adjacent pair. A longer segment must respect *all*
+      // previous constraints over the enlarged slab, not just its own.
+      const d=high.rise*low.d-low.rise*high.d
+      const n=low.offset*high.d-high.offset*low.d
+      if (!d && n>=0n) break
+      if (d>0n && (!lower || n*lower.d>lower.n*d)) lower={n,d}
+      if (d<0n && (!upper || -n*upper.d<upper.n*(-d))) upper={n:-n,d:-d}
+      if ((lower && lo*lower.d<=lower.n) || (upper && hi*upper.d>=upper.n)) break
+    }
+    runs.push(build(i,j,order>0))
+    i=j
+  }
+  const lookup=new Map(rows.map(r=>[r.source,r]))
+  return {get(e:Source) {
+    const row=lookup.get(e)!,near:Source[]=[]
+    function visit(node:Node) {
+      if (node.earliest>=e.ring) return
+      const lo=max(node.lo,row.lo),hi=min(node.hi,row.hi)
+      if (lo>hi) return
+      // At every coordinate in the joint slab, first and last enclose
+      // the whole subtree. Only a strict gap at both ends proves a miss.
+      if (compareAt(row,node.first,lo)<0 && compareAt(row,node.first,hi)<0) return
+      if (compareAt(row,node.last,lo)>0 && compareAt(row,node.last,hi)>0) return
+      if (node.children) for (const child of node.children) visit(child)
+      else near.push(node.first.source)
+    }
+    for (let i=0;i<runs.length;i++) if (i!==row.run) visit(runs[i]!)
+    return near
+  }}
+}
+
+type SlabRow={source:Source;d:bigint;left:bigint;right:bigint}
+const rightOrder=(a:SlabRow,b:SlabRow)=>sign(a.right*b.d-b.right*a.d)
+
+// Insertion sort visits each inversion once. Discard the partial
+// table before building an index if it grows beyond the work limit.
+function sparseLinePairs(rows:SlabRow[]) {
+  const sparse=new Map<Source,Source[]>()
+  const sorted=rows.slice()
+  let budget=Math.min(arrangementSpanLimit,16*rows.length)
+  for (let i=1;i<rows.length;i++) {
+    const row=rows[i]!
+    let j=i
+    while (j && rightOrder(sorted[j-1]!,row)>=0) {
+      if (--budget<0) return
+      const a=sorted[j-1]!.source,b=row.source
+      // A network has one straight segment per line source. Only the
+      // later source visits the pair in the event loop.
+      const later=a.ring>b.ring?a:b
+      const neighbors=sparse.get(later)??[]
+      neighbors.push(later===a?b:a)
+      sparse.set(later,neighbors)
+      sorted[j]=sorted[j-1]!
+      j--
+    }
+    sorted[j]=row
+  }
+  return sparse
+}
+
+// Strict order on both sides of a slab implies strict order throughout
+// by linearity. Each inversion or tie is a candidate, not necessarily
+// a segment hit. Reverse ties on the left and swap ties on the right
+// so both boundary contacts and coincident supports remain candidates.
+function orderedLines(edges:Source[],lines:Source[],x:'x'|'y') {
+  const y=x==='x'?'y':'x'
   let lo=lines[0]!.a[x],hi=lo
   for (const {a,b} of lines) {
     lo=min(lo,min(a[x],b[x]))
@@ -938,26 +1423,14 @@ function orderedLines(edges:Source[]) {
   }
   const rows=lines.map(source=>{
     const {a,b}=source
-    const d=abs(b[x]-a[x]), slope=b[x]>a[x] ? b[y]-a[y] : a[y]-b[y]
-    return {source,d,left:a[y]*d+(lo-a[x])*slope,right:a[y]*d+(hi-a[x])*slope}
+    const d=abs(b[x]-a[x]), rise=b[x]>a[x] ? b[y]-a[y] : a[y]-b[y]
+    return {source,d,left:a[y]*d+(lo-a[x])*rise,right:a[y]*d+(hi-a[x])*rise}
   })
-  type Row=typeof rows[number]
-  const left=(a:Row,b:Row)=>sign(a.left*b.d-b.left*a.d)
-  const right=(a:Row,b:Row)=>sign(a.right*b.d-b.right*a.d)
-  rows.sort(left)
-  const suffix=rows.slice()
-  for (let i=rows.length-2;i>=0;i--)
-    if (right(suffix[i+1]!,rows[i]!)<0) suffix[i]=suffix[i+1]!
-  const groups:Source[][]=[]
-  let start=0,top=rows[0]!
-  for (const [i,row] of rows.entries()) {
-    if (right(row,top)>0) top=row
-    const next=rows[i+1]
-    if (next && (!left(row,next) || right(top,suffix[i+1]!)>=0)) continue
-    groups.push(rows.slice(start,i+1).map(r=>r.source))
-    start=i+1
-  }
-  return independentGroups(edges,groups)
+  rows.sort((a,b)=>sign(a.left*b.d-b.left*a.d) || rightOrder(b,a))
+  const siblings=sparseLinePairs(rows)??lineRuns(rows.map(r=>r.source),x)
+  if (!siblings) return
+  const members=new Set(lines),rest=edges.filter(e=>!members.has(e))
+  return {members,siblings,cuts:[] as Source[],required:0,other:rest.length ? tree(rest) : undefined}
 }
 
 // A coaxial family has a single radical axis. After dividing each
@@ -1028,32 +1501,14 @@ function circleJunction(edges: Source[],active:(e:Source,p:Point)=>boolean,tip:(
   return {members,cuts,required:0,siblings,other}
 }
 
-// Detect large bundles independently across strict gaps in the source
-// boxes. Interleaved input can otherwise hide every center or direction.
-// Put the few sources spanning a gap in a separate index queried by
-// every optimized member. Small blocks and nonmembers use the full tree.
-const bundleSize=64
 // Two oblique bundles can overlap on both coordinate axes. Orient the
 // chords consistently along their wider axis before summing them. The
 // resulting normal only proposes a direction; the interval sweep below
 // certifies every separation, regardless of the quality of this guess.
-function bundleNormal(block:Source[]) {
-  if (block.length<2*bundleSize) return
-  let wide=0n,tall=0n,count=0
-  let first:Source|undefined, parallel=true
-  for (const e of block) {
-    if (e.circle || !e.dx || !e.dy) continue
-    first??=e
-    if (parallel && first.dx*e.dy!==first.dy*e.dx) parallel=false
-    wide+=abs(e.dx)
-    tall+=abs(e.dy)
-    count++
-  }
-  if (parallel || count<bundleSize) return
+function bundleNormal(lines:Source[],axis:'x'|'y') {
   let x=0n,y=0n
-  for (const e of block) {
-    if (e.circle || !e.dx || !e.dy) continue
-    const reverse=(wide>=tall ? e.dx : e.dy)<0n
+  for (const e of lines) {
+    const reverse=(axis==='x' ? e.dx : e.dy)<0n
     x+=reverse ? e.dy : -e.dy
     y+=reverse ? -e.dx : e.dx
   }
@@ -1072,6 +1527,9 @@ function projectedRange(e:Source,normal:{x:bigint;y:bigint}) {
   return {source:e,lo:min(u,v),hi:max(u,v)}
 }
 
+// Detect large bundles independently across strict gaps in the source
+// boxes. Put the few sources spanning a gap in a separate index queried
+// by every optimized member. Small blocks and nonmembers use the full tree.
 function networkBlocks(edges:Source[],bridges:Source[]) {
   function split(block:Source[],axis:'x'|'y'|{x:bigint;y:bigint}) {
     if (block.length<bundleSize) return []
@@ -1118,23 +1576,46 @@ function networkBlocks(edges:Source[],bridges:Source[]) {
     if (sorted.length-first>=bundleSize) parts.push(sorted.slice(first).map(row=>row.source))
     return parts
   }
-  return split(edges,'x').flatMap(block=>split(block,'y')).flatMap(block=>{
-    const normal=bundleNormal(block)
-    return normal ? split(block,normal) : [block]
-  })
+  const ordered:NonNullable<ReturnType<typeof orderedLines>>[]=[],blocks:Source[][]=[]
+  function classify(block:Source[],allowProjection:boolean) {
+    const mixed=parallelArcs(block)
+    if (mixed) { ordered.push(mixed); return }
+    const bundle=lineBundle(block)
+    if (bundle) {
+      const order=orderedLines(block,bundle.lines,bundle.x)
+      if (order) { ordered.push(order); return }
+      // Dense inversions can come from separate fans. Try one extra
+      // axis before looking for a common junction in each part.
+      const normal=allowProjection && bundleNormal(bundle.lines,bundle.x)
+      if (normal) {
+        const parts=split(block,normal)
+        if (parts.length>1) {
+          for (const part of parts) classify(part,false)
+          return
+        }
+      }
+    }
+    blocks.push(block)
+  }
+  for (const slab of split(edges,'x')) for (const block of split(slab,'y')) classify(block,true)
+  return {blocks,ordered}
+}
+
+function tip(e:Source,p:Point) {
+  return e.trim ? !cmp(e.trim.start,p) || !cmp(e.trim.end,p) : endpoint(e,p)
+}
+
+function active(e:Source,p:Point) {
+  if (!covers(e,p)) return false
+  if (!e.trim) return true
+  const {start,end,index,owner}=e.trim
+  const left=owner.order(index ? end : start,p)
+  const right=owner.order(p,index ? start : end)
+  return left<=0 && right<=0
 }
 
 function partition(edges: Source[],index: Tree,exponent: number,run: (request: unknown)=>unknown,simple: boolean,open=false,copies?:Copies) {
   const ends=(e: Source)=>e.trim ? [e.trim.start,e.trim.end] : [at(e.a),at(e.b)]
-  const tip=(e: Source,p: Point)=>e.trim ? !cmp(e.trim.start,p) || !cmp(e.trim.end,p) : endpoint(e,p)
-  function active(e: Source,p: Point) {
-    if (!covers(e,p)) return false
-    if (!e.trim) return true
-    const {start,end,index,owner}=e.trim
-    const left=owner.order(index ? end : start,p)
-    const right=owner.order(p,index ? start : end)
-    return left<=0 && right<=0
-  }
   // Closed spans are consumed into compact incidence arrays. Networks
   // retain both directed face walks and the individual source uses.
   const spanLimit = arrangementSpanLimit
@@ -1154,10 +1635,9 @@ function partition(edges: Source[],index: Tree,exponent: number,run: (request: u
   }
   let plan: ReturnType<typeof cutPlanner> | undefined
   const bridges:Source[]=[]
-  const blocks=simple ? [] : open ? networkBlocks(edges,bridges) : [edges]
-  const hubs=blocks.map(block=>lineJunction(block,open ? bundleSize : 512)
-    ?? circleJunction(block,active,tip) ?? separatedSupports(block)
-    ?? (open ? orderedLines(block) : undefined)).filter(h=>h!==undefined)
+  const {blocks,ordered}=open && !simple ? networkBlocks(edges,bridges) : {blocks:simple?[]:[edges],ordered:[]}
+  const hubs=[...blocks.map(block=>lineJunction(block,open ? bundleSize : 512)
+    ?? circleJunction(block,active,tip) ?? separatedSupports(block)).filter(h=>h!==undefined),...ordered]
   const local=new Map<Source,typeof hubs[number]>()
   const bridgeIndex=bridges.length && hubs.length ? tree(bridges) : undefined
   if (hubs.length>1) for (const hub of hubs) for (const e of hub.members) local.set(e,hub)
@@ -1241,7 +1721,7 @@ function partition(edges: Source[],index: Tree,exponent: number,run: (request: u
     if (search) candidates(search,e,near)
     if (member && bridgeIndex) candidates(bridgeIndex,e,near)
     const group=member?.siblings?.get(e)
-    if (group) near.push(...group)
+    if (group) for (const f of group) near.push(f)
     for (const f of near) {
       if (f.ring>e.ring || (e.ring===f.ring && f.index>=e.index)) continue
       if (!needsEvents(e,f,lastTangent,simple && e.ring===f.ring ? null : lastCrossing)) continue

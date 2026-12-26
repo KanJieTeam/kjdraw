@@ -306,10 +306,13 @@ function strictlyNested(e, d) {
     const dx = max(x - d.x0, d.x1 - x), dy = max(y - d.y0, d.y1 - y);
     return dx * dx + dy * dy < gap * gap;
 }
+function boxesMeet(a, b) {
+    return a.right >= b.left && a.left <= b.right && a.high >= b.low && a.low <= b.high;
+}
 function candidates(index, e, result) {
-    const box = e.box, family = e.trim?.owner;
+    const family = e.trim?.owner;
     if (family && index.family === family) return;
-    if (index.right < box.left || index.left > box.right || index.high < box.low || index.low > box.high) return;
+    if (!boxesMeet(index, e.box)) return;
     if ('leaf' in index) result.push(index.leaf);
     else {
         if (e.disk && index.disks && strictlyNested(e, index.disks)) return;
@@ -769,8 +772,7 @@ function lineJunction(edges, minimum = 512) {
         };
     }
 }
-function separatedSupports(edges) {
-    if (edges.length < bundleSize) return;
+function supportGroups(edges, mixed = false) {
     function related(a, b) {
         const c = a.circle, d = b.circle;
         if (!c || !d) return !c && !d && a.dx * b.dy === a.dy * b.dx;
@@ -792,19 +794,43 @@ function separatedSupports(edges) {
         group.push(e);
         groups.set(id, group);
     }
-    if (groups.size < 16) return;
-    return independentGroups(edges, groups.values());
+    const index = supportIndex([
+        ...groups.values()
+    ], mixed);
+    if (index.members.size < edges.length / 4) return;
+    return {
+        anchor,
+        ...index
+    };
 }
-function independentGroups(edges, groups) {
-    const members = new Set(), siblings = new Map();
+function supportIndex(groups, mixed) {
+    const index = new Map();
     for (const group of groups){
-        if (group.length > 8) continue;
-        for (const e of group){
-            members.add(e);
-            siblings.set(e, group);
-        }
+        const owner = group[0].trim?.owner;
+        const shared = owner && group.every((e)=>e.trim?.owner === owner);
+        if (!mixed && !shared && (groups.length < 16 || group.length > 8)) continue;
+        const same = shared ? [] : group.length > 8 ? tree(group) : group;
+        for (const e of group)index.set(e, same);
     }
-    if (members.size < edges.length / 4) return;
+    const siblings = {
+        get (e) {
+            const group = index.get(e);
+            if (Array.isArray(group)) return group;
+            const near = [];
+            candidates(group, e, near);
+            return near;
+        }
+    };
+    return {
+        members: new Set(index.keys()),
+        siblings
+    };
+}
+function separatedSupports(edges) {
+    if (edges.length < bundleSize) return;
+    const group = supportGroups(edges);
+    if (!group) return;
+    const { members, siblings } = group;
     const rest = edges.filter((e)=>!members.has(e));
     return {
         members,
@@ -814,15 +840,523 @@ function independentGroups(edges, groups) {
         other: rest.length ? tree(rest) : undefined
     };
 }
-function orderedLines(edges) {
+const backRoot = 1, frontRoot = 2;
+function arcOffsets(e, axis, norm) {
+    const { dx, dy } = axis, c = e.circle, t = e.trim;
+    let back, front;
+    const extend = (a, b)=>a ? {
+            lo: min(a.lo, b.lo),
+            hi: max(a.hi, b.hi)
+        } : b;
+    function tip({ left, right, low, high }, unit) {
+        const lo = min(dx * low, dx * high) - max(dy * left, dy * right);
+        const hi = max(dx * low, dx * high) - min(dy * left, dy * right);
+        const range = {
+            lo: -floorQuotient(-lo, unit),
+            hi: floorQuotient(hi, unit)
+        };
+        const center = (dx * c.x + dy * c.y) * unit;
+        if ((min(dx * left, dx * right) + min(dy * low, dy * high)) * c.w <= center) back = extend(back, range);
+        if ((max(dx * left, dx * right) + max(dy * low, dy * high)) * c.w >= center) front = extend(front, range);
+    }
+    if (t) {
+        for (const p of [
+            t.start,
+            t.end
+        ])tip(tipBox(p, abs(e.dx) / 2n, t.owner), trimUnit);
+    } else {
+        for (const p of [
+            e.a,
+            e.b
+        ])tip({
+            left: p.x,
+            right: p.x,
+            low: p.y,
+            high: p.y
+        }, 1n);
+    }
+    const x = c.x * norm, y = c.y * norm, w = c.w * norm, r = c.rr * norm;
+    function reaches(side) {
+        const u = -side * dy, v = side * dx;
+        if (!covers(e, {
+            x,
+            y,
+            w,
+            r,
+            u,
+            v
+        })) return false;
+        return !t || radical(x * trimUnit - e.box.left * w, u * trimUnit, r) >= 0 && radical(x * trimUnit - e.box.right * w, u * trimUnit, r) <= 0;
+    }
+    const center = dx * c.y - dy * c.x, radius = floorRoot(r);
+    function extremum(k) {
+        back = extend(back, {
+            lo: k,
+            hi: k
+        });
+        front = extend(front, {
+            lo: k,
+            hi: k
+        });
+    }
+    if (reaches(-1n)) extremum(-floorQuotient(radius - center, c.w));
+    if (reaches(1n)) extremum(floorQuotient(center + radius, c.w));
+    const a = dx * e.a.y - dy * e.a.x, b = dx * e.b.y - dy * e.b.x;
+    const inside = sign(e.m) * sign(a - b) > 0 ? backRoot : frontRoot;
+    return {
+        back,
+        front,
+        inside,
+        gapLo: min(a, b),
+        gapHi: max(a, b)
+    };
+}
+function segmentRadii(e, axis, c, norm) {
+    const { dx, dy } = axis;
+    const x = e.a.x * c.w - c.x, y = e.a.y * c.w - c.y, u = e.b.x * c.w - c.x, v = e.b.y * c.w - c.y;
+    const a = (x * x + y * y) * norm, b = (u * u + v * v) * norm;
+    const s = sign(dx * x + dy * y), t = sign(dx * u + dy * v);
+    const lo = s * t < 0 ? (dx * y - dy * x) ** 2n : min(a, b);
+    const back = s < 0 ? t < 0 ? max(a, b) : a : t < 0 ? b : undefined;
+    const front = s > 0 ? t > 0 ? max(a, b) : a : t > 0 ? b : undefined;
+    return {
+        e,
+        k: dx * e.a.y - dy * e.a.x,
+        lo,
+        back,
+        front
+    };
+}
+function radiusOrder(e, f) {
+    const a = e.circle, b = f.circle;
+    return sign(a.rr * b.w * b.w - b.rr * a.w * a.w);
+}
+function nestedSupports(arcs) {
+    function supportOrder(e, f) {
+        const a = e.circle, b = f.circle;
+        return radiusOrder(e, f) || sign(a.x * b.w - b.x * a.w) || sign(a.y * b.w - b.y * a.w);
+    }
+    const sorted = arcs.slice().sort(supportOrder);
+    const levels = [];
+    for(let i = 0; i < sorted.length;){
+        const e = sorted[i], b = e.circle;
+        let j = i + 1;
+        while(j < sorted.length && !supportOrder(e, sorted[j]))j++;
+        let weight = j - i, touch;
+        while(weight && levels.length){
+            const top = levels.at(-1), f = top.group[0], a = f.circle;
+            const d = (a.x * b.w - b.x * a.w) ** 2n + (a.y * b.w - b.y * a.w) ** 2n;
+            const r = a.rr * b.w * b.w, s = b.rr * a.w * a.w;
+            const gap = s - r - d, disc = gap * gap - 4n * r * d;
+            if (gap > 0n && disc >= 0n) {
+                if (!disc) touch = intersections(f, e)[0];
+                break;
+            }
+            const cost = Math.min(weight, top.weight);
+            weight -= cost;
+            top.weight -= cost;
+            if (!top.weight) levels.pop();
+        }
+        if (weight) levels.push({
+            group: sorted.slice(i, j),
+            weight,
+            touch
+        });
+        i = j;
+    }
+    const groups = levels.map((l)=>l.group), order = groups.flat();
+    if (8 * (arcs.length - order.length) > arcs.length) return;
+    const contacts = [];
+    for (const [i, { touch: p }] of levels.entries()){
+        if (!p) continue;
+        const prev = contacts.at(-1);
+        if (prev && prev.last === i - 1 && !cmp(prev.p, p)) prev.last++;
+        else contacts.push({
+            p,
+            first: i - 1,
+            last: i
+        });
+    }
+    return {
+        order,
+        groups,
+        contacts,
+        ...supportIndex(groups, true)
+    };
+}
+function nestedRange(e, axis, order, norm) {
+    function first(start, test) {
+        let end = order.length;
+        while(start < end){
+            const mid = start + end >>> 1, c = order[mid].circle;
+            if (test(segmentRadii(e, axis, c, norm), c.rr * norm)) end = mid;
+            else start = mid + 1;
+        }
+        return start;
+    }
+    const i = first(0, (row, r)=>row.lo <= r);
+    function last(side) {
+        const end = first(i, (row, r)=>row[side] === undefined || row[side] < r);
+        return end === i ? undefined : BigInt(end - 1);
+    }
+    return {
+        e,
+        k: axis.dx * e.a.y - axis.dy * e.a.x,
+        lo: BigInt(i),
+        back: last('back'),
+        front: last('front')
+    };
+}
+function sweepPairs(rows, queries, bounds, add) {
+    rows.sort((a, b)=>sign(a.k - b.k));
+    const starts = rows.map((_, i)=>i).sort((a, b)=>sign(rows[a].lo - rows[b].lo));
+    const ends = [];
+    for (const [i, { back, front }] of rows.entries()){
+        if (back !== undefined) ends.push({
+            i,
+            hi: back,
+            side: backRoot
+        });
+        if (front !== undefined) ends.push({
+            i,
+            hi: front,
+            side: frontRoot
+        });
+    }
+    ends.sort((a, b)=>sign(a.hi - b.hi));
+    const base = 2 ** Math.ceil(Math.log2(rows.length));
+    const active = new Uint8Array(2 * base);
+    function update(i, mask) {
+        active[base + i] = mask;
+        for(let j = base + i >> 1; j; j >>= 1)active[j] = active[2 * j] | active[2 * j + 1];
+    }
+    let start = 0, end = 0;
+    for (const { source, key } of queries){
+        while(start < rows.length && rows[starts[start]].lo <= key){
+            const i = starts[start++], { back, front } = rows[i];
+            update(i, (back === undefined ? 0 : backRoot) | (front === undefined ? 0 : frontRoot));
+        }
+        while(end < ends.length && ends[end].hi < key){
+            const { i, side } = ends[end++];
+            update(i, active[base + i] & ~side);
+        }
+        if (!active[1]) continue;
+        const range = bounds(source), { back, front } = range;
+        function visit(node, i, j) {
+            let mask = active[node];
+            if (!mask) return true;
+            const lo = rows[i].k, hi = rows[Math.min(j, rows.length) - 1].k;
+            if ('inside' in range && range.gapLo < lo && hi < range.gapHi) mask &= range.inside;
+            if (!(mask & backRoot && back && lo <= back.hi && hi >= back.lo) && !(mask & frontRoot && front && lo <= front.hi && hi >= front.lo)) return true;
+            if (j - i === 1) return add(rows[i].e, source);
+            const mid = i + j >>> 1;
+            return visit(node * 2, i, mid) && visit(node * 2 + 1, mid, j);
+        }
+        if (!visit(1, 0, base)) return false;
+    }
+    return true;
+}
+function parallelFamilies(lines) {
+    const slots = [];
+    const match = (e)=>slots.find(({ axis })=>axis.dx * e.dy === axis.dy * e.dx);
+    for (const e of lines){
+        const slot = match(e);
+        if (slot) slot.votes++;
+        else if (slots.length < 4) slots.push({
+            axis: e,
+            votes: 1,
+            part: []
+        });
+        else for(let i = slots.length - 1; i >= 0; i--){
+            if (--slots[i].votes === 0) slots.splice(i, 1);
+        }
+    }
+    for (const e of lines)match(e)?.part.push(e);
+    return slots.filter((s)=>s.part.length >= 8).map((s)=>supportGroups(s.part, true));
+}
+function transversePairs(a, b, add) {
+    const offset = (e, d)=>d.dx * e.a.y - d.dy * e.a.x;
+    function range(e, d) {
+        const lo = offset(e, d), hi = d.dx * e.b.y - d.dy * e.b.x;
+        return {
+            lo: min(lo, hi),
+            hi: max(lo, hi)
+        };
+    }
+    const rows = Array.from(a.members, (e)=>{
+        const { lo, hi } = range(e, b.anchor);
+        return {
+            e,
+            k: offset(e, a.anchor),
+            lo,
+            back: hi,
+            front: undefined
+        };
+    });
+    const queries = Array.from(b.members, (source)=>({
+            source,
+            key: offset(source, b.anchor)
+        }));
+    queries.sort((u, v)=>sign(u.key - v.key));
+    return sweepPairs(rows, queries, (e)=>({
+            back: range(e, a.anchor),
+            front: undefined
+        }), add);
+}
+function parallelArcs(edges) {
+    const arcs = edges.filter((e)=>e.circle);
+    if (arcs.length < 16) return;
+    const straight = edges.filter((e)=>!e.circle), families = parallelFamilies(straight);
+    const c = arcs[0].circle;
+    const concentric = arcs.every(({ circle: d })=>c.x * d.w === d.x * c.w && c.y * d.w === d.y * c.w);
+    const nested = !concentric && nestedSupports(arcs);
+    if (!nested && straight.length < 16) return;
+    const circles = nested || supportGroups(arcs, true);
+    if (!circles) return;
+    const pairs = new Map();
+    let budget = Math.min(arrangementSpanLimit, 16 * edges.length);
+    let lineBudget = arrangementSpanLimit;
+    function add(a, b) {
+        if (!boxesMeet(a.box, b.box)) return true;
+        if ((a.circle || b.circle ? --budget : --lineBudget) < 0) return false;
+        const later = a.ring > b.ring ? a : b;
+        const row = pairs.get(later) ?? [];
+        row.push(later === a ? b : a);
+        pairs.set(later, row);
+        return true;
+    }
+    const contact = nested && nested.order.length === arcs.length && nested.contacts.length === 1 && nested.contacts[0];
+    const pencil = contact && contact.first === 0 && contact.last === nested.groups.length - 1 ? circleJunction(arcs, active, tip) : undefined;
+    const cuts = pencil?.members.size === arcs.length ? pencil.cuts : undefined;
+    if (!cuts && 'contacts' in circles) for (const { p, first, last } of circles.contacts){
+        const live = circles.groups.slice(first, last + 1).flatMap((group, id)=>group.filter((e)=>active(e, p)).map((e)=>({
+                    e,
+                    id
+                })));
+        live.sort((a, b)=>a.e.ring - b.e.ring || a.e.index - b.e.index);
+        const head = live[0];
+        if (!head) continue;
+        const second = live.find((q)=>q.id !== head.id);
+        if (!second) continue;
+        for(let i = 1; i < live.length; i++){
+            const { e, id } = live[i];
+            if (!add(e, id === head.id ? second.e : head.e)) return;
+        }
+    }
+    const members = circles.members;
+    const owners = new Map();
+    for (const [i, family] of families.entries()){
+        const axis = family.anchor, norm = axis.dx * axis.dx + axis.dy * axis.dy;
+        for(let j = 0; j < i; j++)if (!transversePairs(families[j], family, add)) return;
+        let rows, queries;
+        if ('order' in circles) {
+            const order = circles.order;
+            rows = Array.from(family.members, (e)=>nestedRange(e, axis, order, norm));
+            queries = order.map((source, i)=>({
+                    source,
+                    key: BigInt(i)
+                }));
+        } else {
+            const d = circles.anchor.circle;
+            rows = Array.from(family.members, (e)=>segmentRadii(e, axis, d, norm));
+            queries = Array.from(circles.members, (source)=>{
+                const x = source.a.x * d.w - d.x, y = source.a.y * d.w - d.y;
+                return {
+                    source,
+                    key: (x * x + y * y) * norm
+                };
+            }).sort((u, v)=>sign(u.key - v.key));
+        }
+        if (!sweepPairs(rows, queries, (e)=>arcOffsets(e, axis, norm), add)) return;
+        for (const e of family.members)owners.set(e, family.siblings);
+    }
+    const otherLines = straight.filter((e)=>!owners.has(e));
+    if (otherLines.length) {
+        const order = 'order' in circles ? circles.order : [
+            ...circles.members
+        ].sort(radiusOrder);
+        const ranges = [];
+        let available = budget;
+        for (const e of otherLines){
+            const { lo, back, front } = nestedRange(e, e, order, e.dx * e.dx + e.dy * e.dy);
+            const start = Number(lo), end = Number(max(back ?? -1n, front ?? -1n));
+            if ((available -= Math.max(0, end - start + 1)) < 0) break;
+            ranges.push({
+                e,
+                start,
+                end
+            });
+        }
+        if (available >= 0) {
+            const axis = straight.every((e)=>e.dx) ? 'x' : straight.every((e)=>e.dy) ? 'y' : undefined;
+            const slab = !families.length && axis && orderedLines(straight, straight, axis);
+            if (!slab) {
+                const index = tree(straight);
+                for (const e of otherLines){
+                    const near = [];
+                    candidates(index, e, near);
+                    for (const f of near){
+                        if (e.ring <= f.ring && !owners.has(f)) continue;
+                        if (!add(e, f)) return;
+                    }
+                }
+            }
+            const same = slab ? slab.siblings : new Map();
+            for (const { e, start, end } of ranges){
+                for(let j = start; j <= end; j++)if (!add(e, order[j])) return;
+                owners.set(e, same);
+            }
+        } else if (owners.size < straight.length / 4) return;
+    }
+    for (const e of owners.keys())members.add(e);
+    const siblings = {
+        get (e) {
+            const same = (owners.get(e) ?? circles.siblings).get(e) ?? [];
+            const cross = pairs.get(e);
+            return cross ? same.concat(cross) : same;
+        }
+    };
+    const rest = edges.filter((e)=>!members.has(e));
+    return {
+        members,
+        siblings,
+        cuts: cuts ?? [],
+        required: 0,
+        other: rest.length ? tree(rest) : undefined
+    };
+}
+const bundleSize = 64;
+function lineBundle(edges) {
     const lines = edges.filter((e)=>!e.circle && e.dx && e.dy);
     if (lines.length < bundleSize || lines.length < edges.length / 4) return;
+    const first = lines[0];
+    if (lines.every((e)=>first.dx * e.dy === first.dy * e.dx)) return;
     let width = 0n, height = 0n;
     for (const e of lines){
         width += abs(e.dx);
         height += abs(e.dy);
     }
-    const x = width >= height ? 'x' : 'y', y = x === 'x' ? 'y' : 'x';
+    const x = width >= height ? 'x' : 'y';
+    return {
+        lines,
+        x
+    };
+}
+function lineRuns(sources, x) {
+    const y = x === 'x' ? 'y' : 'x';
+    const rows = sources.map((source)=>{
+        const { a, b } = source;
+        const d = abs(b[x] - a[x]), rise = b[x] > a[x] ? b[y] - a[y] : a[y] - b[y];
+        return {
+            source,
+            d,
+            rise,
+            offset: a[y] * d - a[x] * rise,
+            lo: min(a[x], b[x]),
+            hi: max(a[x], b[x]),
+            run: -1
+        };
+    });
+    const compareAt = (a, b, t)=>sign((a.offset + a.rise * t) * b.d - (b.offset + b.rise * t) * a.d);
+    const runs = [];
+    function build(i, j, reverse) {
+        const first = rows[reverse ? j - 1 : i], last = rows[reverse ? i : j - 1];
+        if (j - i === 1) {
+            first.run = runs.length;
+            return {
+                first,
+                last,
+                earliest: first.source.ring,
+                lo: first.lo,
+                hi: first.hi
+            };
+        }
+        const mid = i + j >>> 1, a = build(i, mid, reverse), b = build(mid, j, reverse);
+        return {
+            first,
+            last,
+            earliest: Math.min(a.earliest, b.earliest),
+            children: [
+                a,
+                b
+            ],
+            lo: min(a.lo, b.lo),
+            hi: max(a.hi, b.hi)
+        };
+    }
+    const limit = 2 * Math.ceil(Math.log2(rows.length));
+    for(let i = 0; i < rows.length;){
+        if (runs.length >= limit) return;
+        let lo = rows[i].lo, hi = rows[i].hi, j = i + 1, order = 0;
+        let lower, upper;
+        for(; j < rows.length; j++){
+            const a = rows[j - 1], b = rows[j];
+            lo = min(lo, b.lo);
+            hi = max(hi, b.hi);
+            if (!order) order = compareAt(a, b, lo);
+            if (!order) break;
+            const low = order < 0 ? a : b, high = order < 0 ? b : a;
+            const d = high.rise * low.d - low.rise * high.d;
+            const n = low.offset * high.d - high.offset * low.d;
+            if (!d && n >= 0n) break;
+            if (d > 0n && (!lower || n * lower.d > lower.n * d)) lower = {
+                n,
+                d
+            };
+            if (d < 0n && (!upper || -n * upper.d < upper.n * -d)) upper = {
+                n: -n,
+                d: -d
+            };
+            if (lower && lo * lower.d <= lower.n || upper && hi * upper.d >= upper.n) break;
+        }
+        runs.push(build(i, j, order > 0));
+        i = j;
+    }
+    const lookup = new Map(rows.map((r)=>[
+            r.source,
+            r
+        ]));
+    return {
+        get (e) {
+            const row = lookup.get(e), near = [];
+            function visit(node) {
+                if (node.earliest >= e.ring) return;
+                const lo = max(node.lo, row.lo), hi = min(node.hi, row.hi);
+                if (lo > hi) return;
+                if (compareAt(row, node.first, lo) < 0 && compareAt(row, node.first, hi) < 0) return;
+                if (compareAt(row, node.last, lo) > 0 && compareAt(row, node.last, hi) > 0) return;
+                if (node.children) for (const child of node.children)visit(child);
+                else near.push(node.first.source);
+            }
+            for(let i = 0; i < runs.length; i++)if (i !== row.run) visit(runs[i]);
+            return near;
+        }
+    };
+}
+const rightOrder = (a, b)=>sign(a.right * b.d - b.right * a.d);
+function sparseLinePairs(rows) {
+    const sparse = new Map();
+    const sorted = rows.slice();
+    let budget = Math.min(arrangementSpanLimit, 16 * rows.length);
+    for(let i = 1; i < rows.length; i++){
+        const row = rows[i];
+        let j = i;
+        while(j && rightOrder(sorted[j - 1], row) >= 0){
+            if (--budget < 0) return;
+            const a = sorted[j - 1].source, b = row.source;
+            const later = a.ring > b.ring ? a : b;
+            const neighbors = sparse.get(later) ?? [];
+            neighbors.push(later === a ? b : a);
+            sparse.set(later, neighbors);
+            sorted[j] = sorted[j - 1];
+            j--;
+        }
+        sorted[j] = row;
+    }
+    return sparse;
+}
+function orderedLines(edges, lines, x) {
+    const y = x === 'x' ? 'y' : 'x';
     let lo = lines[0].a[x], hi = lo;
     for (const { a, b } of lines){
         lo = min(lo, min(a[x], b[x]));
@@ -830,29 +1364,25 @@ function orderedLines(edges) {
     }
     const rows = lines.map((source)=>{
         const { a, b } = source;
-        const d = abs(b[x] - a[x]), slope = b[x] > a[x] ? b[y] - a[y] : a[y] - b[y];
+        const d = abs(b[x] - a[x]), rise = b[x] > a[x] ? b[y] - a[y] : a[y] - b[y];
         return {
             source,
             d,
-            left: a[y] * d + (lo - a[x]) * slope,
-            right: a[y] * d + (hi - a[x]) * slope
+            left: a[y] * d + (lo - a[x]) * rise,
+            right: a[y] * d + (hi - a[x]) * rise
         };
     });
-    const left = (a, b)=>sign(a.left * b.d - b.left * a.d);
-    const right = (a, b)=>sign(a.right * b.d - b.right * a.d);
-    rows.sort(left);
-    const suffix = rows.slice();
-    for(let i = rows.length - 2; i >= 0; i--)if (right(suffix[i + 1], rows[i]) < 0) suffix[i] = suffix[i + 1];
-    const groups = [];
-    let start = 0, top = rows[0];
-    for (const [i, row] of rows.entries()){
-        if (right(row, top) > 0) top = row;
-        const next = rows[i + 1];
-        if (next && (!left(row, next) || right(top, suffix[i + 1]) >= 0)) continue;
-        groups.push(rows.slice(start, i + 1).map((r)=>r.source));
-        start = i + 1;
-    }
-    return independentGroups(edges, groups);
+    rows.sort((a, b)=>sign(a.left * b.d - b.left * a.d) || rightOrder(b, a));
+    const siblings = sparseLinePairs(rows) ?? lineRuns(rows.map((r)=>r.source), x);
+    if (!siblings) return;
+    const members = new Set(lines), rest = edges.filter((e)=>!members.has(e));
+    return {
+        members,
+        siblings,
+        cuts: [],
+        required: 0,
+        other: rest.length ? tree(rest) : undefined
+    };
 }
 function circlePencil(edges, supportOrder = false) {
     if (edges.length < 512) return;
@@ -930,24 +1460,10 @@ function circleJunction(edges, active, tip) {
         other
     };
 }
-const bundleSize = 64;
-function bundleNormal(block) {
-    if (block.length < 2 * bundleSize) return;
-    let wide = 0n, tall = 0n, count = 0;
-    let first, parallel = true;
-    for (const e of block){
-        if (e.circle || !e.dx || !e.dy) continue;
-        first ??= e;
-        if (parallel && first.dx * e.dy !== first.dy * e.dx) parallel = false;
-        wide += abs(e.dx);
-        tall += abs(e.dy);
-        count++;
-    }
-    if (parallel || count < bundleSize) return;
+function bundleNormal(lines, axis) {
     let x = 0n, y = 0n;
-    for (const e of block){
-        if (e.circle || !e.dx || !e.dy) continue;
-        const reverse = (wide >= tall ? e.dx : e.dy) < 0n;
+    for (const e of lines){
+        const reverse = (axis === 'x' ? e.dx : e.dy) < 0n;
         x += reverse ? e.dy : -e.dy;
         y += reverse ? -e.dx : e.dx;
     }
@@ -1022,12 +1538,47 @@ function networkBlocks(edges, bridges) {
         if (sorted.length - first >= bundleSize) parts.push(sorted.slice(first).map((row)=>row.source));
         return parts;
     }
-    return split(edges, 'x').flatMap((block)=>split(block, 'y')).flatMap((block)=>{
-        const normal = bundleNormal(block);
-        return normal ? split(block, normal) : [
-            block
-        ];
-    });
+    const ordered = [], blocks = [];
+    function classify(block, allowProjection) {
+        const mixed = parallelArcs(block);
+        if (mixed) {
+            ordered.push(mixed);
+            return;
+        }
+        const bundle = lineBundle(block);
+        if (bundle) {
+            const order = orderedLines(block, bundle.lines, bundle.x);
+            if (order) {
+                ordered.push(order);
+                return;
+            }
+            const normal = allowProjection && bundleNormal(bundle.lines, bundle.x);
+            if (normal) {
+                const parts = split(block, normal);
+                if (parts.length > 1) {
+                    for (const part of parts)classify(part, false);
+                    return;
+                }
+            }
+        }
+        blocks.push(block);
+    }
+    for (const slab of split(edges, 'x'))for (const block of split(slab, 'y'))classify(block, true);
+    return {
+        blocks,
+        ordered
+    };
+}
+function tip(e, p) {
+    return e.trim ? !cmp(e.trim.start, p) || !cmp(e.trim.end, p) : endpoint(e, p);
+}
+function active(e, p) {
+    if (!covers(e, p)) return false;
+    if (!e.trim) return true;
+    const { start, end, index, owner } = e.trim;
+    const left = owner.order(index ? end : start, p);
+    const right = owner.order(p, index ? start : end);
+    return left <= 0 && right <= 0;
 }
 function partition(edges, index, exponent, run, simple, open = false, copies) {
     const ends = (e)=>e.trim ? [
@@ -1037,15 +1588,6 @@ function partition(edges, index, exponent, run, simple, open = false, copies) {
             at(e.a),
             at(e.b)
         ];
-    const tip = (e, p)=>e.trim ? !cmp(e.trim.start, p) || !cmp(e.trim.end, p) : endpoint(e, p);
-    function active(e, p) {
-        if (!covers(e, p)) return false;
-        if (!e.trim) return true;
-        const { start, end, index, owner } = e.trim;
-        const left = owner.order(index ? end : start, p);
-        const right = owner.order(p, index ? start : end);
-        return left <= 0 && right <= 0;
-    }
     const spanLimit = arrangementSpanLimit;
     let spans = edges.reduce((n, e)=>n + e.cuts.length - 1, 0), pairs = 0;
     if (spans > spanLimit) reject('subdivision budget', 'unsupported_geometry');
@@ -1061,10 +1603,16 @@ function partition(edges, index, exponent, run, simple, open = false, copies) {
     }
     let plan;
     const bridges = [];
-    const blocks = simple ? [] : open ? networkBlocks(edges, bridges) : [
-        edges
+    const { blocks, ordered } = open && !simple ? networkBlocks(edges, bridges) : {
+        blocks: simple ? [] : [
+            edges
+        ],
+        ordered: []
+    };
+    const hubs = [
+        ...blocks.map((block)=>lineJunction(block, open ? bundleSize : 512) ?? circleJunction(block, active, tip) ?? separatedSupports(block)).filter((h)=>h !== undefined),
+        ...ordered
     ];
-    const hubs = blocks.map((block)=>lineJunction(block, open ? bundleSize : 512) ?? circleJunction(block, active, tip) ?? separatedSupports(block) ?? (open ? orderedLines(block) : undefined)).filter((h)=>h !== undefined);
     const local = new Map();
     const bridgeIndex = bridges.length && hubs.length ? tree(bridges) : undefined;
     if (hubs.length > 1) for (const hub of hubs)for (const e of hub.members)local.set(e, hub);
@@ -1148,7 +1696,7 @@ function partition(edges, index, exponent, run, simple, open = false, copies) {
         if (search) candidates(search, e, near);
         if (member && bridgeIndex) candidates(bridgeIndex, e, near);
         const group = member?.siblings?.get(e);
-        if (group) near.push(...group);
+        if (group) for (const f of group)near.push(f);
         for (const f of near){
             if (f.ring > e.ring || e.ring === f.ring && f.index >= e.index) continue;
             if (!needsEvents(e, f, lastTangent, simple && e.ring === f.ring ? null : lastCrossing)) continue;
