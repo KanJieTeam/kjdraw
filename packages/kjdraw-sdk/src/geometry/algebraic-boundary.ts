@@ -1583,16 +1583,15 @@ function obliqueStrips(edges:Source[]) {
   return {members:new Set(edges),siblings,cuts:[],required:0,other:undefined}
 }
 
-// A curved bundle can overlap in every straight projection. To certify
-// order we need only a common cross-section and monotonicity on either
-// side. Native trims use their entire supporting *half*, never rounded
+// A curved bundle can overlap in every straight projection. Certify
+// the order at a shared section when possible, or sweep the domains.
+// Native trims use their entire supporting *half*, never rounded
 // tips. Rotation preserves orientation and the signed bulge.
 function monotoneBundle(edges:Source[]) {
   if (edges.length<bundleSize) return
   let axis:Source|undefined
   for (const e of edges) {
-    if (!e.circle) continue
-    if (abs(e.m)>e.n) return
+    if (!e.circle || abs(e.m)>e.n) continue
     if (!axis || abs(e.m)*axis.n>abs(axis.m)*e.n) axis=e
   }
   if (!axis) return
@@ -1602,21 +1601,150 @@ function monotoneBundle(edges:Source[]) {
     ?? (axis.dx && axis.dy ? orderBundle(edges,axis.dx,axis.dy) : undefined)
 }
 
+type BundleRow={source:Source;lo:bigint;hi:bigint;curve:Piece;hit?:Hit}
+
+// Exact sign of y - graph(x), including a vertical tangent at either
+// endpoint. The bulge and traversal direction select the square root.
+function aboveGraph({x,y}:Piece['a'],e:Piece) {
+  const c=e.circle
+  if (!c) return sign(e.dx)*sign((y-e.a.y)*e.dx-(x-e.a.x)*e.dy)
+  const r=c.rr-(x*c.w-c.x)**2n
+  return radical(y*c.w-c.y,sign(e.m)===sign(e.dx)?1n:-1n,r)
+}
+
+// A common section need not exist, e.g. short wires staggered across
+// a stack of curved spans. Sweep closed domains, not rounded vertices.
+// Adjacent groups are strictly ordered throughout every pair's common
+// domain. A group has no internal order, so test its entire frontier.
+// When a separator leaves, check the newly exposed neighbors again.
+function sweepBundle(rows:BundleRow[]) {
+  type Group={items:BundleRow[];block:Group[]}
+  const blocks:Group[][]=[],owner=new Map<BundleRow,Group>()
+  const siblings=new Map<Source,Source[]>()
+  const width=Math.ceil(Math.sqrt(rows.length))
+  const left=(r:BundleRow)=>r.curve.dx>0n?r.curve.a:r.curve.b
+  let budget=16*rows.length,emitted=0
+  function separate(lower:Group,upper:Group) {
+    let ordered=true
+    for (const a of lower.items) for (const b of upper.items) {
+      if (--budget<0) return false
+      const u=a.curve,v=b.curve,roots=intersections(u,v)
+      if (!roots || roots.some(p=>covers(u,p) && covers(v,p))) {
+        if (++emitted>arrangementSpanLimit) { budget=-1; return false }
+        addCandidate(siblings,a.source,b.source)
+        ordered=false
+      } else if (ordered) {
+        // With no shared root, order at the later start holds over
+        // the entire overlap. A new wire may lie inside a group.
+        ordered=a.lo>=b.lo ? aboveGraph(left(a),v)<0 : aboveGraph(left(b),u)>0
+      }
+    }
+    return ordered
+  }
+  // Keep sorted blocks of at most 2*width groups. Splitting costs
+  // O(width) moves and needs at least width insertions per new block.
+  function locate(list:Group[],p:Piece['a']) {
+    let lo=0,hi=list.length
+    while (lo<hi) {
+      const mid=(lo+hi)>>>1
+      if (aboveGraph(p,list[mid]!.items[0]!.curve)>0) lo=mid+1
+      else hi=mid
+    }
+    return lo
+  }
+  function insert(row:BundleRow) {
+    const p=left(row)
+    if (!blocks.length) blocks.push([])
+    let lo=0,hi=blocks.length-1
+    while (lo<hi) {
+      const mid=(lo+hi)>>>1
+      if (aboveGraph(p,blocks[mid]!.at(-1)!.items[0]!.curve)>0) lo=mid+1
+      else hi=mid
+    }
+    const block=blocks[lo]!,g:Group={items:[row],block}
+    block.splice(locate(block,p),0,g)
+    owner.set(row,g)
+    if (block.length>2*width) {
+      const part=block.splice(width)
+      for (const item of part) item.block=part
+      blocks.splice(lo+1,0,part)
+    }
+    return g
+  }
+  function neighbor(g:Group,step:number) {
+    const b=g.block,peer=b[b.indexOf(g)+step]
+    return peer ?? blocks[blocks.indexOf(b)+step]?.at(step<0?-1:0)
+  }
+  function remove(g:Group) {
+    const b=g.block
+    b.splice(b.indexOf(g),1)
+    if (!b.length) blocks.splice(blocks.indexOf(b),1)
+  }
+  function repair(g:Group) {
+    for (;;) {
+      const a=neighbor(g,-1),b=neighbor(g,1)
+      const peer=a && !separate(a,g) ? a : b && !separate(g,b) ? b : undefined
+      if (!peer || budget<0) return
+      remove(peer)
+      for (const r of peer.items) {
+        g.items.push(r)
+        owner.set(r,g)
+      }
+    }
+  }
+  rows.sort((a,b)=>sign(a.lo-b.lo))
+  const ends=rows.slice().sort((a,b)=>sign(a.hi-b.hi))
+  let start=0,end=0
+  while (end<ends.length) {
+    // Starts precede ends on equality, so even isolated point contacts
+    // have a section in which both incident sources are active.
+    if (start<rows.length && rows[start]!.lo<=ends[end]!.hi) {
+      repair(insert(rows[start++]!))
+    } else {
+      const r=ends[end++]!,g=owner.get(r)!
+      owner.delete(r)
+      g.items.splice(g.items.indexOf(r),1)
+      if (!g.items.length) {
+        const a=neighbor(g,-1),b=neighbor(g,1)
+        remove(g)
+        if (a && b) repair(a)
+      }
+    }
+    if (budget<0) return
+  }
+  return siblings
+}
+
 function orderBundle(edges:Source[],dx:bigint,dy:bigint) {
   const project=({x,y}:Piece['a'])=>({x:x*dx+y*dy,y:y*dx-x*dy})
-  const rows:{source:Source;lo:bigint;hi:bigint;curve:Piece;hit?:Hit}[]=[]
+  const rows:BundleRow[]=[],rest:Source[]=[]
   for (const e of edges) {
     const curve=dy ? piece(project(e.a),project(e.b),e.ring,e.m,e.n) : e
-    if (!curve.dx) return
     const c=curve.circle
     // Endpoints of a minor arc on one closed semicircle put the
     // entire arc on that graph. A semicircle must use its diameter.
-    if (c && (curve.a.y*c.w-c.y)*(curve.b.y*c.w-c.y)<0n) return
+    // A small number of transverse segments or major arcs must not
+    // force an all-pairs scan of the rest. Leave them in the ordinary
+    // index, including their mutual contacts. Bound their worst-case
+    // cross queries even if they span the entire bundle.
+    if (!curve.dx || abs(curve.m)>curve.n ||
+        (c && (curve.a.y*c.w-c.y)*(curve.b.y*c.w-c.y)<0n)) {
+      rest.push(e)
+      if (rest.length>Math.ceil(Math.log2(edges.length))) return
+      continue
+    }
     rows.push({source:e,lo:min(curve.a.x,curve.b.x),hi:max(curve.a.x,curve.b.x),curve})
   }
   const lo=rows.reduce((v,r)=>max(v,r.lo),rows[0]!.lo)
   const hi=rows.reduce((v,r)=>min(v,r.hi),rows[0]!.hi)
-  if (lo>=hi) return
+  const group=(siblings:Map<Source,Source[]>)=>({
+    members:new Set(rows.map(r=>r.source)),siblings,cuts:[],required:0,
+    other:rest.length?tree(rest):undefined,
+  })
+  if (lo>=hi) {
+    const swept=sweepBundle(rows)
+    return swept && group(swept)
+  }
   for (const row of rows) {
     const hits:Hit[]=[]
     slice(row.curve,lo+hi,2n,hits)
@@ -1679,7 +1807,7 @@ function orderBundle(edges:Source[],dx:bigint,dy:bigint) {
       }
     }
   }
-  return {members:new Set(edges),siblings,cuts:[],required:0,other:undefined}
+  return group(siblings)
 }
 
 // Detect large bundles independently across strict gaps in the source

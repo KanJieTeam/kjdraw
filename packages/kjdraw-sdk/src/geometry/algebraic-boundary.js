@@ -1557,24 +1557,130 @@ function monotoneBundle(edges) {
     if (edges.length < bundleSize) return;
     let axis;
     for (const e of edges){
-        if (!e.circle) continue;
-        if (abs(e.m) > e.n) return;
+        if (!e.circle || abs(e.m) > e.n) continue;
         if (!axis || abs(e.m) * axis.n > abs(axis.m) * e.n) axis = e;
     }
     if (!axis) return;
     return orderBundle(edges, 1n, 0n) ?? orderBundle(edges, 0n, 1n) ?? (axis.dx && axis.dy ? orderBundle(edges, axis.dx, axis.dy) : undefined);
+}
+function aboveGraph({ x, y }, e) {
+    const c = e.circle;
+    if (!c) return sign(e.dx) * sign((y - e.a.y) * e.dx - (x - e.a.x) * e.dy);
+    const r = c.rr - (x * c.w - c.x) ** 2n;
+    return radical(y * c.w - c.y, sign(e.m) === sign(e.dx) ? 1n : -1n, r);
+}
+function sweepBundle(rows) {
+    const blocks = [], owner = new Map();
+    const siblings = new Map();
+    const width = Math.ceil(Math.sqrt(rows.length));
+    const left = (r)=>r.curve.dx > 0n ? r.curve.a : r.curve.b;
+    let budget = 16 * rows.length, emitted = 0;
+    function separate(lower, upper) {
+        let ordered = true;
+        for (const a of lower.items)for (const b of upper.items){
+            if (--budget < 0) return false;
+            const u = a.curve, v = b.curve, roots = intersections(u, v);
+            if (!roots || roots.some((p)=>covers(u, p) && covers(v, p))) {
+                if (++emitted > arrangementSpanLimit) {
+                    budget = -1;
+                    return false;
+                }
+                addCandidate(siblings, a.source, b.source);
+                ordered = false;
+            } else if (ordered) {
+                ordered = a.lo >= b.lo ? aboveGraph(left(a), v) < 0 : aboveGraph(left(b), u) > 0;
+            }
+        }
+        return ordered;
+    }
+    function locate(list, p) {
+        let lo = 0, hi = list.length;
+        while(lo < hi){
+            const mid = lo + hi >>> 1;
+            if (aboveGraph(p, list[mid].items[0].curve) > 0) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
+    }
+    function insert(row) {
+        const p = left(row);
+        if (!blocks.length) blocks.push([]);
+        let lo = 0, hi = blocks.length - 1;
+        while(lo < hi){
+            const mid = lo + hi >>> 1;
+            if (aboveGraph(p, blocks[mid].at(-1).items[0].curve) > 0) lo = mid + 1;
+            else hi = mid;
+        }
+        const block = blocks[lo], g = {
+            items: [
+                row
+            ],
+            block
+        };
+        block.splice(locate(block, p), 0, g);
+        owner.set(row, g);
+        if (block.length > 2 * width) {
+            const part = block.splice(width);
+            for (const item of part)item.block = part;
+            blocks.splice(lo + 1, 0, part);
+        }
+        return g;
+    }
+    function neighbor(g, step) {
+        const b = g.block, peer = b[b.indexOf(g) + step];
+        return peer ?? blocks[blocks.indexOf(b) + step]?.at(step < 0 ? -1 : 0);
+    }
+    function remove(g) {
+        const b = g.block;
+        b.splice(b.indexOf(g), 1);
+        if (!b.length) blocks.splice(blocks.indexOf(b), 1);
+    }
+    function repair(g) {
+        for(;;){
+            const a = neighbor(g, -1), b = neighbor(g, 1);
+            const peer = a && !separate(a, g) ? a : b && !separate(g, b) ? b : undefined;
+            if (!peer || budget < 0) return;
+            remove(peer);
+            for (const r of peer.items){
+                g.items.push(r);
+                owner.set(r, g);
+            }
+        }
+    }
+    rows.sort((a, b)=>sign(a.lo - b.lo));
+    const ends = rows.slice().sort((a, b)=>sign(a.hi - b.hi));
+    let start = 0, end = 0;
+    while(end < ends.length){
+        if (start < rows.length && rows[start].lo <= ends[end].hi) {
+            repair(insert(rows[start++]));
+        } else {
+            const r = ends[end++], g = owner.get(r);
+            owner.delete(r);
+            g.items.splice(g.items.indexOf(r), 1);
+            if (!g.items.length) {
+                const a = neighbor(g, -1), b = neighbor(g, 1);
+                remove(g);
+                if (a && b) repair(a);
+            }
+        }
+        if (budget < 0) return;
+    }
+    return siblings;
 }
 function orderBundle(edges, dx, dy) {
     const project = ({ x, y })=>({
             x: x * dx + y * dy,
             y: y * dx - x * dy
         });
-    const rows = [];
+    const rows = [], rest = [];
     for (const e of edges){
         const curve = dy ? piece(project(e.a), project(e.b), e.ring, e.m, e.n) : e;
-        if (!curve.dx) return;
         const c = curve.circle;
-        if (c && (curve.a.y * c.w - c.y) * (curve.b.y * c.w - c.y) < 0n) return;
+        if (!curve.dx || abs(curve.m) > curve.n || c && (curve.a.y * c.w - c.y) * (curve.b.y * c.w - c.y) < 0n) {
+            rest.push(e);
+            if (rest.length > Math.ceil(Math.log2(edges.length))) return;
+            continue;
+        }
         rows.push({
             source: e,
             lo: min(curve.a.x, curve.b.x),
@@ -1584,7 +1690,17 @@ function orderBundle(edges, dx, dy) {
     }
     const lo = rows.reduce((v, r)=>max(v, r.lo), rows[0].lo);
     const hi = rows.reduce((v, r)=>min(v, r.hi), rows[0].hi);
-    if (lo >= hi) return;
+    const group = (siblings)=>({
+            members: new Set(rows.map((r)=>r.source)),
+            siblings,
+            cuts: [],
+            required: 0,
+            other: rest.length ? tree(rest) : undefined
+        });
+    if (lo >= hi) {
+        const swept = sweepBundle(rows);
+        return swept && group(swept);
+    }
     for (const row of rows){
         const hits = [];
         slice(row.curve, lo + hi, 2n, hits);
@@ -1644,13 +1760,7 @@ function orderBundle(edges, dx, dy) {
             }
         }
     }
-    return {
-        members: new Set(edges),
-        siblings,
-        cuts: [],
-        required: 0,
-        other: undefined
-    };
+    return group(siblings);
 }
 function networkBlocks(edges, bridges) {
     function split(block, axis) {
