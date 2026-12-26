@@ -1,5 +1,6 @@
 import { KJRegistrationError, KJValidationError } from './errors.js'
 import { checkCircleTransforms } from './geometry/transform-contact.js'
+import { lineReflection } from './geometry/mirror.js'
 import { retireArcTips, withArcTips } from './geometry/arc-transform.js'
 import { validatePlotSettings } from './plot-settings.js'
 import type { KJDxfPlotSettings } from './plot-settings.js'
@@ -26,7 +27,6 @@ import {
   dot2,
   invert3,
   multiply3,
-  reflectionAcrossLine3,
   rotationAround3,
   scaleAround3,
   transformEntityPayload,
@@ -1136,10 +1136,10 @@ export function registerCoreCommands(registry: KJCommandRegistry): () => void {
     id: 'MIRROR', aliases: ['MI'], title: 'Mirror objects',
     execute: (context, args) => {
       rejectAttachedReorganization(context.document, args, 'MIRROR')
-      const matrix = reflectionAcrossLine3((args.lineStart ?? args.start)!, (args.lineEnd ?? args.end)!)
+      const mirror = lineReflection((args.lineStart ?? args.start)!, (args.lineEnd ?? args.end)!)
       const ids = entityIds(args)
       if (args.eraseSource) requireSelectedAssociativeDimensions(context.document, ids, 'MIRROR')
-      const copies = copyEntities(context, args, matrix, 'MIRROR')
+      const copies = copyEntities(context, args, mirror.matrix, 'MIRROR', mirror.place)
       if (args.eraseSource) {
         const replacements = new Map(copies.flatMap(copy => {
           const copiedFromId = (copy.source as { copiedFromId?: unknown } | null)?.copiedFromId
@@ -2869,7 +2869,8 @@ function requireSelectedAssociativeDimensions(document: KJDocument, selectedIds:
   }
 }
 
-function copyEntities({ document, transaction }: KJCommandContext, args: KJCommandArguments, matrix: AffineMatrix3Input, command: string): KJObjectRecord[] {
+function copyEntities({ document, transaction }: KJCommandContext, args: KJCommandArguments, matrix: AffineMatrix3Input,
+    command: string, placeMirror?: ReturnType<typeof lineReflection>['place']): KJObjectRecord[] {
   const requestedIds = entityIds(args)
   const leaderSelection = command === 'COPY'
     ? resolveOwnedLeaderPairSelection(document, requestedIds, command)
@@ -2910,6 +2911,7 @@ function copyEntities({ document, transaction }: KJCommandContext, args: KJComma
       if (layer && (layer.payload.locked === true || layer.payload.frozen === true || layer.payload.visible === false)) throw new KJValidationError('Copy requires writable layers for the INSERT and every attached attribute')
     }
     const transformed = transformEntityPayload(entity.type, withArcTips(entity), matrix)
+    placeMirror?.(entity, transformed)
     const payload = { ...transformed, ...clone(args.payloadPatch ?? {}), ...(attributed ? { attributeIds: [], sequenceEndId: null } : {}) }
     if (entity.type === 'ARC' && args.payloadPatch) retireArcTips(transformed, payload)
     const copied = transaction.createEntity(entity.type, payload, {

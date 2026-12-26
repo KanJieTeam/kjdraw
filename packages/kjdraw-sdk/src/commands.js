@@ -1,6 +1,7 @@
 // Generated from commands.ts by scripts/build-typescript.mjs. Do not edit directly.
 import { KJRegistrationError, KJValidationError } from './errors.js';
 import { checkCircleTransforms } from './geometry/transform-contact.js';
+import { lineReflection } from './geometry/mirror.js';
 import { retireArcTips, withArcTips } from './geometry/arc-transform.js';
 import { validatePlotSettings } from './plot-settings.js';
 import { paperLimitsFromPlotSettings } from './layout-geometry.js';
@@ -16,7 +17,7 @@ import { editHatch } from './hatch-edit.js';
 import { insertCatalogComponent, searchComponentCatalog } from './component-library.js';
 import { applyPlanarContourEdit } from './planar-contours.js';
 import { applyPlanarBoundaryExtraction } from './planar-boundary-edit.js';
-import { entityArea2, entityLength2, distance2, dot2, invert3, multiply3, reflectionAcrossLine3, rotationAround3, scaleAround3, transformEntityPayload, transformPoint3, translation3, vec2, subtract2 } from './geometry/index.js';
+import { entityArea2, entityLength2, distance2, dot2, invert3, multiply3, rotationAround3, scaleAround3, transformEntityPayload, transformPoint3, translation3, vec2, subtract2 } from './geometry/index.js';
 import { clone, deepFreeze, normalizeName, stableHash } from './utils.js';
 import { editEntityGrip } from './grips.js';
 import { layoutCadText } from './geometry/text-layout.js';
@@ -2024,10 +2025,10 @@ export function registerCoreCommands(registry) {
         title: 'Mirror objects',
         execute: (context, args)=>{
             rejectAttachedReorganization(context.document, args, 'MIRROR');
-            const matrix = reflectionAcrossLine3(args.lineStart ?? args.start, args.lineEnd ?? args.end);
+            const mirror = lineReflection(args.lineStart ?? args.start, args.lineEnd ?? args.end);
             const ids = entityIds(args);
             if (args.eraseSource) requireSelectedAssociativeDimensions(context.document, ids, 'MIRROR');
-            const copies = copyEntities(context, args, matrix, 'MIRROR');
+            const copies = copyEntities(context, args, mirror.matrix, 'MIRROR', mirror.place);
             if (args.eraseSource) {
                 const replacements = new Map(copies.flatMap((copy)=>{
                     const copiedFromId = copy.source?.copiedFromId;
@@ -5016,7 +5017,7 @@ function requireSelectedAssociativeDimensions(document, selectedIds, command) {
         }
     }
 }
-function copyEntities({ document, transaction }, args, matrix, command) {
+function copyEntities({ document, transaction }, args, matrix, command, placeMirror) {
     const requestedIds = entityIds(args);
     const leaderSelection = command === 'COPY' ? resolveOwnedLeaderPairSelection(document, requestedIds, command) : {
         ids: requestedIds,
@@ -5064,6 +5065,7 @@ function copyEntities({ document, transaction }, args, matrix, command) {
             if (layer && (layer.payload.locked === true || layer.payload.frozen === true || layer.payload.visible === false)) throw new KJValidationError('Copy requires writable layers for the INSERT and every attached attribute');
         }
         const transformed = transformEntityPayload(entity.type, withArcTips(entity), matrix);
+        placeMirror?.(entity, transformed);
         const payload = {
             ...transformed,
             ...clone(args.payloadPatch ?? {}),

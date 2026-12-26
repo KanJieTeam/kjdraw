@@ -1,8 +1,9 @@
 // Generated from matrix3.ts by scripts/build-typescript.mjs. Do not edit directly.
 import { KJValidationError } from '../errors.js';
 import { clone } from '../utils.js';
+import { lineReflection } from './mirror.js';
 import { DEFAULT_TOLERANCE } from './tolerance.js';
-import { dot2, length2, normalize2, subtract2, vec2 } from './vector2.js';
+import { dot2, length2, vec2 } from './vector2.js';
 export function matrix3(value = [
     1,
     0,
@@ -113,18 +114,7 @@ export const scaleAround3 = (sx, sy = sx, center = [
     0
 ])=>aroundPoint3(scale3(sx, sy), center);
 export function reflectionAcrossLine3(start, end) {
-    const resolvedStart = vec2(start, 'mirror line start');
-    const resolvedEnd = vec2(end, 'mirror line end');
-    const [ux, uy] = normalize2(subtract2(resolvedEnd, resolvedStart));
-    const reflection = [
-        ux * ux - uy * uy,
-        2 * ux * uy,
-        2 * ux * uy,
-        uy * uy - ux * ux,
-        0,
-        0
-    ];
-    return aroundPoint3(reflection, resolvedStart);
+    return lineReflection(start, end).matrix;
 }
 export function determinant3(value) {
     const [a, b, c, d] = matrix3(value);

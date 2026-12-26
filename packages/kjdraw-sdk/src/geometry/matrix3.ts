@@ -1,11 +1,10 @@
 import { KJValidationError } from '../errors.js'
 import { clone } from '../utils.js'
+import { lineReflection } from './mirror.js'
 import { DEFAULT_TOLERANCE, type KJTolerance } from './tolerance.js'
 import {
   dot2,
   length2,
-  normalize2,
-  subtract2,
   vec2,
   type Point2Input,
 } from './vector2.js'
@@ -69,18 +68,7 @@ export const scaleAround3 = (
 ): AffineMatrix3 => aroundPoint3(scale3(sx, sy), center)
 
 export function reflectionAcrossLine3(start: Point2Input, end: Point2Input): AffineMatrix3 {
-  const resolvedStart = vec2(start, 'mirror line start')
-  const resolvedEnd = vec2(end, 'mirror line end')
-  const [ux, uy] = normalize2(subtract2(resolvedEnd, resolvedStart))
-  const reflection: AffineMatrix3 = [
-    ux * ux - uy * uy,
-    2 * ux * uy,
-    2 * ux * uy,
-    uy * uy - ux * ux,
-    0,
-    0,
-  ]
-  return aroundPoint3(reflection, resolvedStart)
+  return lineReflection(start, end).matrix
 }
 
 export function determinant3(value: AffineMatrix3Input): number {
