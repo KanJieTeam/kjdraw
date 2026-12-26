@@ -52,16 +52,16 @@
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_depth/grid.rs": "0458287202ade7b88c30295a225eebeb009c490339829010dd8b1ea38b54aa72",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_depth/oblique.rs": "28ebc9182118cd3b7bf85d9df9980c1fdd701e81d55d45899c8ac9dc00e50dd7",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_depth/grid/slide.rs": "5b828a9f40c03460bf97e85091efafd2c37eacf63c462e052d0b9a8151336c25",
-    "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard.rs": "29008b35561d8d70859d13ebd601fe00cfdcf2e6d24c2d569059c5f158b80e79",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard.rs": "b87b1816da91568903ec6bafc9d5aa76c12d4b85784037553383f0d2f461cc94",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_cuts.rs": "c9f9f9278736f7d9445d918befe50471d5505faedb46f44a2949f6d52f9569de",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_rect.rs": "79eafe269d74090810a66751b790530617ef695aed6a7ceb37ad7694097b2b98",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard/throat.rs": "b3372636b026d867a08f55027bed3071911a5bd6f0c86cd0a77b4d22a2a3111b",
-    "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard/arc_chain.rs": "586ec997211d80e52efeb75aac8cc5ebe90842b90c18e0f76a9364602fde46a5",
-    "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard/junction.rs": "8b1686b019e2abc34040d53b1cafae0afb548f1e7a2d8e6582fc219388b6df09",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard/arc_chain.rs": "2e4e99485ef1759c0f33dc8a7bc5f7fbc09221f7cce101f55b65e3bfacda7e7a",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard/junction.rs": "a626914334101f37c2eebeb99225ba2e3b919646eb1211fda9156de02fd1551c",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard/freeform.rs": "2874e5b2b4d96a5c21e3239481a48a79f70db4db8824f7fcbb149a0b5a83b7d6",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/writeback.rs": "350901c132e688d7257670027f072d75f7d67b23561b0f64032ea033918e436a",
     "scripts/build-contour-wasm.mjs": "6faef061e37ba69cc34e2c5879fa972b9957a77a0b5fcfb79ea43644478f43b5"
   },
   "licensesSha256": "b50533042045984033d7e201333ca47f32181145d5da814166fccfb59aa92f1d",
-  "sha256": "8f6aeda8bafdca47ab37572abdd9e431ddd4521d0302795800595cfe6c519bed"
+  "sha256": "bfadf7b8c9fb29767ec0b09173ce94cac3d217ae1c68f8c22bfafbff085c8ac9"
 }

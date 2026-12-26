@@ -4,7 +4,7 @@
 use super::{difference, Edge, Expansion, PlineSource, PlineSourceMut, Polyline, Rings};
 
 #[path = "junction.rs"]
-mod junction;
+pub(super) mod junction;
 
 type Point = [f64; 2];
 
