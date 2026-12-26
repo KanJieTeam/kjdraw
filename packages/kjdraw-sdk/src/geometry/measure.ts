@@ -1,3 +1,4 @@
+import { bulgedArea } from './bulged-area.js'
 import { dyadic } from './primitive-input.js'
 import { roundedRatio } from './dyadic-ratio.js'
 import { KJValidationError } from '../errors.js'
@@ -82,18 +83,25 @@ export function bulgeSegmentMetrics(
   const resolvedEnd = vec2(end)
   const resolvedBulge = Number(bulge)
   const chord = distance2(resolvedStart, resolvedEnd)
-  if (!Number.isFinite(resolvedBulge) || Math.abs(resolvedBulge) < 1e-15 || chord === 0) {
-    return { chord, radius: Infinity, sweep: 0, length: chord, segmentArea: 0 }
-  }
-  const sweep = 4 * Math.atan(resolvedBulge)
-  const radius = chord * (1 + resolvedBulge * resolvedBulge) / (4 * Math.abs(resolvedBulge))
-  return {
-    chord,
-    radius,
-    sweep,
-    length: Math.abs(sweep) * radius,
-    segmentArea: 0.5 * radius * radius * (sweep - Math.sin(sweep)),
-  }
+  const fields = arcMeasurements(chord, resolvedBulge)
+  const segmentArea = resolvedBulge === 0 || chord === 0
+    ? 0
+    : bulgedArea([resolvedStart, resolvedEnd], [resolvedBulge, 0])
+  return { ...fields, segmentArea }
+}
+
+// Length does not require evaluating or representing an area.
+function arcMeasurements(chord: number, bulge: number): Omit<BulgeSegmentMetrics, 'segmentArea'> {
+  if (!Number.isFinite(bulge)) throw new KJValidationError('Expected a finite arc bulge')
+  if (bulge === 0 || chord === 0) return { chord, radius: Infinity, sweep: 0, length: chord }
+  const sweep = 4 * Math.atan(bulge)
+  const b = Math.abs(bulge)
+  const scale = b <= 1 ? b : 1 / b
+  const factor = (1 + scale * scale) / 4
+  const radius = b > 1 ? chord * (factor * b)
+    : chord < 2 ** -1020 ? (chord / b) * factor : chord * factor / b
+  const length = b <= 1 ? chord * (Math.abs(sweep) / b * factor) : chord * b * (Math.abs(sweep) * factor)
+  return { chord, radius, sweep, length }
 }
 
 function polylineLengthReference2(
@@ -106,7 +114,7 @@ function polylineLengthReference2(
   for (let index = 0; index < count; index += 1) {
     const current = vertices[index]
     const next = vertices[(index + 1) % vertices.length]
-    length += bulgeSegmentMetrics(vertexPoint(current), vertexPoint(next), vertexBulge(current)).length
+    length += arcMeasurements(distance2(vertexPoint(current), vertexPoint(next)), vertexBulge(current)).length
   }
   return length
 }
@@ -116,7 +124,7 @@ export function polylineLength2(
   { closed = false }: PolylineMeasureOptions = {},
 ): number {
   if (!Array.isArray(vertices) || vertices.length < 2) return 0
-  if (vertices.some(vertex => Math.abs(vertexBulge(vertex)) >= 1e-15)) {
+  if (vertices.some(vertex => vertexBulge(vertex) !== 0)) {
     return polylineLengthReference2(vertices, { closed })
   }
   const points = vertices.map(vertexPoint)
@@ -180,19 +188,10 @@ function polygonArea(points: readonly Point2[]): number {
 export function polylineArea2(vertices: readonly PolylineVertex[] | null | undefined): number {
   if (!Array.isArray(vertices) || vertices.length < 2) return 0
   const points = vertices.map(vertexPoint)
-  if (!vertices.some(vertex => Math.abs(vertexBulge(vertex)) >= 1e-15)) {
+  if (!vertices.some(vertex => vertexBulge(vertex) !== 0)) {
     return invokeGeometryBackend('polylineArea2', [points], () => polygonArea(points))
   }
-  // A bulged polyline may have just two vertices. Only the chord
-  // polygon is dyadic. The circular segments use transcendental terms.
-  let area = polygonArea(points)
-  for (let i = 0; i < vertices.length; i++) {
-    const bulge = vertexBulge(vertices[i])
-    if (Math.abs(bulge) >= 1e-15) {
-      area += bulgeSegmentMetrics(points[i]!, points[(i + 1) % points.length]!, bulge).segmentArea
-    }
-  }
-  return area
+  return bulgedArea(points, vertices.map(vertexBulge))
 }
 
 export function arcSweep(payload: ArcDefinition): number {
