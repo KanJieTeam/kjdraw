@@ -48,7 +48,7 @@ for(const p of files){
   if(p!=='scripts/check.mjs'&&extname(p)!=='.md'&&/(?:KJDrawAssets|[A-Z]+DrawAssets|[A-Z]+_REVERSE|[A-Z]:\\product\\|\/product-ai\/tools\/kjdraw)/i.test(text))failures.push(`Downstream implementation reference in public code: ${p}`)
   if(extname(p)==='.md'){
     const links=[...text.matchAll(/\]\(([^)]+)\)/g),...text.matchAll(/(?:src|href)="([^"]+)"/g)].map(m=>m[1])
-    for(let link of links){if(/^(https?:|mailto:|#)/.test(link))continue;link=decodeURIComponent(link.split('#')[0]);if(!link)continue;const dest=resolve(root,p,'..',link);if(relative(root,dest).startsWith('..')){failures.push(`Link escapes repository: ${p} → ${link}`);continue}try{await stat(dest)}catch{failures.push(`Broken link: ${p} → ${link}`)}}
+    for(let link of links){if(/^(https?:|mailto:|#)/.test(link))continue;link=decodeURIComponent(link.split(/[?#]/)[0]);if(!link)continue;const dest=resolve(root,p,'..',link);if(relative(root,dest).startsWith('..')){failures.push(`Link escapes repository: ${p} → ${link}`);continue}try{await stat(dest)}catch{failures.push(`Broken link: ${p} → ${link}`)}}
   }
 }
 for(const p of benchmarkHashes.keys())if(!files.includes(p))failures.push(`Missing public benchmark archive: ${p}`)

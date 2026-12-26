@@ -59,6 +59,8 @@ console.log(preview.area.toFixed(3), 'mm²')
 
 Expected output is `1055.575 mm²`. The edit keeps the two source circles and adds both result rings in one undoable transaction. DXF bulges of `1` and `-1` encode semicircles with opposite winding for the exterior and the hole.
 
+[Try this in the browser](https://kanjieteam.github.io/kjdraw/examples/geometry/index.html). From an embedded editor, select both circles and call `editor.workbench.openInspection({ view: 'contours', operation: 'difference', preview: true })`. [Inspect a drawing](https://kanjieteam.github.io/kjdraw/docs/latest/geometry/) covers read-only hosts, audit and local DXF checks.
+
 For geometry alone, use `computePlanarContours` from the same module. It supports offset, union, intersection and difference on closed XY contours. The kernel can refuse unsupported geometry or a tolerance it cannot meet. See [contour inputs and limits](https://github.com/KanJieTeam/kjdraw/blob/main/docs/planar-contours.md).
 
 ## Embed the editor
@@ -112,6 +114,8 @@ const editor = ref<KJDrawExposed | null>(null)
   <KJDraw ref="editor" document="sample" layout="compact" style="height: 720px" />
 </template>
 ```
+
+[Explore the live components](https://kanjieteam.github.io/kjdraw/examples/components/). Connect `createDrawingSummary(host, editor)` and `createEntityBrowser(host, editor)` to an existing editor. See [mounting and cleanup](https://kanjieteam.github.io/kjdraw/docs/latest/components/).
 
 React 18–19 and Vue 3.4–3.x are optional peers. For bundled browser contour commands, serve the package's `src/assets/kjcontour.wasm` at a URL your app controls. Pass `contourBackend: { wasmUrl: '/assets/kjcontour.wasm' }` to `createKJDrawSDK` and supply that SDK to `createKJDrawEditor(host, { sdk })`.
 

@@ -2,7 +2,7 @@
   "schema": "com.kanjie.kjdraw.api-search-index@1",
   "package": "@kanjieteam/kjdraw",
   "version": "1.2.0",
-  "sourceDigest": "sha256:e036bb8b5ea58074a8f334dc5bd9839a467b7b0732ddc40042d0c3ba42944e85",
+  "sourceDigest": "sha256:605775c9616300aee32a5c2641561b35de1911d64c90630dad6e52c44e733205",
   "entries": [
     {
       "name": "KJPlanarBoundary",
@@ -6070,11 +6070,11 @@
     },
     {
       "name": "rotation3",
-      "kind": "const",
+      "kind": "function",
       "module": "@kanjieteam/kjdraw/core",
-      "href": "./api/reference/#core-const-rotation3",
-      "anchor": "core-const-rotation3",
-      "summary": "export declare const rotation3: (angle: number) => AffineMatrix3;"
+      "href": "./api/reference/#core-function-rotation3",
+      "anchor": "core-function-rotation3",
+      "summary": "export declare function rotation3(angle: number): AffineMatrix3;"
     },
     {
       "name": "rotationAround3",
@@ -8061,6 +8061,14 @@
       "summary": "export declare function createDrawingPrintHtml(document: KJDocument, options: KJDrawingPrintOptions): KJDrawingPrintHtml;"
     },
     {
+      "name": "createDrawingSummary",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-createdrawingsummary",
+      "anchor": "root-function-createdrawingsummary",
+      "summary": "export declare function createDrawingSummary(host: HTMLElement, editor: KJDrawEditor, options?: { locale?: 'en' | 'zh-CN'; theme?: 'light' | 'dark'; }): { refresh(): void; dispose(): void; };"
+    },
+    {
       "name": "createDwgConversionFileAdapter",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -8083,6 +8091,14 @@
       "href": "./api/reference/#root-function-createemptydocumentstate",
       "anchor": "root-function-createemptydocumentstate",
       "summary": "export declare function createEmptyDocumentState(options?: KJDocumentOptions): KJDocumentState;"
+    },
+    {
+      "name": "createEntityBrowser",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-createentitybrowser",
+      "anchor": "root-function-createentitybrowser",
+      "summary": "export declare function createEntityBrowser(host: HTMLElement, editor: KJDrawEditor, options?: KJEntityBrowserOptions): { refresh: () => void; dispose: () => void; };"
     },
     {
       "name": "createEraseImpact",
@@ -11653,6 +11669,14 @@
       "summary": "export type KJDrawingGeometryOmittedReason = 'unsupported-type' | 'unsupported-data' | 'geometry-budget' | 'response-budget';"
     },
     {
+      "name": "KJDrawingInspectionOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjdrawinginspectionoptions",
+      "anchor": "root-interface-kjdrawinginspectionoptions",
+      "summary": "export interface KJDrawingInspectionOptions { root: HTMLElement; getDocument: () => KJDocument | null; getSelection: () => readonly string[]; locale?: 'en' | 'zh-CN'; theme?: 'light' | 'dark'; view?: KJInspectionView; op"
+    },
+    {
       "name": "KJDrawingPrintHtml",
       "kind": "interface",
       "module": "@kanjieteam/kjdraw",
@@ -11931,6 +11955,14 @@
       "href": "./api/reference/#root-interface-kjentitybatchspec",
       "anchor": "root-interface-kjentitybatchspec",
       "summary": "export interface KJEntityBatchSpec extends Record<string, unknown> { type?: string; payload?: KJObjectPayload; options?: KJObjectSpec; attributeSequence?: KJEntityBatchAttributeSequence; layerName?: string; layer?: { col"
+    },
+    {
+      "name": "KJEntityBrowserOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjentitybrowseroptions",
+      "anchor": "root-interface-kjentitybrowseroptions",
+      "summary": "export interface KJEntityBrowserOptions { locale?: 'en' | 'zh-CN'; theme?: 'light' | 'dark'; }"
     },
     {
       "name": "KJEntityGrip",
@@ -13011,6 +13043,14 @@
       "href": "./api/reference/#root-interface-kjhatchpatternknowledgepackinput",
       "anchor": "root-interface-kjhatchpatternknowledgepackinput",
       "summary": "export interface KJHatchPatternKnowledgePackInput { id: string; version: string; title: string; domain: string; license: { spdx: string; redistributable: boolean; trainingAllowed: boolean; }; sources: KJKnowledgePackSour"
+    },
+    {
+      "name": "KJInspectionView",
+      "kind": "type",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-type-kjinspectionview",
+      "anchor": "root-type-kjinspectionview",
+      "summary": "export type KJInspectionView = 'network' | 'contours' | 'audit' | 'dxf';"
     },
     {
       "name": "KJIntersectionKind",
@@ -14909,6 +14949,14 @@
       "summary": "export declare function offsetEntityPayload(entity: KJEditingEntity | null | undefined, distance: unknown, options?: KJOffsetOptions): KJObjectPayload;"
     },
     {
+      "name": "openDrawingInspection",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-opendrawinginspection",
+      "anchor": "root-function-opendrawinginspection",
+      "summary": "export declare function openDrawingInspection(options: KJDrawingInspectionOptions): HTMLDialogElement;"
+    },
+    {
       "name": "openDrawingPrintPreview",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -15342,11 +15390,11 @@
     },
     {
       "name": "rotation3",
-      "kind": "const",
+      "kind": "function",
       "module": "@kanjieteam/kjdraw",
-      "href": "./api/reference/#root-const-rotation3",
-      "anchor": "root-const-rotation3",
-      "summary": "export declare const rotation3: (angle: number) => AffineMatrix3;"
+      "href": "./api/reference/#root-function-rotation3",
+      "anchor": "root-function-rotation3",
+      "summary": "export declare function rotation3(angle: number): AffineMatrix3;"
     },
     {
       "name": "rotationAround3",
@@ -17294,11 +17342,11 @@
     },
     {
       "name": "rotation3",
-      "kind": "const",
+      "kind": "function",
       "module": "@kanjieteam/kjdraw/geometry",
-      "href": "./api/reference/#geometry-const-rotation3",
-      "anchor": "geometry-const-rotation3",
-      "summary": "export declare const rotation3: (angle: number) => AffineMatrix3;"
+      "href": "./api/reference/#geometry-function-rotation3",
+      "anchor": "geometry-function-rotation3",
+      "summary": "export declare function rotation3(angle: number): AffineMatrix3;"
     },
     {
       "name": "rotationAround3",

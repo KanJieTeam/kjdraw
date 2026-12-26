@@ -15,7 +15,7 @@ test('generated documentation portal covers the complete bilingual learning path
   const manifest = await json('docs/latest/site-manifest.json')
   const search = await json('docs/latest/search-index.json')
   const required = [
-    'introduction', 'showcase', 'quickstart', 'starters', 'installation', 'concepts', 'workbench', 'architecture', 'react', 'vue',
+    'introduction', 'showcase', 'quickstart', 'starters', 'installation', 'concepts', 'workbench', 'geometry', 'components', 'architecture', 'react', 'vue',
     'files', 'commands', 'agent', 'models', 'mcp', 'knowledge-packs', 'plugins', 'deployment', 'reference', 'capabilities',
   ]
 

@@ -8,6 +8,8 @@ summary.zh: 复制并运行基于公开包的 Node、MCP、原生、React 与 Vu
 :::en
 ## Choose a starter {#choose}
 
+[Try the embedded components](../../latest/components/) to connect a summary and entity browser to the same editor.
+
 Every starter is a small independent project under [`examples/starters`](https://github.com/KanJieTeam/kjdraw/tree/main/examples/starters). They use the same public package entries documented by the API reference and are compiled or executed by the repository test suite.
 
 | Project | Result | First command |
@@ -37,6 +39,8 @@ Continue with the [Editor API](https://kanjieteam.github.io/kjdraw/docs/latest/a
 :::
 :::zh
 ## 选择起步工程 {#choose}
+
+[体验嵌入组件](../../latest/components/?lang=zh)，为同一个编辑器接入统计和图元查找面板。
 
 每个起步工程都是 [`examples/starters`](https://github.com/KanJieTeam/kjdraw/tree/main/examples/starters) 下的独立小项目。它们只使用 API 参考中公开的包入口，并由仓库测试实际编译或执行。
 

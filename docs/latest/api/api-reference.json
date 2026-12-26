@@ -3,7 +3,7 @@
   "package": "@kanjieteam/kjdraw",
   "version": "1.2.0",
   "source": "packages/kjdraw-sdk/types",
-  "sourceDigest": "sha256:e036bb8b5ea58074a8f334dc5bd9839a467b7b0732ddc40042d0c3ba42944e85",
+  "sourceDigest": "sha256:605775c9616300aee32a5c2641561b35de1911d64c90630dad6e52c44e733205",
   "modules": [
     {
       "exportPath": "./planar-boundaries",
@@ -5527,10 +5527,10 @@
         },
         {
           "name": "rotation3",
-          "kind": "const",
-          "declaration": "export declare const rotation3: (angle: number) => AffineMatrix3;",
+          "kind": "function",
+          "declaration": "export declare function rotation3(angle: number): AffineMatrix3;",
           "source": "geometry/matrix3.d.ts",
-          "anchor": "core-const-rotation3"
+          "anchor": "core-function-rotation3"
         },
         {
           "name": "rotationAround3",
@@ -7317,6 +7317,13 @@
           "anchor": "root-function-createdrawingprinthtml"
         },
         {
+          "name": "createDrawingSummary",
+          "kind": "function",
+          "declaration": "export declare function createDrawingSummary(host: HTMLElement, editor: KJDrawEditor, options?: {\n    locale?: 'en' | 'zh-CN';\n    theme?: 'light' | 'dark';\n}): {\n    refresh(): void;\n    dispose(): void;\n};",
+          "source": "drawing-summary.d.ts",
+          "anchor": "root-function-createdrawingsummary"
+        },
+        {
           "name": "createDwgConversionFileAdapter",
           "kind": "function",
           "declaration": "export declare function createDwgConversionFileAdapter(options: KJDwgConversionAdapterOptions): Readonly<KJFileAdapter<KJDocument, never>>;",
@@ -7336,6 +7343,13 @@
           "declaration": "export declare function createEmptyDocumentState(options?: KJDocumentOptions): KJDocumentState;",
           "source": "schema.d.ts",
           "anchor": "root-function-createemptydocumentstate"
+        },
+        {
+          "name": "createEntityBrowser",
+          "kind": "function",
+          "declaration": "export declare function createEntityBrowser(host: HTMLElement, editor: KJDrawEditor, options?: KJEntityBrowserOptions): {\n    refresh: () => void;\n    dispose: () => void;\n};",
+          "source": "entity-browser.d.ts",
+          "anchor": "root-function-createentitybrowser"
         },
         {
           "name": "createEraseImpact",
@@ -10460,6 +10474,13 @@
           "anchor": "root-type-kjdrawinggeometryomittedreason"
         },
         {
+          "name": "KJDrawingInspectionOptions",
+          "kind": "interface",
+          "declaration": "export interface KJDrawingInspectionOptions {\n    root: HTMLElement;\n    getDocument: () => KJDocument | null;\n    getSelection: () => readonly string[];\n    locale?: 'en' | 'zh-CN';\n    theme?: 'light' | 'dark';\n    view?: KJInspectionView;\n    operation?: KJPlanarContourOperation;\n    /** Start the displayed check on open. Applying contours always requires confirmation. */\n    preview?: boolean;\n    backend?: KJContourBackendOptions;\n    signal?: AbortSignal;\n    apply?: (request: KJPlanarContourEditRequest) => Promise<unknown>;\n}",
+          "source": "drawing-inspection.d.ts",
+          "anchor": "root-interface-kjdrawinginspectionoptions"
+        },
+        {
           "name": "KJDrawingPrintHtml",
           "kind": "interface",
           "declaration": "export interface KJDrawingPrintHtml extends Omit<KJSvgDrawingExport, 'svg' | 'mimeType'> {\n    html: string;\n    mimeType: 'text/html';\n}",
@@ -10703,6 +10724,13 @@
           "declaration": "export interface KJEntityBatchSpec extends Record<string, unknown> {\n    type?: string;\n    payload?: KJObjectPayload;\n    options?: KJObjectSpec;\n    attributeSequence?: KJEntityBatchAttributeSequence;\n    layerName?: string;\n    layer?: {\n        color?: unknown;\n        visible?: unknown;\n        frozen?: unknown;\n        locked?: unknown;\n        plottable?: unknown;\n    };\n}",
           "source": "commands.d.ts",
           "anchor": "root-interface-kjentitybatchspec"
+        },
+        {
+          "name": "KJEntityBrowserOptions",
+          "kind": "interface",
+          "declaration": "export interface KJEntityBrowserOptions {\n    locale?: 'en' | 'zh-CN';\n    theme?: 'light' | 'dark';\n}",
+          "source": "entity-browser.d.ts",
+          "anchor": "root-interface-kjentitybrowseroptions"
         },
         {
           "name": "KJEntityGrip",
@@ -11648,6 +11676,13 @@
           "declaration": "export interface KJHatchPatternKnowledgePackInput {\n    id: string;\n    version: string;\n    title: string;\n    domain: string;\n    license: {\n        spdx: string;\n        redistributable: boolean;\n        trainingAllowed: boolean;\n    };\n    sources: KJKnowledgePackSource[];\n    patSource: string;\n    selectedPatterns: string[];\n    mappings: Record<string, string>;\n}",
           "source": "hatch-pattern-catalog.d.ts",
           "anchor": "root-interface-kjhatchpatternknowledgepackinput"
+        },
+        {
+          "name": "KJInspectionView",
+          "kind": "type",
+          "declaration": "export type KJInspectionView = 'network' | 'contours' | 'audit' | 'dxf';",
+          "source": "drawing-inspection.d.ts",
+          "anchor": "root-type-kjinspectionview"
         },
         {
           "name": "KJIntersectionKind",
@@ -13309,6 +13344,13 @@
           "anchor": "root-function-offsetentitypayload"
         },
         {
+          "name": "openDrawingInspection",
+          "kind": "function",
+          "declaration": "export declare function openDrawingInspection(options: KJDrawingInspectionOptions): HTMLDialogElement;",
+          "source": "drawing-inspection.d.ts",
+          "anchor": "root-function-opendrawinginspection"
+        },
+        {
           "name": "openDrawingPrintPreview",
           "kind": "function",
           "declaration": "export declare function openDrawingPrintPreview(document: KJDocument, options: KJDrawingPrintPreviewWindowOptions): Promise<KJDrawingPrintHtml>;",
@@ -13688,10 +13730,10 @@
         },
         {
           "name": "rotation3",
-          "kind": "const",
-          "declaration": "export declare const rotation3: (angle: number) => AffineMatrix3;",
+          "kind": "function",
+          "declaration": "export declare function rotation3(angle: number): AffineMatrix3;",
           "source": "geometry/matrix3.d.ts",
-          "anchor": "root-const-rotation3"
+          "anchor": "root-function-rotation3"
         },
         {
           "name": "rotationAround3",
@@ -15452,10 +15494,10 @@
         },
         {
           "name": "rotation3",
-          "kind": "const",
-          "declaration": "export declare const rotation3: (angle: number) => AffineMatrix3;",
+          "kind": "function",
+          "declaration": "export declare function rotation3(angle: number): AffineMatrix3;",
           "source": "geometry/matrix3.d.ts",
-          "anchor": "geometry-const-rotation3"
+          "anchor": "geometry-function-rotation3"
         },
         {
           "name": "rotationAround3",
@@ -17002,7 +17044,7 @@
         {
           "name": "KJDrawWorkbench",
           "kind": "class",
-          "declaration": "export declare class KJDrawWorkbench {\n    #private;\n    readonly container: HTMLElement | ShadowRoot;\n    readonly root: HTMLElement;\n    readonly sdk: KJDrawSDK;\n    readonly renderer: KJCanvasRenderer;\n    readonly ready: Promise<this>;\n    constructor(container: HTMLElement | ShadowRoot, options?: KJDrawWorkbenchOptions);\n    get document(): KJDocument | null;\n    get locale(): KJWorkbenchLocale;\n    get theme(): KJWorkbenchTheme;\n    get layout(): KJWorkbenchLayout;\n    /** Null means model space; independent of the classic/compact/focus interface layout. */\n    get drawingLayoutId(): string | null;\n    get spaceId(): string | null;\n    get paperPreview(): boolean;\n    get tool(): KJWorkbenchTool;\n    /** Switch the displayed model/paper space without changing document state or undo history.\n     * Existing paper layouts are read-only previews; return to null (Model) to edit.\n     */\n    setDrawingLayout(layoutId: string | null): this;\n    /** Change presentation without replacing the drawing or its undo history. */\n    setOptions(options: Pick<KJDrawWorkbenchOptions, 'readonly' | 'grid' | 'toolbar' | 'showLayers' | 'showInspector' | 'title' | 'maxFileBytes' | 'layout'>): this;\n    setLocale(locale: KJWorkbenchLocale): this;\n    snapshot(): Readonly<KJWorkbenchSnapshot>;\n    setTheme(theme: KJWorkbenchTheme): this;\n    setLayout(value: KJWorkbenchLayout): this;\n    setTool(tool: KJWorkbenchTool): this;\n    setDocument(document: KJDocument): Promise<this>;\n    open(source: unknown, options?: KJWorkbenchOpenOptions): Promise<KJDocument>;\n    execute<TResult = unknown>(command: string, args?: KJCommandArguments, options?: {\n        expectedRevision?: number;\n    }): Promise<KJSDKCommandEnvelopeReceipt<TResult>>;\n    save(format?: 'KJD' | 'DXF' | 'SVG', options?: KJWorkbenchSaveOptions): Promise<unknown>;\n    print(options?: KJWorkbenchPrintOptions): Promise<KJDrawingPrintHtml>;\n    exportPng(options?: KJWorkbenchPngOptions): Promise<KJDrawingPngExport>;\n    dispose(): void;\n}",
+          "declaration": "export declare class KJDrawWorkbench {\n    #private;\n    readonly container: HTMLElement | ShadowRoot;\n    readonly root: HTMLElement;\n    readonly sdk: KJDrawSDK;\n    readonly renderer: KJCanvasRenderer;\n    readonly ready: Promise<this>;\n    constructor(container: HTMLElement | ShadowRoot, options?: KJDrawWorkbenchOptions);\n    get document(): KJDocument | null;\n    get locale(): KJWorkbenchLocale;\n    get theme(): KJWorkbenchTheme;\n    get layout(): KJWorkbenchLayout;\n    /** Null means model space; independent of the classic/compact/focus interface layout. */\n    get drawingLayoutId(): string | null;\n    get spaceId(): string | null;\n    get paperPreview(): boolean;\n    get tool(): KJWorkbenchTool;\n    /** Switch the displayed model/paper space without changing document state or undo history.\n     * Existing paper layouts are read-only previews; return to null (Model) to edit.\n     */\n    setDrawingLayout(layoutId: string | null): this;\n    /** Change presentation without replacing the drawing or its undo history. */\n    setOptions(options: Pick<KJDrawWorkbenchOptions, 'readonly' | 'grid' | 'toolbar' | 'showLayers' | 'showInspector' | 'title' | 'maxFileBytes' | 'layout'>): this;\n    setLocale(locale: KJWorkbenchLocale): this;\n    snapshot(): Readonly<KJWorkbenchSnapshot>;\n    setTheme(theme: KJWorkbenchTheme): this;\n    setLayout(value: KJWorkbenchLayout): this;\n    setTool(tool: KJWorkbenchTool): this;\n    setDocument(document: KJDocument): Promise<this>;\n    open(source: unknown, options?: KJWorkbenchOpenOptions): Promise<KJDocument>;\n    /** Inspect the current selection or drawing. Only explicit confirmation creates new contours. */\n    openInspection({ view, operation, preview }?: Pick<KJDrawingInspectionOptions, 'view' | 'operation' | 'preview'>): HTMLDialogElement;\n    execute<TResult = unknown>(command: string, args?: KJCommandArguments, options?: {\n        expectedRevision?: number;\n    }): Promise<KJSDKCommandEnvelopeReceipt<TResult>>;\n    save(format?: 'KJD' | 'DXF' | 'SVG', options?: KJWorkbenchSaveOptions): Promise<unknown>;\n    print(options?: KJWorkbenchPrintOptions): Promise<KJDrawingPrintHtml>;\n    exportPng(options?: KJWorkbenchPngOptions): Promise<KJDrawingPngExport>;\n    dispose(): void;\n}",
           "source": "workbench.d.ts",
           "anchor": "workbench-class-kjdrawworkbench"
         },

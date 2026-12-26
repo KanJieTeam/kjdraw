@@ -9,12 +9,12 @@
     {
       "id": "foundations",
       "title": { "en": "Foundations", "zh": "核心基础" },
-      "pages": ["concepts", "workbench", "commands", "files", "architecture"]
+      "pages": ["concepts", "workbench", "geometry", "commands", "files", "architecture"]
     },
     {
       "id": "frameworks",
       "title": { "en": "Frameworks", "zh": "前端框架" },
-      "pages": ["react", "vue"]
+      "pages": ["components", "react", "vue"]
     },
     {
       "id": "extend",

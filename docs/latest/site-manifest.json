@@ -2,7 +2,7 @@
   "schema": "com.kanjie.kjdraw.docs-site@1",
   "package": "@kanjieteam/kjdraw",
   "version": "1.2.0",
-  "sourceDigest": "sha256:a6138edac9b56b2942ebdf41612925d722655d60f35b3f9b5ead73ba7fd71950",
+  "sourceDigest": "sha256:b399592b34da9f60186bb3c2b521829c97c1398205421bd4de194cf2b712510f",
   "locales": [
     "en",
     "zh"
@@ -206,6 +206,29 @@
       }
     },
     {
+      "slug": "geometry",
+      "output": "geometry/index.html",
+      "source": "docs/site/pages/geometry.md",
+      "title": {
+        "en": "Inspect a drawing",
+        "zh": "图纸分析"
+      },
+      "anchors": {
+        "en": [
+          "en-geometry",
+          "en-geometry-washer",
+          "en-geometry-inspect",
+          "en-geometry-embed"
+        ],
+        "zh": [
+          "zh-geometry",
+          "zh-geometry-washer",
+          "zh-geometry-inspect",
+          "zh-geometry-embed"
+        ]
+      }
+    },
+    {
       "slug": "commands",
       "output": "commands/index.html",
       "source": "docs/site/pages/commands.md",
@@ -283,6 +306,27 @@
           "zh-architecture-documents-and-transactions",
           "zh-architecture-typescript-and-rust-authority",
           "zh-architecture-host-responsibilities"
+        ]
+      }
+    },
+    {
+      "slug": "components",
+      "output": "components/index.html",
+      "source": "docs/site/pages/components.md",
+      "title": {
+        "en": "Embed drawing panels",
+        "zh": "嵌入图纸组件"
+      },
+      "anchors": {
+        "en": [
+          "en-components",
+          "en-components-try",
+          "en-components-mount"
+        ],
+        "zh": [
+          "zh-components",
+          "zh-components-try",
+          "zh-components-mount"
         ]
       }
     },
@@ -563,9 +607,11 @@
     "architecture/index.html",
     "capabilities/index.html",
     "commands/index.html",
+    "components/index.html",
     "concepts/index.html",
     "deployment/index.html",
     "files/index.html",
+    "geometry/index.html",
     "index.html",
     "installation/index.html",
     "knowledge-packs/index.html",

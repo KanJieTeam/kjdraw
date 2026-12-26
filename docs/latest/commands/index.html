@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#0b1220">
   <link rel="canonical" href="https://kanjieteam.github.io/kjdraw/docs/latest/commands/">
   <link rel="icon" href="../../assets/mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="../style.css?v=a6138edac9b56b29">
+  <link rel="stylesheet" href="../style.css?v=b399592b34da9f60">
   <title>Commands and transactions · KJDraw Docs</title>
 </head>
 <body>
@@ -35,12 +35,14 @@
           <h3 class="lang-en">Foundations</h3><h3 class="lang-zh">核心基础</h3>
           <a href="../concepts/"><span class="lang-en">Core concepts</span><span class="lang-zh">核心概念</span></a>
           <a href="../workbench/"><span class="lang-en">Using the workbench</span><span class="lang-zh">工作台操作指南</span></a>
+          <a href="../geometry/"><span class="lang-en">Inspect a drawing</span><span class="lang-zh">图纸分析</span></a>
           <a href="../commands/" class="active" aria-current="page"><span class="lang-en">Commands and transactions</span><span class="lang-zh">命令与事务</span></a>
           <a href="../files/"><span class="lang-en">Files and projects</span><span class="lang-zh">文件与工程</span></a>
           <a href="../architecture/"><span class="lang-en">Architecture</span><span class="lang-zh">架构</span></a>
         </section>
         <section class="nav-group">
           <h3 class="lang-en">Frameworks</h3><h3 class="lang-zh">前端框架</h3>
+          <a href="../components/"><span class="lang-en">Embed drawing panels</span><span class="lang-zh">嵌入图纸组件</span></a>
           <a href="../react/"><span class="lang-en">React integration</span><span class="lang-zh">React 集成</span></a>
           <a href="../vue/"><span class="lang-en">Vue integration</span><span class="lang-zh">Vue 集成</span></a>
         </section>
@@ -175,12 +177,12 @@ console.log(receipt.command, receipt.afterRevision)</code></pre>
 <h2 id="zh-commands-observe-changes">观察变更</h2>
 <p>通过 <code>sdk.events.on(&#39;command:committed&#39;, listener)</code> 订阅，并在所属 UI 生命周期结束时调用返回的释放函数。渲染器应从已提交图档派生显示状态，而不是直接修改规范几何。</p>
         </article>
-        <nav class="pager" aria-label="Adjacent documentation"><a href="../workbench/"><strong class="lang-en">Using the workbench</strong><strong class="lang-zh">工作台操作指南</strong></a><a href="../files/"><strong class="lang-en">Files and projects</strong><strong class="lang-zh">文件与工程</strong></a></nav>
+        <nav class="pager" aria-label="Adjacent documentation"><a href="../geometry/"><strong class="lang-en">Inspect a drawing</strong><strong class="lang-zh">图纸分析</strong></a><a href="../files/"><strong class="lang-en">Files and projects</strong><strong class="lang-zh">文件与工程</strong></a></nav>
       </div>
       <aside class="toc"><b><span class="lang-en">On this page</span><span class="lang-zh">本页目录</span></b><div class="lang-en"><a class="toc-level-2" href="#en-commands-execute-a-command">Execute a command</a><a class="toc-level-2" href="#en-commands-atomicity-and-rollback">Atomicity and rollback</a><a class="toc-level-2" href="#en-commands-select-geometry">Select geometry</a><a class="toc-level-2" href="#en-commands-protected-layers">Protected layers</a><a class="toc-level-2" href="#en-commands-command-envelopes">Use command envelopes</a><a class="toc-level-2" href="#en-commands-observe-changes">Observe changes</a></div><div class="lang-zh"><a class="toc-level-2" href="#zh-commands-execute-a-command">执行命令</a><a class="toc-level-2" href="#zh-commands-atomicity-and-rollback">原子性与回滚</a><a class="toc-level-2" href="#zh-commands-select-geometry">按几何范围选择</a><a class="toc-level-2" href="#zh-commands-protected-layers">图层编辑保护</a><a class="toc-level-2" href="#zh-commands-command-envelopes">使用命令信封</a><a class="toc-level-2" href="#zh-commands-observe-changes">观察变更</a></div></aside>
     </main>
   </div>
   <dialog id="search-dialog"><form method="dialog"><div class="search-head"><span aria-hidden="true">⌕</span><input id="search" type="search" autocomplete="off" placeholder="Search KJDraw docs"><button aria-label="Close">Esc</button></div><div id="results" role="listbox"></div><p id="search-stats" class="search-foot"><span class="lang-en">Guides, Editor API and complete type reference</span><span class="lang-zh">指南、Editor API 与完整类型参考</span></p></form></dialog>
-  <script type="module" src="../app.js?v=a6138edac9b56b29"></script>
+  <script type="module" src="../app.js?v=b399592b34da9f60"></script>
 </body>
 </html>

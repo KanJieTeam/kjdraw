@@ -16,6 +16,8 @@ The chat displays drawing reads, measurements and proposal activity. A proposed 
 
 ## Open a drawing {#open}
 
+[Inspect a drawing](../../latest/geometry/) to count regions, preview a cut or check a DXF before delivery.
+
 Open the Live Demo and choose an industry drawing, or choose **Open** to load a DXF, KJD or KJP file. You can also drag a supported file onto the canvas. The embedded editor opens DXF and KJD; the Demo project workspace also opens multi-drawing KJP packages.
 
 The active drawing appears in the title area. Choose **Fit view** after opening a file if the geometry is outside the current view. Opening a file replaces the current Demo workspace, so save edits you want to keep first.
@@ -174,7 +176,7 @@ The options bar shows the current phase and number of completed edits. Switching
 
 Single-edit mode remains available for target-first selection. When at least two objects are already selected, the tool dialog defaults to that mode; otherwise it defaults to continuous mode. Choose explicitly when the preselection is intended as boundaries rather than a target and boundaries.
 
-For applications that supply their own UI or Agent, see [geometric previews and reviewed edits](https://kanjieteam.github.io/kjdraw/docs/latest/agent/#geometric-preview). The same public session API drives both workbenches.
+For applications that supply their own UI or Agent, see [geometric previews and reviewed edits](../../latest/agent/#geometric-preview). The same public session API drives both workbenches.
 
 ## Undo, navigate and save {#save}
 
@@ -221,6 +223,8 @@ editor.setLayout('compact')
 对话显示读图、测量和方案生成状态。绘图方案以卡片呈现，可选择 **在图中预览**、**应用修改** 或 **放弃方案**；应用后可撤销或保存为 KJP 工程。每次模型操作都通过有界 CAD 工具执行并返回结构化结果；模型文字本身不作为执行成功的回执。图纸发生变化后需要重新提出方案。
 
 ## 打开图纸 {#open}
+
+使用[图纸分析](../../latest/geometry/?lang=zh)统计区域、预览开孔，或在交付前检查 DXF 回读。
 
 进入在线 Demo 后，可以选择一张行业图纸，也可以点击**打开**载入 DXF、KJD、KJP 文件；还可以把支持的文件直接拖到画布。嵌入式编辑器支持 DXF、KJD，Demo 工程工作区还支持包含多张图纸的 KJP 包。
 
@@ -380,7 +384,7 @@ editor.setLayout('compact')
 
 原来的目标优先**单次模式**仍然保留。预选至少两个对象时，对话框默认单次模式；否则默认连续模式。如果预选对象都是边界，请明确选择连续模式。
 
-需要自行提供 UI 或接入 Agent 时，参见[几何预览与审核后修改](https://kanjieteam.github.io/kjdraw/docs/latest/agent/#geometric-preview)。两个工作台使用的就是这套公开会话 API。
+需要自行提供 UI 或接入 Agent 时，参见[几何预览与审核后修改](../../latest/agent/#geometric-preview)。两个工作台使用的就是这套公开会话 API。
 
 ## 撤销、浏览与保存 {#save}
 

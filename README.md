@@ -72,7 +72,7 @@ Prefer not to install? [Try with AI](https://kanjieteam.github.io/kjdraw/ai/) in
 
 Draw two concentric circles and a line segment through their center that extends beyond the outer circle at both ends. The [network preview](docs/planar-contours.md#center-and-angle-arc-networks) finds four bounded faces and traces their edges to the original objects without changing the drawing.
 
-[Try the washer example](packages/kjdraw-sdk/README.md#cut-a-hole-and-check-the-dxf) to preview the cut, apply it in one undoable edit and check that both rings still use semicircular arcs after DXF export and reimport. The [contour SDK](docs/planar-contours.md#sequences-and-readback-in-this-checkout) can offset both rings together and compare coordinates, winding and arc bulges after reopening. Check units and styles separately.
+[Try the washer in your browser](https://kanjieteam.github.io/kjdraw/examples/geometry/index.html) or [use the SDK](packages/kjdraw-sdk/README.md#cut-a-hole-and-check-the-dxf) to preview the cut, apply it in one undoable edit and check that both rings still use semicircular arcs after DXF export and reimport. The [contour SDK](docs/planar-contours.md#sequences-and-readback-in-this-checkout) can offset both rings together and compare coordinates, winding and arc bulges after reopening. Check units and styles separately.
 
 ## Is KJDraw right for you?
 
@@ -86,6 +86,8 @@ Draw two concentric circles and a line segment through their center that extends
 KJDraw is a CAD engine and execution layer. It is not trying to replace desktop CAD.
 
 ## 📦 Embed CAD in your app
+
+[Try the components](https://kanjieteam.github.io/kjdraw/examples/components/). Select six bolt holes, find an entity by handle and see the drawing summary update. Switch to Code for the editor bindings.
 
 Building a JavaScript or TypeScript app? Use the separate [SDK quickstart](https://kanjieteam.github.io/kjdraw/docs/latest/quickstart/) for project installation. You do not need the agent setup above. The embed API looks like this:
 

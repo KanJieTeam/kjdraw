@@ -1,14 +1,15 @@
 const html=document.documentElement
 const docsRoot=html.dataset.docsRoot||'./'
 const docsBase=new URL(docsRoot,location.href)
-const searchRevision="a6138edac9b56b29"
+const searchRevision="b399592b34da9f60"
 const languageButton=document.getElementById('language')
 const searchButton=document.getElementById('search-button')
 const dialog=document.getElementById('search-dialog')
 const input=document.getElementById('search')
 const results=document.getElementById('results')
 const sidebar=document.getElementById('sidebar')
-let locale=localStorage.getItem('kjdraw.docs.language')||(navigator.language.toLowerCase().startsWith('zh')?'zh':'en')
+const requested=new URLSearchParams(location.search).get('lang')
+let locale=requested==='zh'||requested==='en'?requested:localStorage.getItem('kjdraw.docs.language')||(navigator.language.toLowerCase().startsWith('zh')?'zh':'en')
 let guideEntries=[]
 let apiEntries=[]
 let indexesPending=2

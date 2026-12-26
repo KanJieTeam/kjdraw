@@ -2,6 +2,10 @@
 
 ## 1.2.0
 
+- Embed [drawing summaries and searchable entity lists](docs/site/pages/components.md) alongside the editor. Run the Vanilla, React and Vue starters on the static site.
+- Keep editor and AI controls reachable in small windows. On Windows, support new Agent files on exFAT via a same-directory, no-overwrite move when hard links are unavailable.
+- Open [drawing inspection](docs/site/pages/geometry.md) from the live editor or embed it in a web app. Preview and confirm a contour edit, inspect regions, audit a drawing and check a DXF round trip locally.
+
 - Inspect how lines, native arcs, circles and polyline segments divide a drawing into faces. `previewAlgebraicNetwork` traces each edge to its source without changing the drawing.
 - Evaluate Boolean operations on closed curve networks and keep coincident edges and their source directions in the graph. Open gaps stay open.
 - Improve orientation, intersection and distance calculations near tangencies and at large coordinates. Report intersections that cannot be represented.

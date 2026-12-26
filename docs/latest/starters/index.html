@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#0b1220">
   <link rel="canonical" href="https://kanjieteam.github.io/kjdraw/docs/latest/starters/">
   <link rel="icon" href="../../assets/mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="../style.css?v=a6138edac9b56b29">
+  <link rel="stylesheet" href="../style.css?v=b399592b34da9f60">
   <title>Starter projects · KJDraw Docs</title>
 </head>
 <body>
@@ -35,12 +35,14 @@
           <h3 class="lang-en">Foundations</h3><h3 class="lang-zh">核心基础</h3>
           <a href="../concepts/"><span class="lang-en">Core concepts</span><span class="lang-zh">核心概念</span></a>
           <a href="../workbench/"><span class="lang-en">Using the workbench</span><span class="lang-zh">工作台操作指南</span></a>
+          <a href="../geometry/"><span class="lang-en">Inspect a drawing</span><span class="lang-zh">图纸分析</span></a>
           <a href="../commands/"><span class="lang-en">Commands and transactions</span><span class="lang-zh">命令与事务</span></a>
           <a href="../files/"><span class="lang-en">Files and projects</span><span class="lang-zh">文件与工程</span></a>
           <a href="../architecture/"><span class="lang-en">Architecture</span><span class="lang-zh">架构</span></a>
         </section>
         <section class="nav-group">
           <h3 class="lang-en">Frameworks</h3><h3 class="lang-zh">前端框架</h3>
+          <a href="../components/"><span class="lang-en">Embed drawing panels</span><span class="lang-zh">嵌入图纸组件</span></a>
           <a href="../react/"><span class="lang-en">React integration</span><span class="lang-zh">React 集成</span></a>
           <a href="../vue/"><span class="lang-en">Vue integration</span><span class="lang-zh">Vue 集成</span></a>
         </section>
@@ -70,6 +72,7 @@
         <article class="lang-en" lang="en" id="en-starters">
           <header class="page-hero"><p class="eyebrow">KJDRAW / STARTER PROJECTS</p><h1>Starter projects</h1><p class="lead">Copy and run maintained Node, MCP, Vanilla, React and Vue consumers of the public package.</p></header>
           <h2 id="en-starters-choose">Choose a starter</h2>
+<p><a href="../../latest/components/">Try the embedded components</a> to connect a summary and entity browser to the same editor.</p>
 <p>Every starter is a small independent project under <a href="https://github.com/KanJieTeam/kjdraw/tree/main/examples/starters"><code>examples/starters</code></a>. They use the same public package entries documented by the API reference and are compiled or executed by the repository test suite.</p>
 <div class="table-wrap"><table><thead><tr><th>Project</th><th>Result</th><th>First command</th></tr></thead><tbody><tr><td><a href="https://github.com/KanJieTeam/kjdraw/tree/main/examples/starters/node-typescript">Node + TypeScript</a></td><td>Writes and reopens editable KJD and DXF</td><td><code>npm run start</code></td></tr><tr><td><a href="https://github.com/KanJieTeam/kjdraw/tree/main/examples/starters/mcp-client">MCP stdio client</a></td><td>Produces a host-bounded review candidate</td><td><code>npm run start</code></td></tr><tr><td><a href="https://github.com/KanJieTeam/kjdraw/tree/main/examples/starters/vanilla-browser">Vanilla browser</a></td><td>Mounts the complete editor with Vite</td><td><code>npm run dev</code></td></tr><tr><td><a href="https://github.com/KanJieTeam/kjdraw/tree/main/examples/starters/react-browser">React browser</a></td><td>Mounts the supported React component</td><td><code>npm run dev</code></td></tr><tr><td><a href="https://github.com/KanJieTeam/kjdraw/tree/main/examples/starters/vue-browser">Vue browser</a></td><td>Mounts the supported Vue component</td><td><code>npm run dev</code></td></tr></tbody></table></div>
 <p>Copy one directory, run <code>npm install</code>, then run the listed command. Node.js 22 or newer is required. Pin an exact KJDraw version instead of <code>next</code> when your application needs reproducible builds.</p>
@@ -88,6 +91,7 @@
         <article class="lang-zh" lang="zh-CN" id="zh-starters">
           <header class="page-hero"><p class="eyebrow">KJDRAW / 起步工程</p><h1>起步工程</h1><p class="lead">复制并运行基于公开包的 Node、MCP、原生、React 与 Vue 起步工程。</p></header>
           <h2 id="zh-starters-choose">选择起步工程</h2>
+<p><a href="../../latest/components/?lang=zh">体验嵌入组件</a>，为同一个编辑器接入统计和图元查找面板。</p>
 <p>每个起步工程都是 <a href="https://github.com/KanJieTeam/kjdraw/tree/main/examples/starters"><code>examples/starters</code></a> 下的独立小项目。它们只使用 API 参考中公开的包入口，并由仓库测试实际编译或执行。</p>
 <div class="table-wrap"><table><thead><tr><th>工程</th><th>运行结果</th><th>首条命令</th></tr></thead><tbody><tr><td><a href="https://github.com/KanJieTeam/kjdraw/tree/main/examples/starters/node-typescript">Node + TypeScript</a></td><td>写出并重开可编辑 KJD 与 DXF</td><td><code>npm run start</code></td></tr><tr><td><a href="https://github.com/KanJieTeam/kjdraw/tree/main/examples/starters/mcp-client">MCP stdio 客户端</a></td><td>生成受宿主边界约束的审核候选</td><td><code>npm run start</code></td></tr><tr><td><a href="https://github.com/KanJieTeam/kjdraw/tree/main/examples/starters/vanilla-browser">原生浏览器</a></td><td>使用 Vite 挂载完整编辑器</td><td><code>npm run dev</code></td></tr><tr><td><a href="https://github.com/KanJieTeam/kjdraw/tree/main/examples/starters/react-browser">React 浏览器</a></td><td>挂载受支持的 React 组件</td><td><code>npm run dev</code></td></tr><tr><td><a href="https://github.com/KanJieTeam/kjdraw/tree/main/examples/starters/vue-browser">Vue 浏览器</a></td><td>挂载受支持的 Vue 组件</td><td><code>npm run dev</code></td></tr></tbody></table></div>
 <p>复制一个目录，运行 <code>npm install</code>，再运行表中的命令。需要 Node.js 22 或更新版本。应用需要可复现构建时，应把 <code>next</code> 换成确切的 KJDraw 版本。</p>
@@ -109,6 +113,6 @@
     </main>
   </div>
   <dialog id="search-dialog"><form method="dialog"><div class="search-head"><span aria-hidden="true">⌕</span><input id="search" type="search" autocomplete="off" placeholder="Search KJDraw docs"><button aria-label="Close">Esc</button></div><div id="results" role="listbox"></div><p id="search-stats" class="search-foot"><span class="lang-en">Guides, Editor API and complete type reference</span><span class="lang-zh">指南、Editor API 与完整类型参考</span></p></form></dialog>
-  <script type="module" src="../app.js?v=a6138edac9b56b29"></script>
+  <script type="module" src="../app.js?v=b399592b34da9f60"></script>
 </body>
 </html>
