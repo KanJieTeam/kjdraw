@@ -3,6 +3,8 @@ import { KJValidationError } from './errors.js';
 import { canonicalStringify, deepFreeze } from './utils.js';
 import { KJCanvasRenderer } from './canvas-renderer.js';
 import { createDXFFileAdapter } from './dxf-adapter.js';
+import { exactDegrees, resolveArcDegrees } from './geometry/arc-angle-units.js';
+import { planArcExports } from './geometry/arc-degree-plan.js';
 import { projectDimension } from './geometry/annotation.js';
 import { intersectLineLine2 } from './geometry/intersections.js';
 import { layoutCadMText, layoutCadText } from './geometry/text-layout.js';
@@ -17,7 +19,45 @@ function budget(value, name) {
 function distance(a, b) {
     return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 }
-function duplicateKey(e) {
+function arcKey(entity, planned) {
+    const p = entity.payload;
+    const support = [
+        p.center,
+        p.radius,
+        p.normal ?? [
+            0,
+            0,
+            1
+        ]
+    ];
+    if (p.fullCircle) return JSON.stringify([
+        ...support,
+        'full'
+    ]);
+    const start = Number(p.startAngle), end = Number(p.endAngle);
+    const d = resolveArcDegrees(entity.source, p, start, end);
+    function tip(radians, degrees, index) {
+        const value = degrees ?? exactDegrees(radians) ?? planned?.()?.[index];
+        const turn = value === undefined ? 2 * Math.PI : 360;
+        const r = (value ?? radians) % turn;
+        return [
+            turn,
+            r >= turn / 2 ? r - turn : r < -turn / 2 ? r + turn : r
+        ];
+    }
+    const a = tip(start, d.startAngleDegrees, 0), b = tip(end, d.endAngleDegrees, 1);
+    return JSON.stringify([
+        ...support,
+        ...p.clockwise ? [
+            b,
+            a
+        ] : [
+            a,
+            b
+        ]
+    ]);
+}
+function duplicateKey(e, emit) {
     const p = e.payload;
     const prefix = [
         e.ownerId,
@@ -41,15 +81,18 @@ function duplicateKey(e) {
                 p.normal
             ]);
         case 'ARC':
-            return JSON.stringify([
-                ...prefix,
-                p.center,
-                p.radius,
-                p.startAngle,
-                p.endAngle,
-                p.clockwise,
-                p.normal
-            ]);
+            try {
+                return JSON.stringify([
+                    ...prefix,
+                    arcKey(e)
+                ]);
+            } catch (error) {
+                if (!(error instanceof KJValidationError)) throw error;
+                emit('invalid-arc', [
+                    e.id
+                ], error.message, 'error');
+                return undefined;
+            }
         case 'POINT':
             return JSON.stringify([
                 ...prefix,
@@ -264,7 +307,7 @@ export function auditDrawing(doc, options = {}) {
     try {
         for (const entity of entities){
             checkReferences(doc, entity, emit);
-            const p = entity.payload, key = duplicateKey(entity);
+            const p = entity.payload, key = duplicateKey(entity, emit);
             let duplicate = false;
             if (key) {
                 const first = duplicates.get(key);
@@ -522,7 +565,7 @@ export function renderDrawingDiff(canvas, before, after) {
     }
     return changes;
 }
-function exchangeGeometry(entity) {
+function exchangeGeometry(entity, planned) {
     const p = entity.payload;
     switch(entity.type){
         case 'LINE':
@@ -536,12 +579,7 @@ function exchangeGeometry(entity) {
                 p.radius
             ];
         case 'ARC':
-            return [
-                p.center,
-                p.radius,
-                p.startAngle,
-                p.endAngle
-            ];
+            return arcKey(entity, planned);
         case 'POINT':
             return p.position;
         case 'TEXT':
@@ -644,6 +682,11 @@ export async function verifyDrawingDXF(doc) {
                 e.handle,
                 e
             ]));
+        let projected;
+        const planned = (handle)=>{
+            projected ??= planArcExports(entities);
+            return projected.get(handle);
+        };
         for (const entity of entities){
             const current = byHandle.get(entity.handle);
             if (!current || current.type !== entity.type) {
@@ -656,7 +699,8 @@ export async function verifyDrawingDXF(doc) {
             if (entity.type === 'DIMENSION' && !equivalent(dimensionReferences(source, entity), dimensionReferences(reopened, current))) {
                 issues.push('Dimension associations changed at handle ' + entity.handle);
             }
-            if (!equivalent(exchangeGeometry(entity), exchangeGeometry(current))) issues.push('Geometry changed at handle ' + entity.handle);
+            const expected = entity.type === 'ARC' ? exchangeGeometry(entity, ()=>planned(entity.handle)) : exchangeGeometry(entity);
+            if (!equivalent(expected, exchangeGeometry(current))) issues.push('Geometry changed at handle ' + entity.handle);
         }
         if (!reopened.validate().valid) issues.push('Reopened document is invalid');
         for (const issue of auditDrawing(reopened, {

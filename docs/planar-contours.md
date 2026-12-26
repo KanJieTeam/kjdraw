@@ -1107,3 +1107,12 @@ The command refuses a detected change before committing the selection.
 This does not test contact with objects outside the selection, arbitrary
 3D entities or every polyline segment. See the [transform regression
 cases](../tests/precision-arc-contact-transform.spec.mjs).
+
+### Comparing arcs during drawing review
+
+DXF ARC records run counterclockwise. The drawing audit and in-memory
+DXF check compare oriented endpoints in this convention. Distinct source
+degree tips can project to the same radian value, so the review retains
+the degree provenance when present. A full turn that reopens as a partial
+arc is a discrepancy. These checks diagnose that loss without automatically
+repairing or deleting the original. See the [ARC review cases](../tests/drawing-review-arc.spec.mjs).
