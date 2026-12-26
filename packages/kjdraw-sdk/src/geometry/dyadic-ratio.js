@@ -38,7 +38,7 @@ export function roundedRatio(n, d, scale, dBits = bitLength(d), delta = 0n) {
 }
 const min = (a, b)=>a < b ? a : b;
 const square = (x)=>x * x;
-function floorRoot(n) {
+export function floorRoot(n) {
     if (n < 2n) return n;
     let root = 1n << BigInt(Math.ceil(bitLength(n) / 2));
     for(;;){

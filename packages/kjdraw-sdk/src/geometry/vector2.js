@@ -70,7 +70,14 @@ export const perpendicular2 = (value)=>{
         vector[0]
     ];
 };
-export const midpoint2 = (a, b)=>multiply2(add2(a, b), 0.5);
+export const midpoint2 = (a, b)=>{
+    const [x, y] = vec2(a), [u, v] = vec2(b);
+    const sx = x + u, sy = y + v;
+    return [
+        Number.isFinite(sx) ? sx / 2 : x / 2 + u / 2,
+        Number.isFinite(sy) ? sy / 2 : y / 2 + v / 2
+    ];
+};
 export function normalize2(value, tolerance = DEFAULT_TOLERANCE) {
     const vector = vec2(value, 'vector');
     const magnitude = length2(vector);

@@ -37,7 +37,7 @@ function series(n: bigint, d: bigint, unit: bigint, area: boolean): Interval {
 const filterUnit = 1n << 84n
 const anchors: bigint[][] = []
 const coefficients: bigint[] = []
-function anchor(k: number): bigint[] {
+export function areaAnchor(k: number): readonly bigint[] {
   const cached = anchors[k]
   if (cached) return cached
   const unit = 1n << 128n
@@ -67,7 +67,7 @@ function filter(u: bigint, v: bigint): bigint {
   if (!t) return filterUnit / 3n
   const k = (t + (1n << 77n)) >> 78n
   const z = t - (k << 78n)
-  const a = anchor(Number(k))
+  const a = areaAnchor(Number(k))
   let value = a[13]!
   for (let i = 12; i >= 0; i--) value = a[i]! + ((value * z) >> 84n)
   // At scale 2^84 each coefficient loses <2 units. Horner rounding
@@ -82,7 +82,7 @@ function filter(u: bigint, v: bigint): bigint {
 // ((1+b²)² atan(b) - b(1-b²)) / (8b²) for a positive bulge b.
 // For shallow arcs, expand before subtracting and factor out b.
 // For larger arcs reduce atan to arguments no greater than 1/2.
-function coefficient(b: number, unit: bigint, quarterPi: () => Interval): [bigint, bigint, number] {
+export function areaCoefficient(b: number, unit: bigint): [bigint, bigint, number] {
   const [m, e] = dyadic(b)
   const n = m << BigInt(Math.max(0, e)), d = 1n << BigInt(Math.max(0, -e))
   if (unit === filterUnit && b <= 1) {
@@ -93,7 +93,7 @@ function coefficient(b: number, unit: bigint, quarterPi: () => Interval): [bigin
     const [lo, hi] = series(n, d, unit, true)
     return [m * lo, m * hi, e]
   }
-  const [p, q] = quarterPi()
+  const [p, q] = quarterPi(unit)
   if (unit === filterUnit) {
     // The complementary arc on the chord has bulge 1/b.
     const u = n * n, v = d * d
@@ -114,6 +114,19 @@ function coefficient(b: number, unit: bigint, quarterPi: () => Interval): [bigin
   const u = n * n, v = d * d
   const factor = (u + v) ** 2n, sub = n * d * (v - u) * unit, den = 8n * u * v
   return [(factor * low - sub) / den, (factor * high - sub + den - 1n) / den, 0]
+}
+
+export const precisionBits = [84, 96, 192, 384, 768, 1536, 3072, 6144] as const
+const piBounds = new Map<bigint, Interval>()
+export function quarterPi(unit: bigint): Interval {
+  const cached = piBounds.get(unit)
+  if (cached) return cached
+  // Machin's identity gives pi/4 directly.
+  const [a, b] = series(1n, 5n, unit, false)
+  const [c, d] = series(1n, 239n, unit, false)
+  const pi: Interval = [4n * a - d, 4n * b - c]
+  piBounds.set(unit, pi)
+  return pi
 }
 
 export function bulgedArea(points: readonly Point2[], bulges: readonly number[]): number {
@@ -145,22 +158,12 @@ export function bulgedArea(points: readonly Point2[], bulges: readonly number[])
     x = u
     y = v
   }
-  for (const bits of [84, 96, 192, 384, 768, 1536, 3072, 6144]) {
+  for (const bits of precisionBits) {
     const unit = 1n << BigInt(bits)
-    let pi: Interval | undefined
-    function quarterPi(): Interval {
-      if (!pi) {
-        // Machin's identity gives pi/4 directly.
-        const [a, b] = series(1n, 5n, unit, false)
-        const [c, d] = series(1n, 239n, unit, false)
-        pi = [4n * a - d, 4n * b - c]
-      }
-      return pi
-    }
     let low = twice * (unit >> 1n), high = low, floor = 0
     for (const [b, w] of weights) {
       if (!w) continue
-      const [lo, hi, exponent] = coefficient(b, unit, quarterPi)
+      const [lo, hi, exponent] = areaCoefficient(b, unit)
       if (exponent < floor) {
         low <<= BigInt(floor - exponent)
         high <<= BigInt(floor - exponent)

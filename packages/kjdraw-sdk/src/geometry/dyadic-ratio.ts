@@ -53,7 +53,7 @@ const square = (x: bigint) => x * x
 
 // Integer Newton iteration from an upper bound. Stop at floor(sqrt(n))
 // even when the last two candidates would alternate.
-function floorRoot(n: bigint): bigint {
+export function floorRoot(n: bigint): bigint {
   if (n < 2n) return n
   let root = 1n << BigInt(Math.ceil(bitLength(n) / 2))
   for (;;) {

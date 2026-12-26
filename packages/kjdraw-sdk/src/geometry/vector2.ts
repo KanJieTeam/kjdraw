@@ -79,7 +79,14 @@ export const perpendicular2 = (value: Point2Input): Point2 => {
   const vector = vec2(value)
   return [-vector[1], vector[0]]
 }
-export const midpoint2 = (a: Point2Input, b: Point2Input): Point2 => multiply2(add2(a, b), 0.5)
+export const midpoint2 = (a: Point2Input, b: Point2Input): Point2 => {
+  const [x, y] = vec2(a), [u, v] = vec2(b)
+  // Halve first only if the sum overflowed. For small values, halving
+  // each operand separately could lose a pair of subnormal coordinates.
+  const sx = x + u, sy = y + v
+  return [Number.isFinite(sx) ? sx / 2 : x / 2 + u / 2,
+    Number.isFinite(sy) ? sy / 2 : y / 2 + v / 2]
+}
 
 export function normalize2(value: Point2Input, tolerance: KJTolerance = DEFAULT_TOLERANCE): Point2 {
   const vector = vec2(value, 'vector')

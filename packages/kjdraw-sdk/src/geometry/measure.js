@@ -5,7 +5,7 @@ import { roundedRatio } from './dyadic-ratio.js';
 import { KJValidationError } from '../errors.js';
 import { invokeGeometryBackend } from './backend.js';
 import { ellipseArcLength2, ellipseRadii, splineLength2 } from './curves.js';
-import { normalizeAngle } from './tolerance.js';
+import { arcMeasurements, bulgedLength, circleMeasure, directedArc } from './arc-measure.js';
 import { distance2, vec2 } from './vector2.js';
 function vertexPoint(vertex) {
     if (Array.isArray(vertex)) return vec2(vertex, 'polyline vertex');
@@ -21,9 +21,8 @@ export function bulgeSegmentMetrics(start, end, bulge = 0) {
     const resolvedStart = vec2(start);
     const resolvedEnd = vec2(end);
     const resolvedBulge = Number(bulge);
-    const chord = distance2(resolvedStart, resolvedEnd);
-    const fields = arcMeasurements(chord, resolvedBulge);
-    const segmentArea = resolvedBulge === 0 || chord === 0 ? 0 : bulgedArea([
+    const fields = arcMeasurements(resolvedStart, resolvedEnd, resolvedBulge);
+    const segmentArea = resolvedBulge === 0 || fields.chord === 0 ? 0 : bulgedArea([
         resolvedStart,
         resolvedEnd
     ], [
@@ -35,27 +34,6 @@ export function bulgeSegmentMetrics(start, end, bulge = 0) {
         segmentArea
     };
 }
-function arcMeasurements(chord, bulge) {
-    if (!Number.isFinite(bulge)) throw new KJValidationError('Expected a finite arc bulge');
-    if (bulge === 0 || chord === 0) return {
-        chord,
-        radius: Infinity,
-        sweep: 0,
-        length: chord
-    };
-    const sweep = 4 * Math.atan(bulge);
-    const b = Math.abs(bulge);
-    const scale = b <= 1 ? b : 1 / b;
-    const factor = (1 + scale * scale) / 4;
-    const radius = b > 1 ? chord * (factor * b) : chord < 2 ** -1020 ? chord / b * factor : chord * factor / b;
-    const length = b <= 1 ? chord * (Math.abs(sweep) / b * factor) : chord * b * (Math.abs(sweep) * factor);
-    return {
-        chord,
-        radius,
-        sweep,
-        length
-    };
-}
 function polylineLengthReference2(vertices, { closed = false } = {}) {
     if (!Array.isArray(vertices) || vertices.length < 2) return 0;
     let length = 0;
@@ -63,16 +41,14 @@ function polylineLengthReference2(vertices, { closed = false } = {}) {
     for(let index = 0; index < count; index += 1){
         const current = vertices[index];
         const next = vertices[(index + 1) % vertices.length];
-        length += arcMeasurements(distance2(vertexPoint(current), vertexPoint(next)), vertexBulge(current)).length;
+        length += distance2(vertexPoint(current), vertexPoint(next));
     }
     return length;
 }
 export function polylineLength2(vertices, { closed = false } = {}) {
     if (!Array.isArray(vertices) || vertices.length < 2) return 0;
     if (vertices.some((vertex)=>vertexBulge(vertex) !== 0)) {
-        return polylineLengthReference2(vertices, {
-            closed
-        });
+        return bulgedLength(vertices.map(vertexPoint), vertices.map(vertexBulge), closed);
     }
     const points = vertices.map(vertexPoint);
     return invokeGeometryBackend('polylineLength2', [
@@ -138,13 +114,8 @@ export function polylineArea2(vertices) {
     return bulgedArea(points, vertices.map(vertexBulge));
 }
 export function arcSweep(payload) {
-    const start = Number(payload.startAngle ?? 0);
-    const end = Number(payload.endAngle ?? 0);
-    let sweep = normalizeAngle(end - start);
-    if (payload.clockwise && sweep > 0) sweep -= Math.PI * 2;
-    if (!payload.clockwise && sweep < 0) sweep += Math.PI * 2;
-    if (payload.fullCircle) sweep = payload.clockwise ? -Math.PI * 2 : Math.PI * 2;
-    return sweep;
+    if (payload.fullCircle) return payload.clockwise ? -Math.PI * 2 : Math.PI * 2;
+    return directedArc(Number(payload.startAngle ?? 0), Number(payload.endAngle ?? 0), !!payload.clockwise);
 }
 export function entityLength2(object) {
     const type = String(object?.type ?? '').toUpperCase();
@@ -163,12 +134,12 @@ export function entityLength2(object) {
             };
         case 'CIRCLE':
             return {
-                value: Math.PI * 2 * Number(payload.radius),
+                value: circleMeasure(Number(payload.radius), false),
                 approximate: false
             };
         case 'ARC':
             return {
-                value: Math.abs(arcSweep(payload)) * Number(payload.radius),
+                value: payload.fullCircle ? circleMeasure(Number(payload.radius), false) : directedArc(Number(payload.startAngle ?? 0), Number(payload.endAngle ?? 0), !!payload.clockwise, Number(payload.radius)),
                 approximate: false
             };
         case 'LWPOLYLINE':
@@ -209,7 +180,7 @@ export function entityArea2(object) {
     switch(type){
         case 'CIRCLE':
             return {
-                value: Math.PI * Number(payload.radius) ** 2,
+                value: circleMeasure(Number(payload.radius), true),
                 signed: false,
                 approximate: false
             };

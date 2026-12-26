@@ -21,7 +21,7 @@ function series(n, d, unit, area) {
 const filterUnit = 1n << 84n;
 const anchors = [];
 const coefficients = [];
-function anchor(k) {
+export function areaAnchor(k) {
     const cached = anchors[k];
     if (cached) return cached;
     const unit = 1n << 128n;
@@ -46,12 +46,12 @@ function filter(u, v) {
     if (!t) return filterUnit / 3n;
     const k = t + (1n << 77n) >> 78n;
     const z = t - (k << 78n);
-    const a = anchor(Number(k));
+    const a = areaAnchor(Number(k));
     let value = a[13];
     for(let i = 12; i >= 0; i--)value = a[i] + (value * z >> 84n);
     return value;
 }
-function coefficient(b, unit, quarterPi) {
+export function areaCoefficient(b, unit) {
     const [m, e] = dyadic(b);
     const n = m << BigInt(Math.max(0, e)), d = 1n << BigInt(Math.max(0, -e));
     if (unit === filterUnit && b <= 1) {
@@ -70,7 +70,7 @@ function coefficient(b, unit, quarterPi) {
             e
         ];
     }
-    const [p, q] = quarterPi();
+    const [p, q] = quarterPi(unit);
     if (unit === filterUnit) {
         const u = n * n, v = d * d;
         const h = filter(v, u), sum = u + v;
@@ -98,6 +98,29 @@ function coefficient(b, unit, quarterPi) {
         (factor * high - sub + den - 1n) / den,
         0
     ];
+}
+export const precisionBits = [
+    84,
+    96,
+    192,
+    384,
+    768,
+    1536,
+    3072,
+    6144
+];
+const piBounds = new Map();
+export function quarterPi(unit) {
+    const cached = piBounds.get(unit);
+    if (cached) return cached;
+    const [a, b] = series(1n, 5n, unit, false);
+    const [c, d] = series(1n, 239n, unit, false);
+    const pi = [
+        4n * a - d,
+        4n * b - c
+    ];
+    piBounds.set(unit, pi);
+    return pi;
 }
 export function bulgedArea(points, bulges) {
     let grid = 0;
@@ -127,33 +150,12 @@ export function bulgedArea(points, bulges) {
         x = u;
         y = v;
     }
-    for (const bits of [
-        84,
-        96,
-        192,
-        384,
-        768,
-        1536,
-        3072,
-        6144
-    ]){
+    for (const bits of precisionBits){
         const unit = 1n << BigInt(bits);
-        let pi;
-        function quarterPi() {
-            if (!pi) {
-                const [a, b] = series(1n, 5n, unit, false);
-                const [c, d] = series(1n, 239n, unit, false);
-                pi = [
-                    4n * a - d,
-                    4n * b - c
-                ];
-            }
-            return pi;
-        }
         let low = twice * (unit >> 1n), high = low, floor = 0;
         for (const [b, w] of weights){
             if (!w) continue;
-            const [lo, hi, exponent] = coefficient(b, unit, quarterPi);
+            const [lo, hi, exponent] = areaCoefficient(b, unit);
             if (exponent < floor) {
                 low <<= BigInt(floor - exponent);
                 high <<= BigInt(floor - exponent);
