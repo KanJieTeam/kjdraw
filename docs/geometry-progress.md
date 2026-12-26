@@ -961,3 +961,42 @@ The 6,144-bit isolation cap and the input and output budgets still
 apply. Neither a successful construction nor the browser replay
 guarantees that an arbitrary binary64 projection or DXF export
 preserves topology.
+
+## Adaptive predicates, intersections and measurements
+
+The [precision suite](../tests/precision-oracle/README.md) compares
+the same binary64 inputs against a separate Python reference in Node,
+Chrome and native Rust. Both JavaScript and WebAssembly run in each
+JavaScript host. Run `node tests/precision-oracle/verify.mjs` after
+installing the prerequisites. The comparisons below count each case
+once per implementation. Empty intersections are valid results.
+
+| Operation | Inputs | Matched results | Matched refusals | Mismatches |
+| --- | ---: | ---: | ---: | ---: |
+| Orientation | 492 | 489 | 3 | 0 |
+| Line, ray and segment intersections | 1,872 | 1,762 | 110 | 0 |
+| Line and circle | 628 | 585 | 43 | 0 |
+| Two circles | 656 | 651 | 5 | 0 |
+| Total per implementation | 3,648 | 3,487 | 161 | 0 |
+
+The SDK filters clear misses before exact evaluation. Uncertain cases
+use dyadic arithmetic and round rational or quadratic constructions to
+binary64. Degenerate directions, invalid tolerances or radii, and
+unrepresentable intersections are counted separately. Close projected
+segments must satisfy the gap rule on both applicable axes. The first
+operand still determines the ordering and representative of a short
+positive overlap.
+
+The [measurement regressions](../tests/precision-measure.spec.mjs)
+include a unit square translated by `2^27` and a horizontal segment
+of length `2^600`. The signed area stays one. Projecting (1, 1) onto
+that segment starting at the origin gives (1, 0) and distance one in
+either direction. The nearest point and distance are computed before
+rounding the parameter. Reconstructing a point from a rounded parameter
+can lose information. JS and the raw WASM distance API retain their
+respective thresholds for treating a short segment as degenerate.
+
+This validation covers the listed predicates, constructions and
+measurement examples. Arc segment area still uses transcendental
+functions. The suite makes no claim about spline intersections, exact
+DXF writeback or arbitrary contour offsets.

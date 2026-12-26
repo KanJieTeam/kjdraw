@@ -1,5 +1,5 @@
 import { type KJGeometryBackend, type KJGeometryBackendIdentity } from './backend.js';
-import type { KJToleranceOptions } from './tolerance.js';
+import { type KJToleranceOptions } from './tolerance.js';
 declare const EXPECTED_ABI = "kanjie.kjcore.wasm.v1";
 declare const EXPECTED_ABI_MAGIC = 1263158017;
 export interface WasmToleranceOptions {

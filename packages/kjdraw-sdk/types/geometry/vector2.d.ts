@@ -24,7 +24,7 @@ export declare function cross2(a: Point2Input, b: Point2Input): number;
 export declare const lengthSquared2: (value: Point2Input) => number;
 export declare const length2: (value: Point2Input) => number;
 export declare const distanceSquared2: (a: Point2Input, b: Point2Input) => number;
-export declare const distance2: (a: Point2Input, b: Point2Input) => number;
+export declare function distance2(a: Point2Input, b: Point2Input): number;
 export declare const perpendicular2: (value: Point2Input) => Point2;
 export declare const midpoint2: (a: Point2Input, b: Point2Input) => Point2;
 export declare function normalize2(value: Point2Input, tolerance?: KJTolerance): Point2;

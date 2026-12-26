@@ -14,9 +14,9 @@ pub use camera::Camera2D;
 pub use dependency::DependencyGraph;
 pub use geometry::{
     ellipse_arc_length, intersect_circle_circle, intersect_line_circle, intersect_line_line,
-    orient2d, point_segment_distance, polyline_length, polyline_signed_area,
-    rational_bspline_length, Aabb2, GeometryError, Intersection2, IntersectionKind, LineDomain,
-    Orientation, Point2, Tolerance,
+    orient2d, orient2d_with_tolerance, point_segment_distance, polyline_length,
+    polyline_signed_area, rational_bspline_length, Aabb2, GeometryError, Intersection2,
+    IntersectionKind, LineDomain, Orientation, Point2, Tolerance,
 };
 pub use scene::{EntityId, LineStore, Scene};
 pub use solid::{

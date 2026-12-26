@@ -15,7 +15,8 @@ import type {
   Orientation,
 } from './intersections.js'
 import type { PolylineMeasureOptions } from './measure.js'
-import type { KJToleranceOptions } from './tolerance.js'
+import { DEFAULT_TOLERANCE, type KJToleranceOptions } from './tolerance.js'
+import { exactOrientation, primitivePoint, primitiveTolerance } from './primitive-input.js'
 import type { Point2, Point2Input } from './vector2.js'
 
 const EXPECTED_ABI = 'kanjie.kjcore.wasm.v1'
@@ -29,6 +30,7 @@ const ERROR_MESSAGES: Readonly<Record<number, string>> = Object.freeze({
   4: 'invalid tolerance',
   5: 'invalid coordinate buffer or line domain',
   6: 'invalid curve definition',
+  7: 'intersection cannot be represented by distinct finite points and finite parameters',
 })
 
 type IntersectionBuffer = ArrayLike<number> | Iterable<number>
@@ -44,6 +46,7 @@ interface KJCoreRawExports extends Record<string, unknown> {
   kjcore_alloc_f64: (length: number) => number
   kjcore_free_f64: (pointer: number, length: number) => void
   orientation_2d: NumericWasmFunction
+  orientation_2d_with_tolerance?: NumericWasmFunction
   line_line_intersection_2d: NumericWasmFunction
   line_circle_intersection_2d: NumericWasmFunction
   circle_circle_intersection_2d: NumericWasmFunction
@@ -57,6 +60,7 @@ interface KJCoreBindgenModule extends Record<string, unknown> {
   kjcore_abi_version?: () => unknown
   kjcore_kernel_version?: () => unknown
   orientation_2d: NumericWasmFunction
+  orientation_2d_with_tolerance?: NumericWasmFunction
   line_line_intersection_2d: (...values: number[]) => IntersectionBuffer
   line_circle_intersection_2d: (...values: number[]) => IntersectionBuffer
   circle_circle_intersection_2d: (...values: number[]) => IntersectionBuffer
@@ -98,12 +102,14 @@ function unwrapExports(value: unknown): unknown {
 }
 
 function toleranceValues(options: WasmToleranceOptions = {}): [number, number, number] {
-  const tolerance = options.tolerance ?? {}
-  return [
-    Number(tolerance.absolute ?? 1e-9),
-    Number(tolerance.relative ?? 1e-12),
-    Number(tolerance.angular ?? 1e-10),
-  ]
+  // Match KJTolerance's defaults for omitted fields. Explicit invalid
+  // values must reach the kernel so the raw ABI reports error 4.
+  const {
+    absolute = DEFAULT_TOLERANCE.absolute,
+    relative = DEFAULT_TOLERANCE.relative,
+    angular = DEFAULT_TOLERANCE.angular,
+  } = options.tolerance ?? DEFAULT_TOLERANCE
+  return [Number(absolute), Number(relative), Number(angular)]
 }
 
 function point(value: unknown, label: string): Point2 {
@@ -122,13 +128,33 @@ function domainCode(value: LineDomain): number {
   throw new KJValidationError(`Unknown line domain: ${String(value)}`)
 }
 
-function decodeIntersection(buffer: IntersectionBuffer | null | undefined): KJIntersectionResult {
+function checkedOrientation(
+  value: number, supportsTolerance: boolean, a: Point2, b: Point2, c: Point2, options?: WasmToleranceOptions,
+): Orientation {
+  if (value !== -1 && value !== 0 && value !== 1) {
+    throw new KJValidationError('KJCore returned an invalid orientation')
+  }
+  // Older v1 images implement only the strict sign. Never pass a conflicting
+  // sign through as a tolerant result or replace a native return value with JS.
+  if (!supportsTolerance && value !== exactOrientation(a, b, c, primitiveTolerance(options?.tolerance))) {
+    throw new KJValidationError('KJCore orientation2 requires an updated WASM with orientation_2d_with_tolerance')
+  }
+  return value
+}
+
+type IntersectionOperation = 'intersectLineLine2' | 'intersectLineCircle2' | 'intersectCircleCircle2'
+
+function decodeIntersection(operation: IntersectionOperation, buffer: IntersectionBuffer | null | undefined): KJIntersectionResult {
   const values = buffer == null ? [] : Array.from(buffer)
   if (values.length < 3) throw new KJValidationError('KJCore returned an invalid intersection buffer')
   const kinds = ['none', 'point', 'overlap'] as const
   const kind = kinds[values[0]!]
-  const count = Math.trunc(values[2]!)
-  if (!kind || count < 0 || values.length !== 3 + count * 4) {
+  const count = values[2]!
+  const infinite = values[1] === 1
+  if (!kind || !Number.isInteger(count) || count < 0 || count > 2 || values.length !== 3 + count * 4 ||
+      (!infinite && values[1] !== 0) || (infinite && kind !== 'overlap') ||
+      (kind === 'none' && count !== 0) || (kind === 'point' && count === 0) ||
+      (kind === 'overlap' && count !== (infinite ? 0 : 2))) {
     throw new KJValidationError('KJCore returned an incompatible intersection ABI')
   }
   const points: Point2[] = []
@@ -136,18 +162,28 @@ function decodeIntersection(buffer: IntersectionBuffer | null | undefined): KJIn
   const parametersB: number[] = []
   for (let index = 0; index < count; index += 1) {
     const offset = 3 + index * 4
-    points.push([values[offset]!, values[offset + 1]!])
-    const parameterA = values[offset + 2]
-    const parameterB = values[offset + 3]
-    if (parameterA !== undefined && Number.isFinite(parameterA)) parametersA.push(parameterA)
-    if (parameterB !== undefined && Number.isFinite(parameterB)) parametersB.push(parameterB)
+    const x = values[offset]!, y = values[offset + 1]!
+    const parameterA = values[offset + 2]!, parameterB = values[offset + 3]!
+    // NaN is reserved for absent parameters. A collinear line-line contact
+    // has no B parameter even though its result kind is 'point'.
+    const hasA = operation !== 'intersectCircleCircle2'
+    const mayHaveB = operation === 'intersectLineLine2' && kind === 'point'
+    if (!Number.isFinite(x) || !Number.isFinite(y) ||
+        (points[0] && points[0][0] === x && points[0][1] === y) ||
+        !(hasA ? Number.isFinite(parameterA) : Number.isNaN(parameterA)) ||
+        !(Number.isNaN(parameterB) || (mayHaveB && Number.isFinite(parameterB)))) {
+      throw new KJValidationError(`KJCore ${operation} returned invalid intersection coordinates or parameters`)
+    }
+    points.push([x, y])
+    if (hasA) parametersA.push(parameterA)
+    if (Number.isFinite(parameterB)) parametersB.push(parameterB)
   }
   return {
     kind,
     points,
     parametersA,
     parametersB,
-    ...(values[1] === 1 ? { infinite: true } : {}),
+    ...(infinite ? { infinite: true } : {}),
   }
 }
 
@@ -168,7 +204,7 @@ function rawFailure(
 
 function readRawIntersection(
   exports: KJCoreRawExports,
-  operation: string,
+  operation: IntersectionOperation,
   returnCode: number,
 ): KJIntersectionResult {
   if (!Number.isInteger(returnCode) || returnCode < 0) {
@@ -178,7 +214,7 @@ function readRawIntersection(
   if (length !== returnCode || length < 3 || length > 11) {
     throw new KJValidationError(`KJCore ${operation} returned an incompatible result length`)
   }
-  return decodeIntersection(Array.from({ length }, (_, index) => exports.kjcore_result_value(index)))
+  return decodeIntersection(operation, Array.from({ length }, (_, index) => exports.kjcore_result_value(index)))
 }
 
 function withRawCoordinates(
@@ -262,15 +298,17 @@ function createRawBackend(source: unknown): KJGeometryBackend {
     abi: EXPECTED_ABI,
     version,
     authoritative: true,
-    orientation2(a: Point2Input, b: Point2Input, c: Point2Input): Orientation {
-      const resolvedA = point(a, 'a')
-      const resolvedB = point(b, 'b')
-      const resolvedC = point(c, 'c')
-      const value = exports.orientation_2d(...resolvedA, ...resolvedB, ...resolvedC)
+    orientation2(a: Point2Input, b: Point2Input, c: Point2Input, options?: WasmToleranceOptions): Orientation {
+      const resolvedA = primitivePoint(a, 'a')
+      const resolvedB = primitivePoint(b, 'b')
+      const resolvedC = primitivePoint(c, 'c')
+      const value = exports.orientation_2d_with_tolerance
+        ? exports.orientation_2d_with_tolerance(...resolvedA, ...resolvedB, ...resolvedC, ...toleranceValues(options))
+        : exports.orientation_2d(...resolvedA, ...resolvedB, ...resolvedC)
       if (value === ORIENTATION_ERROR) {
         throw rawFailure(exports, 'orientation2', exports.kjcore_last_error?.())
       }
-      return value as Orientation
+      return checkedOrientation(value, !!exports.orientation_2d_with_tolerance, resolvedA, resolvedB, resolvedC, options)
     },
     intersectLineLine2(
       a0: Point2Input,
@@ -279,10 +317,10 @@ function createRawBackend(source: unknown): KJGeometryBackend {
       b1: Point2Input,
       options: LineLineIntersectionOptions = {},
     ): KJIntersectionResult {
-      const resolvedA0 = point(a0, 'a0')
-      const resolvedA1 = point(a1, 'a1')
-      const resolvedB0 = point(b0, 'b0')
-      const resolvedB1 = point(b1, 'b1')
+      const resolvedA0 = primitivePoint(a0, 'a0')
+      const resolvedA1 = primitivePoint(a1, 'a1')
+      const resolvedB0 = primitivePoint(b0, 'b0')
+      const resolvedB1 = primitivePoint(b1, 'b1')
       const [absolute, relative, angular] = toleranceValues(options)
       const result = exports.line_line_intersection_2d(
         ...resolvedA0,
@@ -304,9 +342,9 @@ function createRawBackend(source: unknown): KJGeometryBackend {
       radius: number,
       options: LineCircleIntersectionOptions = {},
     ): KJIntersectionResult {
-      const resolvedStart = point(start, 'start')
-      const resolvedEnd = point(end, 'end')
-      const resolvedCenter = point(center, 'center')
+      const resolvedStart = primitivePoint(start, 'start')
+      const resolvedEnd = primitivePoint(end, 'end')
+      const resolvedCenter = primitivePoint(center, 'center')
       const [absolute, relative, angular] = toleranceValues(options)
       const result = exports.line_circle_intersection_2d(
         ...resolvedStart,
@@ -327,8 +365,8 @@ function createRawBackend(source: unknown): KJGeometryBackend {
       radiusB: number,
       options: CircleCircleIntersectionOptions = {},
     ): KJIntersectionResult {
-      const resolvedCenterA = point(centerA, 'centerA')
-      const resolvedCenterB = point(centerB, 'centerB')
+      const resolvedCenterA = primitivePoint(centerA, 'centerA')
+      const resolvedCenterB = primitivePoint(centerB, 'centerB')
       const [absolute, relative, angular] = toleranceValues(options)
       const result = exports.circle_circle_intersection_2d(
         ...resolvedCenterA,
@@ -434,11 +472,15 @@ function createBindgenBackend(source: unknown): KJGeometryBackend {
     abi,
     version,
     authoritative: true,
-    orientation2(a: Point2Input, b: Point2Input, c: Point2Input): Orientation {
-      const resolvedA = point(a, 'a')
-      const resolvedB = point(b, 'b')
-      const resolvedC = point(c, 'c')
-      return wasmModule.orientation_2d(...resolvedA, ...resolvedB, ...resolvedC) as Orientation
+    orientation2(a: Point2Input, b: Point2Input, c: Point2Input, options?: WasmToleranceOptions): Orientation {
+      const resolvedA = primitivePoint(a, 'a')
+      const resolvedB = primitivePoint(b, 'b')
+      const resolvedC = primitivePoint(c, 'c')
+      const value = wasmModule.orientation_2d_with_tolerance
+        ? wasmModule.orientation_2d_with_tolerance(...resolvedA, ...resolvedB, ...resolvedC, ...toleranceValues(options))
+        : wasmModule.orientation_2d(...resolvedA, ...resolvedB, ...resolvedC)
+      if (value === ORIENTATION_ERROR) throw new KJValidationError('KJCore orientation2 failed')
+      return checkedOrientation(value, !!wasmModule.orientation_2d_with_tolerance, resolvedA, resolvedB, resolvedC, options)
     },
     intersectLineLine2(
       a0: Point2Input,
@@ -447,12 +489,12 @@ function createBindgenBackend(source: unknown): KJGeometryBackend {
       b1: Point2Input,
       options: LineLineIntersectionOptions = {},
     ): KJIntersectionResult {
-      const resolvedA0 = point(a0, 'a0')
-      const resolvedA1 = point(a1, 'a1')
-      const resolvedB0 = point(b0, 'b0')
-      const resolvedB1 = point(b1, 'b1')
+      const resolvedA0 = primitivePoint(a0, 'a0')
+      const resolvedA1 = primitivePoint(a1, 'a1')
+      const resolvedB0 = primitivePoint(b0, 'b0')
+      const resolvedB1 = primitivePoint(b1, 'b1')
       const [absolute, relative, angular] = toleranceValues(options)
-      return decodeIntersection(wasmModule.line_line_intersection_2d(
+      return decodeIntersection('intersectLineLine2', wasmModule.line_line_intersection_2d(
         ...resolvedA0,
         ...resolvedA1,
         ...resolvedB0,
@@ -471,11 +513,11 @@ function createBindgenBackend(source: unknown): KJGeometryBackend {
       radius: number,
       options: LineCircleIntersectionOptions = {},
     ): KJIntersectionResult {
-      const resolvedStart = point(start, 'start')
-      const resolvedEnd = point(end, 'end')
-      const resolvedCenter = point(center, 'center')
+      const resolvedStart = primitivePoint(start, 'start')
+      const resolvedEnd = primitivePoint(end, 'end')
+      const resolvedCenter = primitivePoint(center, 'center')
       const [absolute, relative, angular] = toleranceValues(options)
-      return decodeIntersection(wasmModule.line_circle_intersection_2d(
+      return decodeIntersection('intersectLineCircle2', wasmModule.line_circle_intersection_2d(
         ...resolvedStart,
         ...resolvedEnd,
         ...resolvedCenter,
@@ -493,10 +535,10 @@ function createBindgenBackend(source: unknown): KJGeometryBackend {
       radiusB: number,
       options: CircleCircleIntersectionOptions = {},
     ): KJIntersectionResult {
-      const resolvedCenterA = point(centerA, 'centerA')
-      const resolvedCenterB = point(centerB, 'centerB')
+      const resolvedCenterA = primitivePoint(centerA, 'centerA')
+      const resolvedCenterB = primitivePoint(centerB, 'centerB')
       const [absolute, relative, angular] = toleranceValues(options)
-      return decodeIntersection(wasmModule.circle_circle_intersection_2d(
+      return decodeIntersection('intersectCircleCircle2', wasmModule.circle_circle_intersection_2d(
         ...resolvedCenterA,
         Number(radiusA),
         ...resolvedCenterB,

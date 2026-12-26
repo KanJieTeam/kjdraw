@@ -1,4 +1,11 @@
-use core::cmp::Ordering;
+mod dyadic;
+mod filters;
+mod primitives;
+use dyadic::D;
+pub use primitives::{
+    intersect_circle_circle, intersect_line_circle, intersect_line_line, orient2d,
+    orient2d_with_tolerance,
+};
 
 /// Canonical KJCore coordinate. Engineering coordinates always remain f64 on CPU.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -20,7 +27,35 @@ impl Point2 {
         dx * dx + dy * dy
     }
     pub fn distance(self, other: Self) -> f64 {
-        self.distance_squared(other).sqrt()
+        let dx = self.x - other.x;
+        let dy = self.y - other.y;
+        if dx == 0.0 || dy == 0.0 {
+            return dx.abs() + dy.abs();
+        }
+        if !dx.is_finite() || !dy.is_finite() {
+            return dx.hypot(dy);
+        }
+        // Normal engineering lengths do not need a wide integer grid.
+        if filters::in_range(dx) && filters::in_range(dy) {
+            return dx.hypot(dy);
+        }
+        self.rounded_distance(other)
+    }
+
+    // Endpoint distances must be rounded from the exact coordinate
+    // differences. Rounding each subtraction before hypot can cost one ULP.
+    fn rounded_distance(self, other: Self) -> f64 {
+        if self.x == other.x || self.y == other.y {
+            return (self.x - other.x).abs() + (self.y - other.y).abs();
+        }
+        let x = D::of(self.x).sub(&D::of(other.x));
+        let y = D::of(self.y).sub(&D::of(other.y));
+        dyadic::round(
+            &D::default(),
+            &D::of(1.0),
+            &x.sq().add(&y.sq()),
+            &D::of(1.0),
+        )
     }
     pub fn lerp(self, other: Self, t: f64) -> Self {
         Self::new(
@@ -108,15 +143,22 @@ impl Default for Tolerance {
 
 impl Tolerance {
     pub fn new(absolute: f64, relative: f64, angular: f64) -> Result<Self, GeometryError> {
-        if [absolute, relative, angular]
+        let tolerance = Self {
+            absolute,
+            relative,
+            angular,
+        };
+        tolerance.validate()?;
+        Ok(tolerance)
+    }
+    // Struct literals can bypass new(). Check the public Rust boundary
+    // before lifting any tolerance component to a finite dyadic.
+    fn validate(&self) -> Result<(), GeometryError> {
+        if [self.absolute, self.relative, self.angular]
             .iter()
             .all(|value| value.is_finite() && *value > 0.0)
         {
-            Ok(Self {
-                absolute,
-                relative,
-                angular,
-            })
+            Ok(())
         } else {
             Err(GeometryError::InvalidTolerance)
         }
@@ -148,17 +190,6 @@ pub enum LineDomain {
     Line,
     Ray,
     Segment,
-}
-
-impl LineDomain {
-    fn contains(self, parameter: f64, tolerance: &Tolerance) -> bool {
-        let epsilon = tolerance.distance_for(&[parameter]);
-        match self {
-            Self::Line => true,
-            Self::Ray => parameter >= -epsilon,
-            Self::Segment => parameter >= -epsilon && parameter <= 1.0 + epsilon,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -198,6 +229,7 @@ pub enum GeometryError {
     InvalidTolerance,
     InvalidCoordinateBuffer,
     InvalidCurveDefinition,
+    UnrepresentableIntersection,
 }
 
 fn validate_points(points: &[Point2]) -> Result<(), GeometryError> {
@@ -208,347 +240,62 @@ fn validate_points(points: &[Point2]) -> Result<(), GeometryError> {
     }
 }
 
-#[inline]
-fn cross(a: Point2, b: Point2) -> f64 {
-    a.x * b.y - a.y * b.x
-}
-
-#[inline]
-fn subtract(a: Point2, b: Point2) -> Point2 {
-    Point2::new(a.x - b.x, a.y - b.y)
-}
-
-#[inline]
-fn two_sum(a: f64, b: f64) -> (f64, f64) {
-    let x = a + b;
-    let bv = x - a;
-    let av = x - bv;
-    let br = b - bv;
-    let ar = a - av;
-    (ar + br, x)
-}
-
-#[inline]
-fn two_product(a: f64, b: f64) -> (f64, f64) {
-    let product = a * b;
-    (a.mul_add(b, -product), product)
-}
-
-fn expansion_sum(left: &[f64], right: &[f64]) -> Vec<f64> {
-    let mut left_index = 0usize;
-    let mut right_index = 0usize;
-    let mut output = Vec::with_capacity(left.len() + right.len());
-    let take_left = |a: f64, b: f64| {
-        a.abs().partial_cmp(&b.abs()).unwrap_or(Ordering::Equal) != Ordering::Greater
-    };
-    let mut accumulator = if take_left(left[0], right[0]) {
-        left_index += 1;
-        left[0]
-    } else {
-        right_index += 1;
-        right[0]
-    };
-    while left_index < left.len() && right_index < right.len() {
-        let next = if take_left(left[left_index], right[right_index]) {
-            let value = left[left_index];
-            left_index += 1;
-            value
-        } else {
-            let value = right[right_index];
-            right_index += 1;
-            value
-        };
-        let (error, sum) = two_sum(accumulator, next);
-        if error != 0.0 {
-            output.push(error);
-        }
-        accumulator = sum;
-    }
-    for next in left[left_index..]
-        .iter()
-        .chain(right[right_index..].iter())
-        .copied()
-    {
-        let (error, sum) = two_sum(accumulator, next);
-        if error != 0.0 {
-            output.push(error);
-        }
-        accumulator = sum;
-    }
-    if accumulator != 0.0 || output.is_empty() {
-        output.push(accumulator);
-    }
-    output
-}
-
-/// Adaptive/exact-sign 2D orientation predicate.
-/// The fast path handles ordinary CAD input; near collinearity is resolved
-/// from an expansion containing the exact difference of both f64 products.
-pub fn orient2d(a: Point2, b: Point2, c: Point2) -> Result<Orientation, GeometryError> {
-    validate_points(&[a, b, c])?;
-    let acx = a.x - c.x;
-    let bcx = b.x - c.x;
-    let acy = a.y - c.y;
-    let bcy = b.y - c.y;
-    let left = acx * bcy;
-    let right = acy * bcx;
-    let determinant = left - right;
-    let error_bound = 3.330_669_073_875_471_6e-16 * (left.abs() + right.abs());
-    if determinant.abs() > error_bound {
-        return Ok(if determinant > 0.0 {
-            Orientation::CounterClockwise
-        } else {
-            Orientation::Clockwise
-        });
-    }
-    let (left_error, left_product) = two_product(acx, bcy);
-    let (right_error, right_product) = two_product(acy, bcx);
-    let expansion = expansion_sum(&[left_error, left_product], &[-right_error, -right_product]);
-    let sign = expansion
-        .iter()
-        .rev()
-        .find(|value| **value != 0.0)
-        .copied()
-        .unwrap_or(0.0);
-    Ok(if sign > 0.0 {
-        Orientation::CounterClockwise
-    } else if sign < 0.0 {
-        Orientation::Clockwise
-    } else {
-        Orientation::Collinear
-    })
-}
-
+/// The historical tiny-segment rule uses squared length <= 1e-30.
+/// Otherwise project onto the finite segment without rounding a point.
 pub fn point_segment_distance(point: Point2, start: Point2, end: Point2) -> f64 {
+    if !point.is_finite() || !start.is_finite() || !end.is_finite() {
+        return f64::NAN;
+    }
     let dx = end.x - start.x;
     let dy = end.y - start.y;
-    let length_squared = dx * dx + dy * dy;
-    if length_squared <= 1e-30 {
-        return point.distance(start);
+    let length2 = dx * dx + dy * dy;
+    // A factor of two separates either decision from the rounded cutoff,
+    // even when length2 overflows or underflows.
+    if length2 < 0.5e-30 {
+        return point.rounded_distance(start);
     }
-    let parameter =
-        (((point.x - start.x) * dx + (point.y - start.y) * dy) / length_squared).clamp(0.0, 1.0);
-    point.distance(Point2::new(
-        start.x + parameter * dx,
-        start.y + parameter * dy,
-    ))
-}
-
-pub fn intersect_line_line(
-    a0: Point2,
-    a1: Point2,
-    b0: Point2,
-    b1: Point2,
-    domain_a: LineDomain,
-    domain_b: LineDomain,
-    tolerance: Tolerance,
-) -> Result<Intersection2, GeometryError> {
-    validate_points(&[a0, a1, b0, b1])?;
-    let a_direction = subtract(a1, a0);
-    let b_direction = subtract(b1, b0);
-    let aa = a_direction.x * a_direction.x + a_direction.y * a_direction.y;
-    let bb = b_direction.x * b_direction.x + b_direction.y * b_direction.y;
-    if tolerance.near_zero(aa, 1.0) || tolerance.near_zero(bb, 1.0) {
-        return Err(GeometryError::DegenerateDirection);
-    }
-    let denominator = cross(a_direction, b_direction);
-    let offset = subtract(b0, a0);
-    if tolerance.near_zero(denominator, (aa * bb).sqrt()) {
-        if orient2d(a0, a1, b0)? != Orientation::Collinear {
-            return Ok(Intersection2::none());
+    if length2 > 2e-30 {
+        if dx == 0.0 || dy == 0.0 {
+            let clamp = |x: f64, a: f64, b: f64| x.clamp(a.min(b), a.max(b));
+            return point.rounded_distance(Point2::new(
+                clamp(point.x, start.x, end.x),
+                clamp(point.y, start.y, end.y),
+            ));
         }
-        if domain_a != LineDomain::Segment || domain_b != LineDomain::Segment {
-            return Ok(Intersection2 {
-                kind: IntersectionKind::Overlap,
-                points: Vec::new(),
-                parameters_a: Vec::new(),
-                parameters_b: Vec::new(),
-                infinite: true,
-            });
+        let x = point.x - start.x;
+        let y = point.y - start.y;
+        let u = point.x - end.x;
+        let v = point.y - end.y;
+        if [dx, dy, x, y, u, v].into_iter().all(filters::in_range) {
+            // Use only well-separated endpoint classifications. The two
+            // products include rounded coordinate differences on both sides.
+            let guard = 16.0 * f64::EPSILON;
+            if x * dx + y * dy < -guard * ((x * dx).abs() + (y * dy).abs()) {
+                return point.rounded_distance(start);
+            }
+            if u * dx + v * dy > guard * ((u * dx).abs() + (v * dy).abs()) {
+                return point.rounded_distance(end);
+            }
         }
-        let (axis_start, axis_direction, b_start, b_end) =
-            if a_direction.x.abs() >= a_direction.y.abs() {
-                (a0.x, a_direction.x, b0.x, b1.x)
-            } else {
-                (a0.y, a_direction.y, b0.y, b1.y)
-            };
-        let t0 = (b_start - axis_start) / axis_direction;
-        let t1 = (b_end - axis_start) / axis_direction;
-        let start = 0.0_f64.max(t0.min(t1));
-        let end = 1.0_f64.min(t0.max(t1));
-        if end < start - tolerance.distance_for(&[start, end]) {
-            return Ok(Intersection2::none());
-        }
-        let mut points = vec![a0.lerp(a1, start)];
-        let mut parameters = vec![start];
-        if !tolerance.equal(start, end) {
-            points.push(a0.lerp(a1, end));
-            parameters.push(end);
-        }
-        return Ok(Intersection2 {
-            kind: if points.len() == 1 {
-                IntersectionKind::Point
-            } else {
-                IntersectionKind::Overlap
-            },
-            points,
-            parameters_a: parameters,
-            parameters_b: Vec::new(),
-            infinite: false,
-        });
     }
-    let parameter_a = cross(offset, b_direction) / denominator;
-    let parameter_b = cross(offset, a_direction) / denominator;
-    if !domain_a.contains(parameter_a, &tolerance) || !domain_b.contains(parameter_b, &tolerance) {
-        return Ok(Intersection2::none());
+    let ax = D::of(start.x);
+    let ay = D::of(start.y);
+    let dx = D::of(end.x).sub(&ax);
+    let dy = D::of(end.y).sub(&ay);
+    let x = D::of(point.x).sub(&ax);
+    let y = D::of(point.y).sub(&ay);
+    let squared = dx.sq().add(&dy.sq());
+    let dot = x.mul(&dx).add(&y.mul(&dy));
+    if squared <= D::of(1e-30) || dot.sign() <= 0 {
+        return point.rounded_distance(start);
     }
-    Ok(Intersection2 {
-        kind: IntersectionKind::Point,
-        points: vec![a0.lerp(a1, parameter_a)],
-        parameters_a: vec![parameter_a],
-        parameters_b: vec![parameter_b],
-        infinite: false,
-    })
-}
-
-pub fn intersect_line_circle(
-    start: Point2,
-    end: Point2,
-    center: Point2,
-    radius: f64,
-    domain: LineDomain,
-    tolerance: Tolerance,
-) -> Result<Intersection2, GeometryError> {
-    validate_points(&[start, end, center])?;
-    if !radius.is_finite() || radius < 0.0 {
-        return Err(GeometryError::InvalidRadius);
+    if dot >= squared {
+        return point.rounded_distance(end);
     }
-    let direction = subtract(end, start);
-    let a = direction.x * direction.x + direction.y * direction.y;
-    if tolerance.near_zero(a, 1.0) {
-        return Err(GeometryError::DegenerateDirection);
-    }
-    let relative = subtract(start, center);
-    let b = 2.0 * (relative.x * direction.x + relative.y * direction.y);
-    let c = relative.x * relative.x + relative.y * relative.y - radius * radius;
-    let mut discriminant = b * b - 4.0 * a * c;
-    let threshold = tolerance.distance_for(&[b * b, 4.0 * a * c]);
-    if discriminant < -threshold {
-        return Ok(Intersection2::none());
-    }
-    if discriminant.abs() <= threshold {
-        discriminant = 0.0;
-    }
-    let candidates = if discriminant == 0.0 {
-        vec![-b / (2.0 * a)]
-    } else {
-        let root = discriminant.sqrt();
-        let q = -0.5 * (b + root.copysign(b));
-        let first = q / a;
-        let second = if q == 0.0 {
-            (-b + root) / (2.0 * a)
-        } else {
-            c / q
-        };
-        if first <= second {
-            vec![first, second]
-        } else {
-            vec![second, first]
-        }
-    };
-    let parameters: Vec<f64> = candidates
-        .into_iter()
-        .filter(|parameter| domain.contains(*parameter, &tolerance))
-        .collect();
-    if parameters.is_empty() {
-        return Ok(Intersection2::none());
-    }
-    Ok(Intersection2 {
-        kind: IntersectionKind::Point,
-        points: parameters
-            .iter()
-            .map(|parameter| start.lerp(end, *parameter))
-            .collect(),
-        parameters_a: parameters,
-        parameters_b: Vec::new(),
-        infinite: false,
-    })
-}
-
-pub fn intersect_circle_circle(
-    center_a: Point2,
-    radius_a: f64,
-    center_b: Point2,
-    radius_b: f64,
-    tolerance: Tolerance,
-) -> Result<Intersection2, GeometryError> {
-    validate_points(&[center_a, center_b])?;
-    if !radius_a.is_finite() || radius_a < 0.0 || !radius_b.is_finite() || radius_b < 0.0 {
-        return Err(GeometryError::InvalidRadius);
-    }
-    let difference = subtract(center_b, center_a);
-    let distance = difference.x.hypot(difference.y);
-    let epsilon = tolerance.distance_for(&[distance, radius_a, radius_b]);
-    if distance <= epsilon && (radius_a - radius_b).abs() <= epsilon {
-        return Ok(Intersection2 {
-            kind: IntersectionKind::Overlap,
-            points: Vec::new(),
-            parameters_a: Vec::new(),
-            parameters_b: Vec::new(),
-            infinite: true,
-        });
-    }
-    if distance > radius_a + radius_b + epsilon
-        || distance < (radius_a - radius_b).abs() - epsilon
-        || distance <= epsilon
-    {
-        return Ok(Intersection2::none());
-    }
-    // Solve near the smaller circle, avoiding cancellation of large squares.
-    // Keep this algorithm in sync with the TypeScript reference primitive.
-    let a_is_small = radius_a <= radius_b;
-    let small = radius_a.min(radius_b);
-    let large = radius_a.max(radius_b);
-    let along = if small <= large / 2.0 {
-        ((distance - large) * (1.0 + large / distance) + small * (small / distance)) / 2.0
-    } else {
-        (distance + (small - large) * (small / distance + large / distance)) / 2.0
-    };
-    // Sorted, factored Heron formula retains the small factors at internal and
-    // external tangency without forming fourth powers of the radii.
-    let mut sides = [radius_a, radius_b, distance];
-    sides.sort_by(|a, b| b.total_cmp(a));
-    let [x, y, z] = sides;
-    let near = z - (x - y);
-    let far = z + (x - y);
-    let factor_a = x / distance + (y - z) / distance;
-    let factor_b = x / distance + y / distance + z / distance;
-    let mut height = (near.abs().sqrt() * factor_a.sqrt() / 2.0) * (far.sqrt() * factor_b.sqrt());
-    if near < 0.0 {
-        if height > epsilon {
-            return Ok(Intersection2::none());
-        }
-        height = 0.0;
-    }
-    let unit = Point2::new(difference.x / distance, difference.y / distance);
-    let center = if a_is_small { center_a } else { center_b };
-    let offset = if a_is_small { along } else { -along };
-    let base = Point2::new(center.x + unit.x * offset, center.y + unit.y * offset);
-    let points = if height == 0.0 {
-        vec![base]
-    } else {
-        vec![
-            Point2::new(base.x - unit.y * height, base.y + unit.x * height),
-            Point2::new(base.x + unit.y * height, base.y - unit.x * height),
-        ]
-    };
-    Ok(Intersection2 {
-        kind: IntersectionKind::Point,
-        points,
-        parameters_a: Vec::new(),
-        parameters_b: Vec::new(),
-        infinite: false,
-    })
+    // |cross| / sqrt(squared). Retain the exact numerator even if the
+    // projection parameter would round to zero or one.
+    let cross = dx.mul(&y).sub(&dy.mul(&x)).abs();
+    dyadic::round(&D::default(), &cross, &squared, &squared)
 }
 
 pub fn polyline_length(points: &[Point2], closed: bool) -> Result<f64, GeometryError> {
@@ -567,18 +314,69 @@ pub fn polyline_length(points: &[Point2], closed: bool) -> Result<f64, GeometryE
     })
 }
 
+// Exact fast path for a polyline whose binary coordinates fit one short
+// grid. Detect the common grid from the least significant nonzero bits.
+// The signed translated coordinates need at most 62 magnitude bits, so
+// both products and their difference fit i128. Only the sum can overflow.
+fn short_grid_area(points: &[Point2]) -> Option<f64> {
+    let mut low = i32::MAX;
+    let mut high = i32::MIN;
+    for p in points {
+        for value in [p.x, p.y] {
+            if value == 0.0 {
+                continue;
+            }
+            let bits = value.abs().to_bits();
+            let exponent = (bits >> 52) as i32;
+            if exponent == 0 {
+                return None;
+            }
+            high = high.max(exponent - 1023);
+            low = low.min(exponent - 1075 + (bits | (1 << 52)).trailing_zeros() as i32);
+        }
+    }
+    if low == i32::MAX {
+        return Some(0.0);
+    }
+    let area_exponent = 2 * low - 1;
+    if high - low >= 61 || !(-1022..=1023).contains(&area_exponent) {
+        return None;
+    }
+    let lift = 2.0_f64.powi(-low);
+    let x = (points[0].x * lift) as i128;
+    let y = (points[0].y * lift) as i128;
+    let (mut ax, mut ay) = (0, 0);
+    let mut sum = 0_i128;
+    for p in &points[1..] {
+        let bx = (p.x * lift) as i128 - x;
+        let by = (p.y * lift) as i128 - y;
+        sum = sum.checked_add(ax * by - ay * bx)?;
+        (ax, ay) = (bx, by);
+    }
+    Some(sum as f64 * 2.0_f64.powi(area_exponent))
+}
+
 pub fn polyline_signed_area(points: &[Point2]) -> Result<f64, GeometryError> {
     validate_points(points)?;
     if points.len() < 3 {
         return Ok(0.0);
     }
-    let mut twice_area = 0.0;
-    for index in 0..points.len() {
-        let current = points[index];
-        let next = points[(index + 1) % points.len()];
-        twice_area += current.x * next.y - next.x * current.y;
+    let area = short_grid_area(points).unwrap_or_else(|| {
+        let mut sum = D::default();
+        let last = points[points.len() - 1];
+        let (mut ax, mut ay) = (D::of(last.x), D::of(last.y));
+        for p in points {
+            let (bx, by) = (D::of(p.x), D::of(p.y));
+            sum = sum.add(&ax.mul(&by).sub(&ay.mul(&bx)));
+            (ax, ay) = (bx, by);
+        }
+        dyadic::ratio(&sum, &D::of(2.0))
+    });
+    if area.is_finite() {
+        Ok(area)
+    } else {
+        Err(GeometryError::NonFiniteCoordinate)
     }
-    Ok(twice_area * 0.5)
 }
 
 fn adaptive_simpson<F: Fn(f64) -> f64>(
@@ -904,6 +702,28 @@ mod tests {
             orient2d(a, b, Point2::new(1.0e12 + 8.0, 1.0e12 + 8.0)).unwrap(),
             Orientation::Collinear
         );
+    }
+
+    #[test]
+    fn invalid_tolerance_literals_cannot_reach_dyadic_arithmetic() {
+        let t = Tolerance {
+            relative: f64::INFINITY,
+            ..Tolerance::default()
+        };
+        let a = Point2::new(0.0, 0.0);
+        let b = Point2::new(1.0, 0.0);
+        let segment = LineDomain::Segment;
+        assert_eq!(
+            orient2d_with_tolerance(a, b, b, t),
+            Err(GeometryError::InvalidTolerance)
+        );
+        for result in [
+            intersect_line_line(a, b, b, a, segment, segment, t),
+            intersect_line_circle(a, b, a, 1.0, segment, t),
+            intersect_circle_circle(a, 1.0, b, 1.0, t),
+        ] {
+            assert_eq!(result, Err(GeometryError::InvalidTolerance));
+        }
     }
 
     #[test]

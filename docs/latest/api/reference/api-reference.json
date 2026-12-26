@@ -3,7 +3,7 @@
   "package": "@kanjieteam/kjdraw",
   "version": "1.1.1",
   "source": "packages/kjdraw-sdk/types",
-  "sourceDigest": "sha256:5ffe074f6471676b83c3023d672dd0027be3c15ee0e4e65d1e84d5a201b4ec94",
+  "sourceDigest": "sha256:3377d32d5315e9cd8d40f0691e1fd1cecbfc4c74fde3923ac437ddca13668691",
   "modules": [
     {
       "exportPath": "./planar-boundaries",
@@ -2482,10 +2482,10 @@
         },
         {
           "name": "distance2",
-          "kind": "const",
-          "declaration": "export declare const distance2: (a: Point2Input, b: Point2Input) => number;",
+          "kind": "function",
+          "declaration": "export declare function distance2(a: Point2Input, b: Point2Input): number;",
           "source": "geometry/vector2.d.ts",
-          "anchor": "core-const-distance2"
+          "anchor": "core-function-distance2"
         },
         {
           "name": "distanceSquared2",
@@ -7416,10 +7416,10 @@
         },
         {
           "name": "distance2",
-          "kind": "const",
-          "declaration": "export declare const distance2: (a: Point2Input, b: Point2Input) => number;",
+          "kind": "function",
+          "declaration": "export declare function distance2(a: Point2Input, b: Point2Input): number;",
           "source": "geometry/vector2.d.ts",
-          "anchor": "root-const-distance2"
+          "anchor": "root-function-distance2"
         },
         {
           "name": "distanceSquared2",
@@ -14745,10 +14745,10 @@
         },
         {
           "name": "distance2",
-          "kind": "const",
-          "declaration": "export declare const distance2: (a: Point2Input, b: Point2Input) => number;",
+          "kind": "function",
+          "declaration": "export declare function distance2(a: Point2Input, b: Point2Input): number;",
           "source": "geometry/vector2.d.ts",
-          "anchor": "geometry-const-distance2"
+          "anchor": "geometry-function-distance2"
         },
         {
           "name": "distanceSquared2",

@@ -1,3 +1,5 @@
+import { quadraticRounder, roundedRatio } from './dyadic-ratio.js'
+import { exactGrid, primitiveTolerance } from './primitive-input.js'
 import { KJValidationError } from '../errors.js'
 import { DEFAULT_TOLERANCE, type KJTolerance } from './tolerance.js'
 
@@ -68,7 +70,11 @@ export const length2 = (value: Point2Input): number => {
   return Math.hypot(x, y)
 }
 export const distanceSquared2 = (a: Point2Input, b: Point2Input): number => lengthSquared2(subtract2(a, b))
-export const distance2 = (a: Point2Input, b: Point2Input): number => Math.sqrt(distanceSquared2(a, b))
+export function distance2(a: Point2Input, b: Point2Input): number {
+  const [x, y] = subtract2(a, b)
+  const squared = x * x + y * y
+  return Number.isFinite(squared) && squared >= 2 ** -1022 ? Math.sqrt(squared) : Math.hypot(x, y)
+}
 export const perpendicular2 = (value: Point2Input): Point2 => {
   const vector = vec2(value)
   return [-vector[1], vector[0]]
@@ -115,9 +121,13 @@ export function projectParameter2(
   const resolvedPoint = vec2(point)
   const resolvedOrigin = vec2(origin)
   const resolvedDirection = vec2(direction, 'direction')
-  const denominator = lengthSquared2(resolvedDirection)
-  if (tolerance.zero(denominator)) throw new KJValidationError('Projection direction cannot be zero')
-  return dot2(subtract2(resolvedPoint, resolvedOrigin), resolvedDirection) / denominator
+  const { grid, margin, one } = exactGrid(primitiveTolerance(tolerance), ...resolvedPoint, ...resolvedOrigin, ...resolvedDirection)
+  const [px, py, x, y, dx, dy] = grid
+  const denominator = dx * dx + dy * dy
+  if (denominator <= margin * one) throw new KJValidationError('Projection direction cannot be zero')
+  const value = roundedRatio((px - x) * dx + (py - y) * dy, denominator, 0)
+  if (!Number.isFinite(value)) throw new KJValidationError('Projection parameter exceeds binary64 range')
+  return value
 }
 
 export function closestPointOnSegment2(
@@ -128,11 +138,24 @@ export function closestPointOnSegment2(
 ): ClosestPoint2 {
   const resolvedStart = vec2(start)
   const resolvedEnd = vec2(end)
-  const direction = subtract2(resolvedEnd, resolvedStart)
-  if (tolerance.zero(lengthSquared2(direction))) {
-    return { point: resolvedStart, parameter: 0, distance: distance2(point, resolvedStart) }
+  // Lift before subtracting. Even two finite endpoints can have a span
+  // that overflows binary64, or an interior parameter that rounds to 1.
+  const p = vec2(point)
+  const { grid, margin, one, scale } = exactGrid(primitiveTolerance(tolerance), ...p, ...resolvedStart, ...resolvedEnd)
+  const [px, py, x, y, u, v] = grid
+  const dx = u - x, dy = v - y
+  const d = dx * dx + dy * dy
+  const n = (px - x) * dx + (py - y) * dy
+  if (d <= margin * one || n <= 0n || n >= d) {
+    const endWins = d > margin * one && n >= d
+    const rx = px - (endWins ? u : x), ry = py - (endWins ? v : y)
+    const distance = quadraticRounder(rx * rx + ry * ry, 1n)(0n, 1n, scale)
+    return { point: endWins ? resolvedEnd : resolvedStart, parameter: endWins ? 1 : 0, distance }
   }
-  const parameter = Math.max(0, Math.min(1, projectParameter2(point, resolvedStart, direction, tolerance)))
-  const closest = lerp2(resolvedStart, resolvedEnd, parameter)
-  return { point: closest, parameter, distance: distance2(point, closest) }
+  const cx = x * d + n * dx, cy = y * d + n * dy
+  // Round |cross| / sqrt(d) once. Subnormal residual components
+  // rounded separately could both vanish at a positive distance.
+  const cross = dx * (py - y) - dy * (px - x)
+  const distance = quadraticRounder(d, d)(0n, cross < 0n ? -cross : cross, scale)
+  return { point: [roundedRatio(cx, d, scale), roundedRatio(cy, d, scale)], parameter: roundedRatio(n, d, 0), distance }
 }

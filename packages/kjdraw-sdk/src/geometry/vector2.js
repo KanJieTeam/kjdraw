@@ -1,4 +1,6 @@
 // Generated from vector2.ts by scripts/build-typescript.mjs. Do not edit directly.
+import { quadraticRounder, roundedRatio } from './dyadic-ratio.js';
+import { exactGrid, primitiveTolerance } from './primitive-input.js';
 import { KJValidationError } from '../errors.js';
 import { DEFAULT_TOLERANCE } from './tolerance.js';
 export function vec2(value, label = 'point') {
@@ -56,7 +58,11 @@ export const length2 = (value)=>{
     return Math.hypot(x, y);
 };
 export const distanceSquared2 = (a, b)=>lengthSquared2(subtract2(a, b));
-export const distance2 = (a, b)=>Math.sqrt(distanceSquared2(a, b));
+export function distance2(a, b) {
+    const [x, y] = subtract2(a, b);
+    const squared = x * x + y * y;
+    return Number.isFinite(squared) && squared >= 2 ** -1022 ? Math.sqrt(squared) : Math.hypot(x, y);
+}
 export const perpendicular2 = (value)=>{
     const vector = vec2(value);
     return [
@@ -101,26 +107,42 @@ export function projectParameter2(point, origin, direction, tolerance = DEFAULT_
     const resolvedPoint = vec2(point);
     const resolvedOrigin = vec2(origin);
     const resolvedDirection = vec2(direction, 'direction');
-    const denominator = lengthSquared2(resolvedDirection);
-    if (tolerance.zero(denominator)) throw new KJValidationError('Projection direction cannot be zero');
-    return dot2(subtract2(resolvedPoint, resolvedOrigin), resolvedDirection) / denominator;
+    const { grid, margin, one } = exactGrid(primitiveTolerance(tolerance), ...resolvedPoint, ...resolvedOrigin, ...resolvedDirection);
+    const [px, py, x, y, dx, dy] = grid;
+    const denominator = dx * dx + dy * dy;
+    if (denominator <= margin * one) throw new KJValidationError('Projection direction cannot be zero');
+    const value = roundedRatio((px - x) * dx + (py - y) * dy, denominator, 0);
+    if (!Number.isFinite(value)) throw new KJValidationError('Projection parameter exceeds binary64 range');
+    return value;
 }
 export function closestPointOnSegment2(point, start, end, tolerance = DEFAULT_TOLERANCE) {
     const resolvedStart = vec2(start);
     const resolvedEnd = vec2(end);
-    const direction = subtract2(resolvedEnd, resolvedStart);
-    if (tolerance.zero(lengthSquared2(direction))) {
+    const p = vec2(point);
+    const { grid, margin, one, scale } = exactGrid(primitiveTolerance(tolerance), ...p, ...resolvedStart, ...resolvedEnd);
+    const [px, py, x, y, u, v] = grid;
+    const dx = u - x, dy = v - y;
+    const d = dx * dx + dy * dy;
+    const n = (px - x) * dx + (py - y) * dy;
+    if (d <= margin * one || n <= 0n || n >= d) {
+        const endWins = d > margin * one && n >= d;
+        const rx = px - (endWins ? u : x), ry = py - (endWins ? v : y);
+        const distance = quadraticRounder(rx * rx + ry * ry, 1n)(0n, 1n, scale);
         return {
-            point: resolvedStart,
-            parameter: 0,
-            distance: distance2(point, resolvedStart)
+            point: endWins ? resolvedEnd : resolvedStart,
+            parameter: endWins ? 1 : 0,
+            distance
         };
     }
-    const parameter = Math.max(0, Math.min(1, projectParameter2(point, resolvedStart, direction, tolerance)));
-    const closest = lerp2(resolvedStart, resolvedEnd, parameter);
+    const cx = x * d + n * dx, cy = y * d + n * dy;
+    const cross = dx * (py - y) - dy * (px - x);
+    const distance = quadraticRounder(d, d)(0n, cross < 0n ? -cross : cross, scale);
     return {
-        point: closest,
-        parameter,
-        distance: distance2(point, closest)
+        point: [
+            roundedRatio(cx, d, scale),
+            roundedRatio(cy, d, scale)
+        ],
+        parameter: roundedRatio(n, d, 0),
+        distance
     };
 }

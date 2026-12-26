@@ -39,6 +39,7 @@ fn error_code(error: GeometryError) -> i32 {
         GeometryError::InvalidTolerance => 4,
         GeometryError::InvalidCoordinateBuffer => 5,
         GeometryError::InvalidCurveDefinition => 6,
+        GeometryError::UnrepresentableIntersection => 7,
     }
 }
 
@@ -929,11 +930,38 @@ pub extern "C" fn kjcore_byte_result_value(index: usize) -> u32 {
 
 #[no_mangle]
 pub extern "C" fn orientation_2d(ax: f64, ay: f64, bx: f64, by: f64, cx: f64, cy: f64) -> i32 {
-    match orient2d(
+    write_orientation(orient2d(
         Point2::new(ax, ay),
         Point2::new(bx, by),
         Point2::new(cx, cy),
-    ) {
+    ))
+}
+
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn orientation_2d_with_tolerance(
+    ax: f64,
+    ay: f64,
+    bx: f64,
+    by: f64,
+    cx: f64,
+    cy: f64,
+    absolute: f64,
+    relative: f64,
+    angular: f64,
+) -> i32 {
+    write_orientation(tolerance(absolute, relative, angular).and_then(|tol| {
+        kjcore::orient2d_with_tolerance(
+            Point2::new(ax, ay),
+            Point2::new(bx, by),
+            Point2::new(cx, cy),
+            tol,
+        )
+    }))
+}
+
+fn write_orientation(result: Result<kjcore::Orientation, GeometryError>) -> i32 {
+    match result {
         Ok(value) => {
             succeed();
             value as i8 as i32

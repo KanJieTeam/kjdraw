@@ -1,4 +1,6 @@
 // Generated from measure.ts by scripts/build-typescript.mjs. Do not edit directly.
+import { dyadic } from './primitive-input.js';
+import { roundedRatio } from './dyadic-ratio.js';
 import { KJValidationError } from '../errors.js';
 import { invokeGeometryBackend } from './backend.js';
 import { ellipseArcLength2, ellipseRadii, splineLength2 } from './curves.js';
@@ -66,29 +68,65 @@ export function polylineLength2(vertices, { closed = false } = {}) {
             closed
         }));
 }
-function polylineAreaReference2(vertices) {
-    if (!Array.isArray(vertices) || vertices.length < 2) return 0;
-    let twiceArea = 0;
-    let arcArea = 0;
-    for(let index = 0; index < vertices.length; index += 1){
-        const current = vertices[index];
-        const next = vertices[(index + 1) % vertices.length];
-        const a = vertexPoint(current);
-        const b = vertexPoint(next);
-        twiceArea += a[0] * b[1] - b[0] * a[1];
-        arcArea += bulgeSegmentMetrics(a, b, vertexBulge(current)).segmentArea;
+function exactPolygonArea(points) {
+    let sum = 0n, scale = 0;
+    function add(product, exponent) {
+        if (!product) return;
+        if (!sum) scale = exponent;
+        if (exponent < scale) {
+            sum <<= BigInt(scale - exponent);
+            scale = exponent;
+        }
+        sum += product << BigInt(exponent - scale);
     }
-    return twiceArea / 2 + arcArea;
+    const last = points[points.length - 1];
+    let [x, ex] = dyadic(last[0]), [y, ey] = dyadic(last[1]);
+    for (const point of points){
+        const [u, eu] = dyadic(point[0]), [v, ev] = dyadic(point[1]);
+        add(x * v, ex + ev);
+        add(-y * u, ey + eu);
+        x = u;
+        y = v;
+        ex = eu;
+        ey = ev;
+    }
+    const area = roundedRatio(sum, 1n, scale - 1);
+    if (!Number.isFinite(area)) throw new KJValidationError('Signed area exceeds binary64 range');
+    return area;
+}
+function polygonArea(points) {
+    if (points.length < 3) return 0;
+    const [x, y] = points[0];
+    if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y)) return exactPolygonArea(points);
+    let dx = 0, dy = 0, sum = 0;
+    for(let i = 1; i < points.length; i++){
+        const [u, v] = points[i];
+        const a = u - x, b = v - y;
+        const left = dx * b, right = dy * a;
+        const term = left - right;
+        sum += term;
+        if (!Number.isSafeInteger(u) || !Number.isSafeInteger(v) || !Number.isSafeInteger(a) || !Number.isSafeInteger(b) || !Number.isSafeInteger(left) || !Number.isSafeInteger(right) || !Number.isSafeInteger(term) || !Number.isSafeInteger(sum)) return exactPolygonArea(points);
+        dx = a;
+        dy = b;
+    }
+    return sum / 2;
 }
 export function polylineArea2(vertices) {
     if (!Array.isArray(vertices) || vertices.length < 2) return 0;
-    if (vertices.some((vertex)=>Math.abs(vertexBulge(vertex)) >= 1e-15)) {
-        return polylineAreaReference2(vertices);
-    }
     const points = vertices.map(vertexPoint);
-    return invokeGeometryBackend('polylineArea2', [
-        points
-    ], ()=>polylineAreaReference2(vertices));
+    if (!vertices.some((vertex)=>Math.abs(vertexBulge(vertex)) >= 1e-15)) {
+        return invokeGeometryBackend('polylineArea2', [
+            points
+        ], ()=>polygonArea(points));
+    }
+    let area = polygonArea(points);
+    for(let i = 0; i < vertices.length; i++){
+        const bulge = vertexBulge(vertices[i]);
+        if (Math.abs(bulge) >= 1e-15) {
+            area += bulgeSegmentMetrics(points[i], points[(i + 1) % points.length], bulge).segmentArea;
+        }
+    }
+    return area;
 }
 export function arcSweep(payload) {
     const start = Number(payload.startAngle ?? 0);

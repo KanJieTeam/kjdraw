@@ -1,6 +1,8 @@
 // Generated from wasm.ts by scripts/build-typescript.mjs. Do not edit directly.
 import { KJValidationError } from '../errors.js';
 import { recordGeometryBackendFailure, registerGeometryBackend } from './backend.js';
+import { DEFAULT_TOLERANCE } from './tolerance.js';
+import { exactOrientation, primitivePoint, primitiveTolerance } from './primitive-input.js';
 const EXPECTED_ABI = 'kanjie.kjcore.wasm.v1';
 const EXPECTED_ABI_MAGIC = 0x4b4a4301;
 const ORIENTATION_ERROR = -2147483648;
@@ -10,7 +12,8 @@ const ERROR_MESSAGES = Object.freeze({
     3: 'invalid radius',
     4: 'invalid tolerance',
     5: 'invalid coordinate buffer or line domain',
-    6: 'invalid curve definition'
+    6: 'invalid curve definition',
+    7: 'intersection cannot be represented by distinct finite points and finite parameters'
 });
 function recordValue(value) {
     return value !== null && typeof value === 'object' ? value : null;
@@ -20,11 +23,11 @@ function unwrapExports(value) {
     return record && 'exports' in record ? record.exports : value;
 }
 function toleranceValues(options = {}) {
-    const tolerance = options.tolerance ?? {};
+    const { absolute = DEFAULT_TOLERANCE.absolute, relative = DEFAULT_TOLERANCE.relative, angular = DEFAULT_TOLERANCE.angular } = options.tolerance ?? DEFAULT_TOLERANCE;
     return [
-        Number(tolerance.absolute ?? 1e-9),
-        Number(tolerance.relative ?? 1e-12),
-        Number(tolerance.angular ?? 1e-10)
+        Number(absolute),
+        Number(relative),
+        Number(angular)
     ];
 }
 function point(value, label) {
@@ -43,7 +46,16 @@ function domainCode(value) {
     if (value === 'segment') return 2;
     throw new KJValidationError(`Unknown line domain: ${String(value)}`);
 }
-function decodeIntersection(buffer) {
+function checkedOrientation(value, supportsTolerance, a, b, c, options) {
+    if (value !== -1 && value !== 0 && value !== 1) {
+        throw new KJValidationError('KJCore returned an invalid orientation');
+    }
+    if (!supportsTolerance && value !== exactOrientation(a, b, c, primitiveTolerance(options?.tolerance))) {
+        throw new KJValidationError('KJCore orientation2 requires an updated WASM with orientation_2d_with_tolerance');
+    }
+    return value;
+}
+function decodeIntersection(operation, buffer) {
     const values = buffer == null ? [] : Array.from(buffer);
     if (values.length < 3) throw new KJValidationError('KJCore returned an invalid intersection buffer');
     const kinds = [
@@ -52,8 +64,9 @@ function decodeIntersection(buffer) {
         'overlap'
     ];
     const kind = kinds[values[0]];
-    const count = Math.trunc(values[2]);
-    if (!kind || count < 0 || values.length !== 3 + count * 4) {
+    const count = values[2];
+    const infinite = values[1] === 1;
+    if (!kind || !Number.isInteger(count) || count < 0 || count > 2 || values.length !== 3 + count * 4 || !infinite && values[1] !== 0 || infinite && kind !== 'overlap' || kind === 'none' && count !== 0 || kind === 'point' && count === 0 || kind === 'overlap' && count !== (infinite ? 0 : 2)) {
         throw new KJValidationError('KJCore returned an incompatible intersection ABI');
     }
     const points = [];
@@ -61,21 +74,26 @@ function decodeIntersection(buffer) {
     const parametersB = [];
     for(let index = 0; index < count; index += 1){
         const offset = 3 + index * 4;
+        const x = values[offset], y = values[offset + 1];
+        const parameterA = values[offset + 2], parameterB = values[offset + 3];
+        const hasA = operation !== 'intersectCircleCircle2';
+        const mayHaveB = operation === 'intersectLineLine2' && kind === 'point';
+        if (!Number.isFinite(x) || !Number.isFinite(y) || points[0] && points[0][0] === x && points[0][1] === y || !(hasA ? Number.isFinite(parameterA) : Number.isNaN(parameterA)) || !(Number.isNaN(parameterB) || mayHaveB && Number.isFinite(parameterB))) {
+            throw new KJValidationError(`KJCore ${operation} returned invalid intersection coordinates or parameters`);
+        }
         points.push([
-            values[offset],
-            values[offset + 1]
+            x,
+            y
         ]);
-        const parameterA = values[offset + 2];
-        const parameterB = values[offset + 3];
-        if (parameterA !== undefined && Number.isFinite(parameterA)) parametersA.push(parameterA);
-        if (parameterB !== undefined && Number.isFinite(parameterB)) parametersB.push(parameterB);
+        if (hasA) parametersA.push(parameterA);
+        if (Number.isFinite(parameterB)) parametersB.push(parameterB);
     }
     return {
         kind,
         points,
         parametersA,
         parametersB,
-        ...values[1] === 1 ? {
+        ...infinite ? {
             infinite: true
         } : {}
     };
@@ -97,7 +115,7 @@ function readRawIntersection(exports, operation, returnCode) {
     if (length !== returnCode || length < 3 || length > 11) {
         throw new KJValidationError(`KJCore ${operation} returned an incompatible result length`);
     }
-    return decodeIntersection(Array.from({
+    return decodeIntersection(operation, Array.from({
         length
     }, (_, index)=>exports.kjcore_result_value(index)));
 }
@@ -167,36 +185,36 @@ function createRawBackend(source) {
         abi: EXPECTED_ABI,
         version,
         authoritative: true,
-        orientation2 (a, b, c) {
-            const resolvedA = point(a, 'a');
-            const resolvedB = point(b, 'b');
-            const resolvedC = point(c, 'c');
-            const value = exports.orientation_2d(...resolvedA, ...resolvedB, ...resolvedC);
+        orientation2 (a, b, c, options) {
+            const resolvedA = primitivePoint(a, 'a');
+            const resolvedB = primitivePoint(b, 'b');
+            const resolvedC = primitivePoint(c, 'c');
+            const value = exports.orientation_2d_with_tolerance ? exports.orientation_2d_with_tolerance(...resolvedA, ...resolvedB, ...resolvedC, ...toleranceValues(options)) : exports.orientation_2d(...resolvedA, ...resolvedB, ...resolvedC);
             if (value === ORIENTATION_ERROR) {
                 throw rawFailure(exports, 'orientation2', exports.kjcore_last_error?.());
             }
-            return value;
+            return checkedOrientation(value, !!exports.orientation_2d_with_tolerance, resolvedA, resolvedB, resolvedC, options);
         },
         intersectLineLine2 (a0, a1, b0, b1, options = {}) {
-            const resolvedA0 = point(a0, 'a0');
-            const resolvedA1 = point(a1, 'a1');
-            const resolvedB0 = point(b0, 'b0');
-            const resolvedB1 = point(b1, 'b1');
+            const resolvedA0 = primitivePoint(a0, 'a0');
+            const resolvedA1 = primitivePoint(a1, 'a1');
+            const resolvedB0 = primitivePoint(b0, 'b0');
+            const resolvedB1 = primitivePoint(b1, 'b1');
             const [absolute, relative, angular] = toleranceValues(options);
             const result = exports.line_line_intersection_2d(...resolvedA0, ...resolvedA1, ...resolvedB0, ...resolvedB1, domainCode(options.modeA ?? 'segment'), domainCode(options.modeB ?? 'segment'), absolute, relative, angular);
             return readRawIntersection(exports, 'intersectLineLine2', result);
         },
         intersectLineCircle2 (start, end, center, radius, options = {}) {
-            const resolvedStart = point(start, 'start');
-            const resolvedEnd = point(end, 'end');
-            const resolvedCenter = point(center, 'center');
+            const resolvedStart = primitivePoint(start, 'start');
+            const resolvedEnd = primitivePoint(end, 'end');
+            const resolvedCenter = primitivePoint(center, 'center');
             const [absolute, relative, angular] = toleranceValues(options);
             const result = exports.line_circle_intersection_2d(...resolvedStart, ...resolvedEnd, ...resolvedCenter, Number(radius), domainCode(options.mode ?? 'segment'), absolute, relative, angular);
             return readRawIntersection(exports, 'intersectLineCircle2', result);
         },
         intersectCircleCircle2 (centerA, radiusA, centerB, radiusB, options = {}) {
-            const resolvedCenterA = point(centerA, 'centerA');
-            const resolvedCenterB = point(centerB, 'centerB');
+            const resolvedCenterA = primitivePoint(centerA, 'centerA');
+            const resolvedCenterB = primitivePoint(centerB, 'centerB');
             const [absolute, relative, angular] = toleranceValues(options);
             const result = exports.circle_circle_intersection_2d(...resolvedCenterA, Number(radiusA), ...resolvedCenterB, Number(radiusB), absolute, relative, angular);
             return readRawIntersection(exports, 'intersectCircleCircle2', result);
@@ -251,32 +269,34 @@ function createBindgenBackend(source) {
         abi,
         version,
         authoritative: true,
-        orientation2 (a, b, c) {
-            const resolvedA = point(a, 'a');
-            const resolvedB = point(b, 'b');
-            const resolvedC = point(c, 'c');
-            return wasmModule.orientation_2d(...resolvedA, ...resolvedB, ...resolvedC);
+        orientation2 (a, b, c, options) {
+            const resolvedA = primitivePoint(a, 'a');
+            const resolvedB = primitivePoint(b, 'b');
+            const resolvedC = primitivePoint(c, 'c');
+            const value = wasmModule.orientation_2d_with_tolerance ? wasmModule.orientation_2d_with_tolerance(...resolvedA, ...resolvedB, ...resolvedC, ...toleranceValues(options)) : wasmModule.orientation_2d(...resolvedA, ...resolvedB, ...resolvedC);
+            if (value === ORIENTATION_ERROR) throw new KJValidationError('KJCore orientation2 failed');
+            return checkedOrientation(value, !!wasmModule.orientation_2d_with_tolerance, resolvedA, resolvedB, resolvedC, options);
         },
         intersectLineLine2 (a0, a1, b0, b1, options = {}) {
-            const resolvedA0 = point(a0, 'a0');
-            const resolvedA1 = point(a1, 'a1');
-            const resolvedB0 = point(b0, 'b0');
-            const resolvedB1 = point(b1, 'b1');
+            const resolvedA0 = primitivePoint(a0, 'a0');
+            const resolvedA1 = primitivePoint(a1, 'a1');
+            const resolvedB0 = primitivePoint(b0, 'b0');
+            const resolvedB1 = primitivePoint(b1, 'b1');
             const [absolute, relative, angular] = toleranceValues(options);
-            return decodeIntersection(wasmModule.line_line_intersection_2d(...resolvedA0, ...resolvedA1, ...resolvedB0, ...resolvedB1, domainCode(options.modeA ?? 'segment'), domainCode(options.modeB ?? 'segment'), absolute, relative, angular));
+            return decodeIntersection('intersectLineLine2', wasmModule.line_line_intersection_2d(...resolvedA0, ...resolvedA1, ...resolvedB0, ...resolvedB1, domainCode(options.modeA ?? 'segment'), domainCode(options.modeB ?? 'segment'), absolute, relative, angular));
         },
         intersectLineCircle2 (start, end, center, radius, options = {}) {
-            const resolvedStart = point(start, 'start');
-            const resolvedEnd = point(end, 'end');
-            const resolvedCenter = point(center, 'center');
+            const resolvedStart = primitivePoint(start, 'start');
+            const resolvedEnd = primitivePoint(end, 'end');
+            const resolvedCenter = primitivePoint(center, 'center');
             const [absolute, relative, angular] = toleranceValues(options);
-            return decodeIntersection(wasmModule.line_circle_intersection_2d(...resolvedStart, ...resolvedEnd, ...resolvedCenter, Number(radius), domainCode(options.mode ?? 'segment'), absolute, relative, angular));
+            return decodeIntersection('intersectLineCircle2', wasmModule.line_circle_intersection_2d(...resolvedStart, ...resolvedEnd, ...resolvedCenter, Number(radius), domainCode(options.mode ?? 'segment'), absolute, relative, angular));
         },
         intersectCircleCircle2 (centerA, radiusA, centerB, radiusB, options = {}) {
-            const resolvedCenterA = point(centerA, 'centerA');
-            const resolvedCenterB = point(centerB, 'centerB');
+            const resolvedCenterA = primitivePoint(centerA, 'centerA');
+            const resolvedCenterB = primitivePoint(centerB, 'centerB');
             const [absolute, relative, angular] = toleranceValues(options);
-            return decodeIntersection(wasmModule.circle_circle_intersection_2d(...resolvedCenterA, Number(radiusA), ...resolvedCenterB, Number(radiusB), absolute, relative, angular));
+            return decodeIntersection('intersectCircleCircle2', wasmModule.circle_circle_intersection_2d(...resolvedCenterA, Number(radiusA), ...resolvedCenterB, Number(radiusB), absolute, relative, angular));
         }
     };
     const polylineLength = wasmModule.polyline_length_2d;
