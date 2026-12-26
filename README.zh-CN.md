@@ -68,6 +68,12 @@ npx skills add KanJieTeam/kjdraw -g
 
 [![纽约市开放数据转成的 DXF，展示下曼哈顿和布鲁克林的建筑、道路与桥梁](docs/media/lower-manhattan/fit.png)](https://kanjieteam.github.io/kjdraw/docs/media/lower-manhattan/zh.html)
 
+### 识别封闭区域，开孔后复核 DXF
+
+画两个同心圆，再画一条经过圆心、两端都伸出外圆的线段。[预览线与圆弧构成的区域](docs/planar-contours.md#center-and-angle-arc-networks)时，SDK 能识别出四个封闭区域，并把每条边追溯到原始图元，图纸保持不变。
+
+[运行垫圈示例](packages/kjdraw-sdk/README.md#cut-a-hole-and-check-the-dxf)，先预览开孔结果，再用一次可撤销的操作生成内外环。[轮廓 SDK](docs/planar-contours.md#sequences-and-readback-in-this-checkout) 可以一起偏移内外环，也能在重新打开 DXF 后比对坐标、绕向和圆弧凸度。单位与样式需另行核对。
+
 ## KJDraw 适合你吗？
 
 | ✅ 适合 | ⏳ 暂时不适合 |

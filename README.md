@@ -68,6 +68,12 @@ Prefer not to install? [Try with AI](https://kanjieteam.github.io/kjdraw/ai/) in
 
 [![Lower Manhattan and Brooklyn in KJDraw, with streets, buildings and bridges from NYC Open Data](docs/media/lower-manhattan/fit.png)](https://kanjieteam.github.io/kjdraw/docs/media/lower-manhattan/)
 
+### Inspect a drawing, cut a hole and check the DXF
+
+Draw two concentric circles and a line segment through their center that extends beyond the outer circle at both ends. The [network preview](docs/planar-contours.md#center-and-angle-arc-networks) finds four bounded faces and traces their edges to the original objects without changing the drawing.
+
+[Try the washer example](packages/kjdraw-sdk/README.md#cut-a-hole-and-check-the-dxf) to preview the cut, apply it in one undoable edit and check that both rings still use semicircular arcs after DXF export and reimport. The [contour SDK](docs/planar-contours.md#sequences-and-readback-in-this-checkout) can offset both rings together and compare coordinates, winding and arc bulges after reopening. Check units and styles separately.
+
 ## Is KJDraw right for you?
 
 | ✅ Good fit | ⏳ Not a fit yet |

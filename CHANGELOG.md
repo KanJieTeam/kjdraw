@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.0
+
+- Inspect how lines, native arcs, circles and polyline segments divide a drawing into faces. `previewAlgebraicNetwork` traces each edge to its source without changing the drawing.
+- Evaluate Boolean operations on closed curve networks and keep coincident edges and their source directions in the graph. Open gaps stay open.
+- Improve orientation, intersection and distance calculations near tangencies and at large coordinates. Report intersections that cannot be represented.
+- Chain contour operations with `computePlanarContourSequence`. Offset every ring after a cut and identify the failing step if the next operation cannot use the entire result.
+- Handle [multiple circular holes in an axis-aligned rectangle](scripts/benchmarks/planar/offset-rectangular-cuts.test.mjs) as they touch, merge or break through the frame during inward offsets. Track separate islands and corner pockets, and refuse cuts when contact preservation cannot be verified.
+- Opt in to `computePlanarContourApproximation` for Boolean operations on two simple straight-sided rings with at most 64 input vertices in total. Set a cumulative or per-vertex error budget and inspect bounds on displacement and symmetric difference.
+- Reopen standalone JSON, KJD or DXF output and replay the approximation against the original request with `verifyPlanarContourApproximationFile`. This check includes the supplied drawing units and excludes styles.
+- Check supported Boolean results with `certifyPlanarBoolean`. After reopening KJD or DXF, use `comparePlanarContourReadback` to check coordinates, winding and arc bulges separately.
+- Preserve contact order when writing supported ARC endpoints to ASCII DXF. Refuse the export if the available degree values cannot preserve that order.
+- See the [SDK examples and limits](docs/planar-contours.md) and [geometry test results](docs/geometry-progress.md#mixed-line-and-arc-network-acceptance).
+
 ## 1.1.0
 
 - Keep mounting plate geometry, dimensions, hole coordinates and diameter counts in sync across edits and KJD reopen.

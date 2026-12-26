@@ -2,29 +2,70 @@
 
 **The open-source CAD engine for the AI era.**
 
-An open-source CAD engine and ready-to-use editor.
-Create, edit, and automate engineering drawings — with code, with an agent, or by hand.
+Create, edit and reopen CAD drawings in Node.js, embed a browser editor, or give an AI agent drawing tools with approval controls. KJDraw ships as ES modules with TypeScript declarations and WebAssembly assets.
 
-[Live Demo](https://kanjieteam.github.io/kjdraw/) · [Developer Docs](https://kanjieteam.github.io/kjdraw/docs/latest/) · [GitHub](https://github.com/KanJieTeam/kjdraw)
+[Open the editor](https://kanjieteam.github.io/kjdraw/) · [Developer docs](https://kanjieteam.github.io/kjdraw/docs/latest/) · [GitHub](https://github.com/KanJieTeam/kjdraw)
 
-## Why KJDraw?
+## Install and run
 
-- **Give your agent CAD tools.** Read drawing objects, call drawing commands, and review proposed changes through a programmable API.
-- **Add CAD without starting from scratch.** Bring drawing tools, layers, properties and file operations into your JavaScript, React or Vue application.
-- **Use the editor. Extend the engine.** Start with the packaged interface, customize the workspace, or build your own tools on the CAD engine.
-
-## Install
+Use Node.js 22 or newer. Run these commands from your project directory. The example runs locally without a browser or an API key.
 
 ```sh
 npm install @kanjieteam/kjdraw
 node node_modules/@kanjieteam/kjdraw/examples/quickstart.mjs
 ```
 
-Use Node.js 22 or newer. The quickstart creates a drawing, saves it, reopens it and prints one line entity. No browser or API key is required. The SDK ships as ESM with TypeScript declarations.
+The example draws a 100 mm line, moves it, then saves and reopens a KJD drawing in memory. Look for revision `2` and one line from `[25, 10, 0]` to `[125, 10, 0]`.
 
-The default install uses the stable `latest` channel. Check `npm view @kanjieteam/kjdraw dist-tags` before opting into a prerelease. The `next` tag may point to an older build. See [release status](https://github.com/KanJieTeam/kjdraw/blob/main/docs/status.md) for the difference between npm and the source checkout.
+## Cut a hole and check the DXF
 
-## Vanilla TypeScript
+Save this as `washer.mjs` and run `node washer.mjs`. The example subtracts an 8 mm radius circle from a 20 mm radius circle. It checks the area before applying the edit, then reopens the DXF and checks that both boundaries still use semicircular arcs.
+
+```js
+import assert from 'node:assert/strict'
+import { createKJDrawSDK } from '@kanjieteam/kjdraw'
+import { previewPlanarContourEdit, applyPlanarContourEdit } from '@kanjieteam/kjdraw/planar-contours'
+
+const sdk = createKJDrawSDK()
+const doc = sdk.createDocument({ documentId: 'washer', units: 'millimeter' })
+const ids = []
+for (const radius of [20, 8]) {
+  const circle = await sdk.executeCommand('CREATE', {
+    type: 'CIRCLE',
+    payload: { center: [0, 0, 0], radius },
+  })
+  ids.push(circle.id)
+}
+
+const request = {
+  operation: 'difference', ids, units: 'millimeter', expectedRevision: doc.revision,
+}
+const preview = await previewPlanarContourEdit(doc, request)
+assert.ok(Math.abs(preview.area - Math.PI * (20 ** 2 - 8 ** 2)) < 1e-7)
+assert.equal(doc.revision, request.expectedRevision)
+
+await applyPlanarContourEdit(doc, {
+  ...request,
+  expectedGeometryDigest: preview.receipt.geometryDigest,
+})
+
+const dxf = await sdk.writeDocument(doc, { format: 'DXF' })
+const reopened = await createKJDrawSDK().readDocument(dxf, { format: 'DXF' })
+const rings = reopened.listEntities().filter(e => e.type === 'LWPOLYLINE')
+const bulges = rings.map(ring => ring.payload.vertices.map(v => v.bulge))
+assert.deepEqual(bulges.sort((a, b) => a[0] - b[0]), [[-1, -1], [1, 1]])
+console.log(preview.area.toFixed(3), 'mm²')
+```
+
+Expected output is `1055.575 mm²`. The edit keeps the two source circles and adds both result rings in one undoable transaction. DXF bulges of `1` and `-1` encode semicircles with opposite winding for the exterior and the hole.
+
+For geometry alone, use `computePlanarContours` from the same module. It supports offset, union, intersection and difference on closed XY contours. The kernel can refuse unsupported geometry or a tolerance it cannot meet. See [contour inputs and limits](https://github.com/KanJieTeam/kjdraw/blob/main/docs/planar-contours.md).
+
+## Embed the editor
+
+Use the editor in a browser application with a bundler. Give the host element a height and wait for `editor.ready` before issuing commands.
+
+### Vanilla TypeScript
 
 ```html
 <div id="kjdraw" style="height: 720px"></div>
@@ -33,24 +74,19 @@ The default install uses the stable `latest` channel. Check `npm view @kanjietea
 ```ts
 import { createKJDrawEditor } from '@kanjieteam/kjdraw/editor'
 
-const editor = createKJDrawEditor(
-  document.querySelector('#kjdraw')!,
-  {
-    document: 'sample',
-    locale: 'en', // or 'zh-CN'
-    theme: 'dark',
-    layout: 'classic', // 'classic' | 'compact' | 'focus'
-  },
-)
+const editor = createKJDrawEditor(document.querySelector('#kjdraw')!, {
+  document: 'sample',
+  locale: 'en',
+  theme: 'dark',
+  layout: 'classic',
+})
 
 await editor.ready
 ```
 
-The editor includes drawing and modification tools, layers, properties, command input, file open/save, DXF export, and English/Chinese UI. Move or copy a selection using a base and destination point, drag selected objects, or enter an exact displacement such as `MOVE 10 0`. Undo and Redo restore geometry.
+Switch between `classic`, `compact` and `focus` with calls such as `editor.setLayout('compact')`. The editor keeps the drawing and undo history when the layout changes. See the [workbench guide](https://kanjieteam.github.io/kjdraw/docs/latest/workbench/).
 
-Choose Classic, Compact or Focus from the app bar, or call `editor.setLayout('compact')`. Layout changes keep the same drawing and undo history. The right-center navigation toolbar provides Select, Pan, Fit view and Zoom controls. See the [workbench guide](https://kanjieteam.github.io/kjdraw/docs/latest/workbench/) for the complete interaction.
-
-## React
+### React
 
 ```tsx
 import { useRef } from 'react'
@@ -62,7 +98,7 @@ export function DrawingEditor() {
 }
 ```
 
-## Vue
+### Vue
 
 ```vue
 <script setup lang="ts">
@@ -77,46 +113,17 @@ const editor = ref<KJDrawExposed | null>(null)
 </template>
 ```
 
-## CAD engine
+React 18–19 and Vue 3.4–3.x are optional peers. For bundled browser contour commands, serve the package's `src/assets/kjcontour.wasm` at a URL your app controls. Pass `contourBackend: { wasmUrl: '/assets/kjcontour.wasm' }` to `createKJDrawSDK` and supply that SDK to `createKJDrawEditor(host, { sdk })`.
 
-Use the framework-independent engine when you want to compose your own UI or automation pipeline.
+## Connect an agent
 
-```ts
-import { createKJDrawSDK } from '@kanjieteam/kjdraw'
+Your application supplies the model. Use `KJAgentToolSession` from `@kanjieteam/kjdraw/agent-tools` to expose drawing queries and proposals. Show the proposed changes to an authorized reviewer and keep approval in the host application. The built-in Agent Demo runs preset scenarios.
 
-const sdk = createKJDrawSDK()
-const drawing = sdk.createDocument({ documentId: 'demo', units: 'millimeter' })
+For text-only clients, `agent-compact-tool-surface` selects relevant tools and `agent-skill-json` builds and parses their JSON contract. The host still validates calls, supplies the current revision and units, and controls approval. See the [agent guide](https://kanjieteam.github.io/kjdraw/docs/latest/agent/).
 
-await sdk.executeCommand('CREATE', {
-  type: 'LINE',
-  payload: { start: [0, 0, 0], end: [100, 0, 0] },
-})
+## Files and releases
 
-const dxf = await sdk.writeDocument(drawing, { format: 'DXF' })
-```
+- Use [KJD drawings and KJP projects](https://kanjieteam.github.io/kjdraw/docs/latest/files/) to save work. Check the [DXF compatibility guide](https://github.com/KanJieTeam/kjdraw/blob/main/docs/dxf-compatibility.md) for exchange limits. Direct DWG support is unavailable.
+- `npm install` uses the `latest` channel by default. Check `npm view @kanjieteam/kjdraw dist-tags` before choosing a prerelease. The `next` tag may be older. See [release status](https://github.com/KanJieTeam/kjdraw/blob/main/docs/status.md) for differences between npm and the source checkout.
 
-Explore complete React, Vue and Vanilla TypeScript examples in the package's `examples` directory.
-
-## Give your agent CAD tools
-
-Your application supplies the AI model; KJDraw supplies the CAD tools. Connect your agent to create and modify drawing objects, preview supported changes for approval, and apply edits that users can continue working on or undo. Follow the [Agent guide](https://kanjieteam.github.io/kjdraw/docs/latest/agent/) to get started.
-
-For a text-only model client, the opt-in [`agent-skill-json`](https://github.com/KanJieTeam/kjdraw/blob/main/packages/kjdraw-sdk/src/agent-skill-json.js) interface generates a concise JSON operation contract from real SDK tool definitions. Use `routeCompactCadTools({ prompt, hasEditableSeed })` from [`agent-compact-tool-surface`](https://github.com/KanJieTeam/kjdraw/blob/main/packages/kjdraw-sdk/src/agent-compact-tool-surface.js) to select the supported plate/slot tools from the public user request, then `buildCadSkillJsonContract({ definitions: session.definitions, names })` as the system instruction. Parse the model's `{"calls":[{"tool":"...","args":{...}}]}` with `parseCadSkillJsonResponse({ content, names })`. Map stable feature IDs and supply the current document revision and units in the host before calling the original `KJAgentToolSession`; parsing does **not** validate geometry, execute a proposal, or grant approval. A real user or authorized review gate must approve a proposal before it is applied. This is an opt-in integration API, not the default Skill or CLI behavior.
-
-The built-in Agent Demo uses preset scenarios, not a connected language model.
-
-## Files and automation
-
-Read, edit and save drawings from code or the CLI, without an AI model. See the [file guide](https://kanjieteam.github.io/kjdraw/docs/latest/files/) for examples.
-
-KJDraw supports native KJD drawings and KJP projects, plus a documented [DXF compatibility range](https://github.com/KanJieTeam/kjdraw/blob/main/docs/dxf-compatibility.md). Direct DWG support is not included.
-
-The source [planar contour module](https://github.com/KanJieTeam/kjdraw/blob/main/docs/planar-contours.md) offsets and combines closed XY contours while retaining native arcs. Its tolerance includes CIRCLE-to-arc conversion and backend rounding. When circle endpoints cannot represent the original center and radius exactly, only a single-circle offset is supported: boolean and multi-source operations refuse that conversion because near-tangent intersections can amplify its error. Erosion within the conversion uncertainty of a circle's disappearance threshold also refuses. Native polylines and circles with exactly representable endpoints retain the documented boolean and multi-ring support.
-
-For bundled browser commands, create the SDK with `contourBackend: { wasmUrl: '/assets/kjcontour.wasm' }` (or `wasmBytes: localBytes`) and pass it to `createKJDrawEditor(host, { sdk })` or the workbench. All three contour commands inherit that host configuration, including approved command envelopes. Use `sdk.contourBackend` for matching read-only previews; configure each new SDK when reopening a drawing. Asset bytes and URLs are not embedded in saved drawings or command arguments.
-
-## Contributing
-
-Our mission is to make KJDraw the default open-source CAD engine for the AI era. Explore the [roadmap](https://github.com/KanJieTeam/kjdraw/blob/main/docs/roadmap.md) or [contribute](https://github.com/KanJieTeam/kjdraw#contributing).
-
-Apache-2.0 · Built by [KanJieTeam](https://github.com/KanJieTeam)
+[Contribute](https://github.com/KanJieTeam/kjdraw#contributing) · Apache-2.0 · Built by [KanJieTeam](https://github.com/KanJieTeam)
