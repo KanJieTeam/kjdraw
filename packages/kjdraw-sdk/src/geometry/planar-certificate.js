@@ -16,7 +16,7 @@ const cmp = (a, b)=>{
     return z < 0n ? -1 : z > 0n ? 1 : 0;
 };
 const same = (a, b)=>a.x === b.x && a.y === b.y;
-function dyadic(value) {
+export function dyadic(value) {
     if (value === 0) return [
         0n,
         0

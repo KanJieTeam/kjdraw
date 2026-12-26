@@ -581,3 +581,383 @@ The 222 major seam cases remained exact. Of 1,440 CGAL cut comparisons
 all passed within tolerance and 233 were exact. The original 1,968
 cases retained 1,488 exact sets. The Rust and Node suites passed 112
 and 151 tests respectively.
+
+## Unrounded intersections for two simple rings
+
+At x = 99,000,000, intersect a radius-0.125 semicircle with the
+half-plane above y = 0.125 − 2⁻⁵⁶. Both ends of the remaining cap
+round to the same binary64 point. The new
+[algebraic boundary API](planar-contours.md#preserve-intersections-before-rounding)
+retains the two roots and their parent curves, including across JSON.
+The original floating-point API remains separate.
+
+WASM `d77c3c0b` emits quadratic roots before rounding. The SDK compares
+the trimmed contact sets and walks the selected line and arc spans.
+A reported budget failure on identical 683-edge convex polygons came
+from counting shared endpoints several times. Ownership at the start
+vertex and a limit on actual subdivisions allow two identical 2,048-edge
+rings. The 35-by-35 crossing comb has 4,900 crossings. Its intersection
+has 1,225 exteriors, its union one exterior and 1,224 holes.
+
+The [reproduction guide](../scripts/benchmarks/planar/algebraic-boundary.md)
+separates the independent two-axis graph check from the approximate
+CGAL projection comparison. All 3,994 main cases passed the graph
+check and all 1,968 projections met the CGAL comparison criteria.
+The stress replay checked 1,890 additional cases. It recorded
+36 invalid and 12 over-budget rejections separately. Chrome preserved all 60 same-cell pairs through JSON. The ordinary
+DXF run still has 1,488 exact sets and 480 bounded discrepancies
+over 1,968 cases, all reopened with ezdxf 1.4.4.
+
+## Self-intersecting walks and Boolean sequences
+
+The simple-ring interface keeps the same input contract. Two
+[additional interfaces](planar-contours.md#self-intersections-holes-and-chained-operations)
+take closed walks with explicit even-odd or nonzero filling.
+A straight path retraced in reverse has zero winding. A circular
+walk traversed twice distinguishes the two rules. A repeated closing
+point with zero bulge contributes no edge. Source indices remain
+stable across these degenerate inputs.
+
+The arrangement compares winding on both sides of each atomic span
+using symbolic perturbation. At contacts it orders outgoing tangents
+by exact cross products and breaks ties by signed curvature. This
+replaces the two-ring continuation heuristic. The same Rust/WASM
+event export supports both paths. Boolean programs evaluate the
+original source curves in one arrangement. In the oblique cap test,
+two distinct endpoints round to the same point near 99 million.
+A second split and a union recover the cap without rounding either
+endpoint.
+
+The [region replay](../scripts/benchmarks/planar/algebraic-boundary.md#multi-ring-walks-and-sequences)
+covers 2,451 additional closed-walk or sequence requests. The browser
+check replays a subset. Inputs with ambiguous zero-length arcs remain
+invalid.
+The new closed-walk paths passed these 2,451 cases. The ordinary
+DXF output remains subject to its separate rounding checks.
+
+## Faces from open line and circular networks
+
+A spanning line cuts a circle into two bounded faces. A branch
+ending inside a face contributes a pair of directed half-edges to
+one walk. The [network API](planar-contours.md#open-line-and-arc-networks)
+preserves these incidences even when several source spans overlap.
+
+The constructor sorts directed edges at each vertex, walks the left
+faces and joins boundary components via empty intervals of exact
+sections. It checks Euler's identity before returning. Disjoint
+segments use an active interval set during sectioning. This permits
+the 4,096-curve horizontal and vertical disjoint tests without
+quadratic full scans. The [network replay](../scripts/benchmarks/planar/algebraic-boundary.md#open-curve-networks)
+checks 1,054 synthetic arrangements independently, including all
+source directions and the assignment of detached trees and islands.
+
+The interfaces use finite binary64 source coordinates and bulges.
+They require matching unrounded WASM events and enforce explicit
+work limits. A network walk is not necessarily a simple polyline.
+These results do not imply lossless export to other CAD formats.
+
+## World-coordinate circles and dense contacts
+
+Adding `1 + 2**-28` and adding `1` to a center coordinate of
+99,000,000 give the same binary64 value. An annulus with these radii
+survives in the [algebraic graph](planar-contours.md#exact-circles-and-drawing-previews).
+It also survives a read-only preview from KJD. Existing floating
+edit and exchange limits still apply.
+
+The [public replay](../scripts/benchmarks/planar/algebraic-boundary.md)
+with WASM `eb536b92` checked 3,994 basic cases, 1,902 stress cases,
+3,035 region or sequence cases and 1,124 networks. The 10,055 cases
+include the original twelve 46-tooth budget rejections, now checked
+by a directed comb construction. They exclude 36 invalid inputs,
+12 new 54-tooth budget rejections and all browser repetitions.
+The verifier also distinguishes four components from a single
+touching hole when a square surrounds its inscribed circle.
+
+These finite tests cover endpoint and bulge arcs and exact center
+and radius circles. The initial version required angle-based ARC entities to be converted
+before entering the network API. The public corpus contains synthetic data only.
+
+## Angular ARC and coincident inputs
+
+The [network API](planar-contours.md#center-and-angle-arc-networks)
+now accepts center, radius and angular limits directly. The public
+network runner checks 1,920 cases, including 284 analytic ARC
+arrangements and 512 seeded mixtures. Together with the other
+unchanged groups this gives 10,851 checked requests. The browser
+repeats 1,381 of them. The CGAL projection comparison remains limited
+to the original 1,968 cases. Ordinary angular endpoints have explicit
+error bounds. This does not give exact angular coordinates in DXF.
+
+Previously, repeated copies could exhaust the 250,000 candidate-pair
+budget before a single transversal was processed. The network now
+groups matching intervals on the common integer grid, using exact
+angular phases for partial sweeps. It restores all source references
+and directions after splitting. Resource limits remain for distinct
+crossings and expanded uses.
+
+## Winding propagation through mixed-curve intersections
+
+Previously, 54 perpendicular teeth per comb produced 11,664
+crossings and exceeded the closed arrangement budget. All twelve
+requests now pass the independent directed-edge check. The original
+requests and identifiers remain in the stress generator.
+
+The solver performs one exact ray query per connected component,
+including the contribution from enclosing components. It transports
+winding around each vertex in tangent and signed-curvature order.
+Coincident intervals update all operands before the fill rule is
+evaluated. Reaching an interval from the other end must reproduce the
+same winding vector and the same side classification. Each vertex
+must return to its starting vector. Integer incidence arrays replace
+the persistent collection of full tangent vectors.
+
+The [dense replay](../scripts/benchmarks/planar/algebraic-boundary.md#dense-arrangements)
+adds 69 analytic checks. The five public runners now cover 3,994
+basic cases, 1,914 stress cases, 3,035 regions and sequences, 1,920
+networks and 69 dense arrangements. There are 10,932 checked cases
+and 36 separate invalid-input controls. The browser repeats 1,398.
+
+## Open network face assignment
+
+The [network scale checks](../scripts/benchmarks/planar/algebraic-boundary.md#dense-open-networks)
+add eight cases. A 91-circle network used to exhaust the subdivision
+budget. A 256-circle network now returns 65,280 proper crossings,
+512 diameter endpoints, 131,072 edges and 65,282 faces including the
+exterior. The largest rotated grid has the same edge count. Checks
+cover individual source uses and the face on each side of every edge.
+Including this suite gives 10,940 checked cases. Chromium repeats
+1,402 of them. Resource refusals are separate negative controls.
+
+## Separating overlapping boxes from actual contacts
+
+The first 354 concentric circles used to require 250,278 half-circle
+pair tests, exhausting the native event budget without one crossing.
+The integer filter now returns 354 connected components and 355 faces.
+Another family has 1,024 circles tangent at a single oblique contact.
+The independent checker finds 2,049 vertices, 3,072 edges and 1,025
+faces. A rotated fan of 4,095 segments and one crossbar reaches the
+input limit. All 4,094 bounded triangular faces are checked.
+
+The scale runner now adds 12 nested-circle and eight fan cases to
+the original eight networks. Across six runners, 10,960 cases are
+checked and Chromium repeats 1,407. The angle regressions separately
+cover 236 disconnected trimmed arcs and one-ulp perturbations on
+either side of a tangency. Input and subdivision caps still apply.
+
+## Interior intersections shared by many lines
+
+The 708 segments from (−1, −i) to (1, i) for i from 0 to 707
+previously exhausted the pair budget despite having just one
+interior crossing. All 4,096 inputs can now share that crossing.
+A second construction uses the exact common point (1/3, 1/3).
+A transverse cut across 4,095 such lines produces 4,094 bounded
+triangles. A separate regression places a horizontal segment one
+minimum positive binary64 unit above the origin. It verifies all
+707 distinct rational cuts before any coordinate rounding.
+
+Eight analytic checks bring the public total to 10,968. Chromium
+repeats 1,409. Neither count includes the subnormal unit test or
+the negative controls.
+## Repeated contacts on circles, arcs and segments
+
+The previous candidate limit rejected 354 circles sharing two
+crossings and 708 different arcs sharing one chord. Both now pass.
+An independent analytic oracle verifies 2,048 full circles at two
+vertices of degree 4,096. A second family uses two irrational roots.
+For 4,095 arcs sharing both endpoints, a transverse line produces
+8,188 bounded faces. These tests verify each directed interval
+and face assignment after JSON serialization.
+
+The [scale runner](../scripts/benchmarks/planar/algebraic-boundary.md#repeated-circular-contacts)
+adds 14 cases for 50 in total. The six public runners cover 10,982
+cases, including 1,413 repeated in Chromium. The 4,096 input and
+131,072 subdivision bounds still apply. These results concern the
+algebraic arrangement interfaces only.
+
+## Shared angular endpoints
+
+A chain of arcs on one circle now shares a phase table. The checked
+ordering on each semicircle determines the cuts for all of its arcs.
+The exact source direction and every copy survive splitting.
+One near-quadrant endpoint may use 1,536 bits while the other uses
+96. The common bound remains valid for existing readers.
+
+Nine additional [angular chains](../scripts/benchmarks/planar/algebraic-boundary.md#angular-chains-and-near-contacts)
+bring the six public runners to 10,991 checked cases. Chromium repeats
+1,417. A separate set of 264 contact checks and 18 forged junctions
+covers rational proxy collisions, nearly equal angles and three
+intersecting lines. The independent check now uses Euclidean distance
+for the displacement bound. These checks do not certify rounded
+exchange formats.
+
+## Closed curve networks
+
+The [closed-network runner](../scripts/benchmarks/planar/algebraic-boundary.md#closed-networks)
+checked 256 analytic cases and replayed 1,968 arrangements with
+independent winding checks and a rounded CGAL comparison. The second
+group reuses the earlier mixed line and bulge corpus. Chromium
+repeated 256 analytic variants alongside the 1,417 previous checks.
+A separate test distinguished a closed chain of 4,096 arcs from a
+one-step gap and a one-step overlap. This API takes directed cycles
+and retains the angular endpoint bounds. It does not infer closure
+between nearby endpoints or validate a DXF export.
+
+At a center of (2²⁹, 2²⁹), a separate xor test preserved all 2,048
+alternating shell and hole boundaries even though each circle's
+horizontal diameter would round to one point in binary64. An explicit
+closure vertex on a polyline can add a zero-length straight use. It
+keeps its source ID and contributes no winding. A zero-length bulge
+chord remains invalid.
+
+## Section scheduling for disconnected networks
+
+The scan now shares a section among components with overlapping
+projections. An integer test skips pairs of strictly nested supports
+in the event search. Adjacent hole walks are listed in ascending walk
+order. In a replay of 1,920 networks, 1,327 graph hashes matched and
+593 differed only in the order of hole references. The 2,224 results
+from the closed-network runner matched without reordering.
+
+The scale runner now checks 63 arrangements. Four new constructions
+cover 2,048 line/arc caps, 4,096 isolated vertical segments and two
+frames of 157 nested groups. A separate [angle stress runner](../scripts/benchmarks/planar/algebraic-boundary.md#component-sections-and-endpoint-separation)
+checks 3,618 additional cases. Chromium repeats 1,676 checks.
+The rational separator now derives a precision bound from the
+quadratic coefficients. That bound applies to quadratic slab
+endpoints only. The angular endpoint precision limit is unchanged.
+
+## Large line and circular arrangements
+
+The algebraic interfaces accept up to 131,072 input spans and up to
+131,072 uses after splitting. The rounded contour limits are unchanged.
+A concurrent-line shortcut reduces work at a shared vertex. The
+[large runner](../scripts/benchmarks/planar/algebraic-boundary.md#large-arrangements)
+checked 27 constructed cases and separated three budget refusals.
+Node and Chrome produced identical graph hashes for the two large
+assemblies. This measures geometry construction on prepared data.
+The section visit bound and worst-case quadratic pair search remain.
+
+## Shared radical axes
+
+The [large runner](../scripts/benchmarks/planar/algebraic-boundary.md#large-arrangements)
+now includes two arrangements of 32,768 circles sharing two contacts.
+Each reaches 131,072 uses and has 65,535 bounded faces. Both entire
+graphs matched across Node and Chrome. The small independent checker
+also covers a single tangent point, no real roots, partial sweeps,
+repeated supports and an outlier. The optimization applies to a
+detected family. Other dense inputs can still cost quadratic work.
+
+## Indexed face ownership
+
+A network of 4,001 full-width and 4,001 short wires previously hit
+the 16 million visit limit despite having no contacts. After a
+bounded number of direct sections the solver now indexes the remaining
+queries by projected interval. The [large runner](../scripts/benchmarks/planar/algebraic-boundary.md#large-arrangements)
+checks each bridge and each nested hole. The subdivision and angular
+precision limits still apply.
+
+## Long chains of circular arcs
+
+The [large runner](../scripts/benchmarks/planar/algebraic-boundary.md#large-arrangements)
+now checks a circle split into 131,072 arcs, two nearly tangent
+segmented circles and overlapping arcs with reversed copies. The
+solver caches each phase by its exact hexadecimal digits. This avoids
+slow map lookups when many phase integers share low zero bits. A
+support pass certifies tip order before individual arc boxes prune
+candidates. On eight large inputs, Node and Chrome produced identical
+serialized graphs. The analytic checks cover these constructions.
+Other support families can still require quadratic work.
+
+## Local refinement of ARC contacts
+
+The [short-arc strip](../scripts/benchmarks/planar/algebraic-arc-strip.mjs)
+exercises 65,536 distinct supporting circles with more than two
+billion intersecting support pairs and no contacts on the trims.
+The solver uses a squared-distance interval to exclude whole groups
+of circles when certifying endpoint order. On ambiguous inputs it
+groups external contact requests by circle and endpoint phase. A
+[regression](../scripts/benchmarks/planar/algebraic-angle-contacts.test.mjs)
+checks that distant contacts leave an unrelated arc's rational
+endpoints unchanged even when the shared coordinate grid changes.
+The [same-circle regression](../tests/planar-angle-arcs.spec.mjs)
+checks a line contact in both traversal orders. The affected arc
+needs 1,536 bits while a distant arc on that circle stays at 96 bits.
+The 6,144-bit isolation limit still applies.
+
+## DXF arc contacts and endpoint edits
+
+Two concentric arcs starting at 68.99999999999999° and 69° and
+ending at 90° must keep three vertices and two edges after exchange.
+The [DXF regressions](../tests/planar-dxf-degrees.spec.mjs) check
+KJD, R12 and 2018. They also cover a 202.5° junction that previously
+split after an endpoint edit. The [bounds regression](../tests/planar-arc-radical-box.spec.mjs)
+cuts a radius-five arc at (4, 3) and (3, 4) in both directions and all
+four quadrants. The [conversion argument](../scripts/benchmarks/planar/algebraic-boundary.md#angular-endpoints-on-a-fixed-circle)
+explains the finite scope of the export test. Radian endpoints without
+an exact binary64 degree equivalent still require a round-trip check.
+
+## DXF contacts after a radian edit
+
+A radius-two ARC ending at 0.4636476090008061 radians stops just
+before the ray from (0, 0) to (2, 1). Ordinary degree rounding moved
+it beyond the ray. A second line starting at (0, −2⁻⁵¹) and ending at
+the same point leaves no representable degree in the required open
+interval. The [writeback tests](../tests/planar-arc-writeback.spec.mjs)
+check both the corrected single-line result and the two-line refusal.
+They also cover simultaneous edits to two circles, signed bulges,
+clockwise export, and inactive roots on trimmed neighbors. See
+[the scope and limitations](planar-contours.md#native-arc-angle-writeback).
+
+## Mixed line and ARC network acceptance
+
+This run uses contour WASM
+`eb536b92baa272e47542061ffbae0d15bb90143acd74b2ca4ddc2b0d2da2b9ce`.
+It checks the [network contract](planar-contours.md) for XY segments,
+signed bulges, native angular arcs and circles. It compares source
+coverage, directed edges, contacts and face boundaries. Repeated or
+opposite uses of one edge count separately against the subdivision
+budget. Open networks retain dangling edges. For closed networks,
+equivalent directed boundaries can have different walk decompositions
+at a shared vertex.
+
+| Synthetic suite | Checked | Explicit refusals | Unexpected failures |
+| --- | ---: | ---: | ---: |
+| Angular ordering | 3,618 | 0 | 0 |
+| Analytic, grid and mixed networks | 1,920 | 0 | 0 |
+| Network scaling | 63 | 0 | 0 |
+| Dense contacts | 69 | 0 | 0 |
+| Large arrangements including budget controls | 43 | 3 | 0 |
+| DXF contact order after endpoint edits | 2,776 | 8 | 0 |
+
+These suites overlap. The large controls exceed the input or split-use
+limit of 131,072. The eight DXF cases could not preserve contact order
+on the available degree grid. None of the eleven refusals produced a
+checked result. Chrome repeated 1,697 checks, including nine large
+networks whose input and graph hashes matched Node. A separate offline
+CGAL replay matched the directed boundary intervals for 288 closed
+cases. Three had a different grouping into walks. This comparison
+covers the shared representable inputs only.
+
+To rerun the synthetic suites from the repository root, use fresh
+output paths. Set `KJDRAW_CHROME_PATH` to an installed Chrome executable
+if Playwright's Chromium is unavailable.
+
+```sh
+node scripts/benchmarks/planar/algebraic-angle-stress.mjs angles.json
+node scripts/benchmarks/planar/algebraic-networks.mjs networks.json
+node scripts/benchmarks/planar/algebraic-network-scale.mjs scale.json
+node scripts/benchmarks/planar/algebraic-dense.mjs dense.json
+node --expose-gc scripts/benchmarks/planar/algebraic-large.mjs large.json
+KJDRAW_LARGE_NETWORK=1 node scripts/benchmarks/planar/browser.mjs > browser.json
+python -B scripts/benchmarks/planar/arc-dxf-reference.py angles-dxf.json
+node scripts/benchmarks/planar/arc-dxf-contacts.mjs dxf.json angles-dxf.json
+```
+
+The [near-tip regression](../tests/planar-angle-arcs.spec.mjs) separates
+two same-circle endpoints at `2^-740` and `2^-740 + 2^-792` without
+raising the precision of an unrelated arc. A general angular endpoint
+has a certified enclosure. Its displayed point is a representative.
+The 6,144-bit isolation cap and the input and output budgets still
+apply. Neither a successful construction nor the browser replay
+guarantees that an arbitrary binary64 projection or DXF export
+preserves topology.

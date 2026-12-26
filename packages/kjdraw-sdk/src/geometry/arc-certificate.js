@@ -1,19 +1,19 @@
 // Generated from arc-certificate.ts by scripts/build-typescript.mjs. Do not edit directly.
 import { deepFreeze } from '../utils.js';
-const sign = (n)=>n < 0n ? -1 : n > 0n ? 1 : 0;
-function radical(a, b, r) {
+export const sign = (n)=>n < 0n ? -1 : n > 0n ? 1 : 0;
+export function radical(a, b, r) {
     if (!b || !r) return sign(a);
     if (!a || sign(a) === sign(b)) return sign(b);
     return sign(a) * sign(a * a - b * b * r);
 }
-function compare(l, h) {
+export function compare(l, h) {
     const a = l.a * h.w - h.a * l.w, b = l.b * h.w, c = -h.b * l.w;
     const t = radical(a, b, l.r);
     if (!c || !h.r) return t;
     if (!t || t === sign(c)) return sign(c);
     return t * radical(a * a + b * b * l.r - c * c * h.r, 2n * a * b, l.r);
 }
-function floorRoot(n) {
+export function floorRoot(n) {
     if (!n) return 0n;
     let x = 1n << BigInt(Math.ceil(n.toString(2).length / 2));
     for(;;){
@@ -22,8 +22,15 @@ function floorRoot(n) {
         x = y;
     }
 }
-function between(l, h) {
-    for(let bits = 0n; bits <= 16384n; bits = bits ? bits * 2n : 16n){
+function separationBits(l, h) {
+    const length = (n)=>n.toString(2).length;
+    const term = (b, r)=>b && r ? length(b) + Math.ceil(length(r) / 2) : 0;
+    const e = 2 + Math.max(length(l.a * h.w - h.a * l.w), term(l.b * h.w, l.r), term(h.b * l.w, h.r));
+    return 4n * BigInt(e);
+}
+export function between(l, h) {
+    let bits = 0n, limit;
+    for(;;){
         const bound = (p, upper)=>{
             if (!p.b || !p.r) return p.a << bits;
             const n = floorRoot(p.r << 2n * bits);
@@ -34,9 +41,14 @@ function between(l, h) {
             x: a + b,
             d: l.w + h.w << bits
         };
+        if (!bits && compare(l, h) >= 0) return undefined;
+        if (bits === 256n) limit = separationBits(l, h);
+        if (limit !== undefined && bits >= limit) return undefined;
+        bits = bits ? bits * 2n : 16n;
+        if (limit !== undefined && bits > limit) bits = limit;
     }
 }
-function piece(a, b, ring, m, n) {
+export function piece(a, b, ring, m, n) {
     const dx = b.x - a.x, dy = b.y - a.y;
     const e = {
         a,
@@ -61,26 +73,26 @@ function piece(a, b, ring, m, n) {
     }
     return e;
 }
-const at = (a)=>({
+export const at = (a)=>({
         ...a,
         u: 0n,
         v: 0n,
         r: 0n,
         w: 1n
     });
-function endpoint(e, p) {
+export function endpoint(e, p) {
     return [
         e.a,
         e.b
     ].some((a)=>!radical(p.x - a.x * p.w, p.u, p.r) && !radical(p.y - a.y * p.w, p.v, p.r));
 }
-function covers(e, p) {
+export function covers(e, p) {
     const x = p.x - e.a.x * p.w, y = p.y - e.a.y * p.w;
     if (e.circle) return sign(e.m) * radical(e.dx * y - e.dy * x, e.dx * p.v - e.dy * p.u, p.r) <= 0;
     const a = e.dx * x + e.dy * y, b = e.dx * p.u + e.dy * p.v;
     return radical(a, b, p.r) >= 0 && radical(a - (e.dx * e.dx + e.dy * e.dy) * p.w, b, p.r) <= 0;
 }
-function overlaps(e, f) {
+export function overlaps(e, f) {
     const interior = (a, b)=>[
             a.a,
             a.b
@@ -96,7 +108,7 @@ function overlaps(e, f) {
         r: 0n
     });
 }
-function intersections(e, f) {
+export function intersections(e, f) {
     if (!e.circle && f.circle) return intersections(f, e);
     let l = -f.dy, h = f.dx, m = -l * f.a.x - h * f.a.y;
     const a = e.circle, b = f.circle;
@@ -137,7 +149,7 @@ function intersections(e, f) {
             w: a.w * z
         }));
 }
-function slice(e, x, d, hits) {
+export function slice(e, x, d, hits) {
     const a = e.circle, ring = e.ring;
     if (!a) {
         const t = x - e.a.x * d;

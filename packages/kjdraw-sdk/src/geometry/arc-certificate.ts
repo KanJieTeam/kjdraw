@@ -3,23 +3,23 @@ import { deepFreeze } from '../utils.js'
 
 // A real quadratic number (a + b sqrt(r)) / w. Denominators are positive.
 // The two coordinates of an intersection share the same radical.
-type Value = { a: bigint; b: bigint; r: bigint; w: bigint }
-type Point = { x: bigint; y: bigint; u: bigint; v: bigint; r: bigint; w: bigint }
+export type Value = { a: bigint; b: bigint; r: bigint; w: bigint }
+export type Point = { x: bigint; y: bigint; u: bigint; v: bigint; r: bigint; w: bigint }
 type Vertex = { x: bigint; y: bigint }
 type Circle = { x: bigint; y: bigint; w: bigint; c: bigint; rr: bigint }
-type Piece = {
+export type Piece = {
   a: Vertex; b: Vertex; dx: bigint; dy: bigint; ring: number
   m: bigint; n: bigint; circle?: Circle
 }
-type Hit = Value & { ring: number; delta: number; edge: Piece }
-const sign = (n: bigint) => n < 0n ? -1 : n > 0n ? 1 : 0
-function radical(a: bigint, b: bigint, r: bigint): number {
+export type Hit = Value & { ring: number; delta: number; edge: Piece }
+export const sign = (n: bigint) => n < 0n ? -1 : n > 0n ? 1 : 0
+export function radical(a: bigint, b: bigint, r: bigint): number {
   if (!b || !r) return sign(a)
   if (!a || sign(a) === sign(b)) return sign(b)
   return sign(a)*sign(a*a-b*b*r)
 }
 
-function compare(l: Value, h: Value): number {
+export function compare(l: Value, h: Value): number {
   const a = l.a*h.w-h.a*l.w, b = l.b*h.w, c = -h.b*l.w
   const t = radical(a,b,l.r)
   if (!c || !h.r) return t
@@ -28,7 +28,7 @@ function compare(l: Value, h: Value): number {
   return t*radical(a*a+b*b*l.r-c*c*h.r,2n*a*b,l.r)
 }
 
-function floorRoot(n: bigint) {
+export function floorRoot(n: bigint) {
   if (!n) return 0n
   let x = 1n << BigInt(Math.ceil(n.toString(2).length/2))
   for (;;) {
@@ -38,10 +38,28 @@ function floorRoot(n: bigint) {
   }
 }
 
+// For a strict interval, let D = (l-h)*l.w*h.w = A+B√r+C√s.
+// The four choices of radical signs give the roots of the monic
+// integer polynomial ((t-A)^2-B²r-C²s)^2-4B²C²rs. Remove any zero
+// roots. The product of the remaining roots has magnitude >= 1,
+// including when radicals coincide or are perfect squares.
+// If M=2^e exceeds |A|+|B|√r+|C|√s, then |D| > M^-3.
+// The inward rounding errors in this same scale sum to < M*2^-bits
+// (terms with zero radicand are exact). Thus 4e bits suffice.
+function separationBits(l: Value,h: Value) {
+  const length=(n:bigint)=>n.toString(2).length
+  const term=(b:bigint,r:bigint)=>b && r ? length(b)+Math.ceil(length(r)/2) : 0
+  const e=2+Math.max(length(l.a*h.w-h.a*l.w),term(l.b*h.w,l.r),term(h.b*l.w,h.r))
+  return 4n*BigInt(e)
+}
+
 // Enclose both endpoints from the inside of the slab, then take a mediant.
 // Never choose a rounded binary64 probe, even in sub-ulp cells.
-function between(l: Value, h: Value) {
-  for (let bits = 0n; bits <= 16384n; bits = bits ? bits*2n : 16n) {
+export function between(l: Value, h: Value) {
+  // Keep the fast filter free of string conversions for ordinary inputs. Only
+  // derive the finite precision bound when the usual filters overlap.
+  let bits=0n, limit: bigint | undefined
+  for (;;) {
     const bound = (p: Value, upper: boolean) => {
       if (!p.b || !p.r) return p.a << bits
       const n = floorRoot(p.r << (2n*bits))
@@ -49,10 +67,15 @@ function between(l: Value, h: Value) {
     }
     const a = bound(l,true), b = bound(h,false)
     if (a*h.w < b*l.w) return { x: a+b, d: (l.w+h.w)<<bits }
+    if (!bits && compare(l,h)>=0) return undefined
+    if (bits===256n) limit=separationBits(l,h)
+    if (limit!==undefined && bits>=limit) return undefined
+    bits=bits ? bits*2n : 16n
+    if (limit!==undefined && bits>limit) bits=limit
   }
 }
 
-function piece(a: Vertex,b: Vertex,ring: number,m: bigint,n: bigint): Piece {
+export function piece(a: Vertex,b: Vertex,ring: number,m: bigint,n: bigint): Piece {
   const dx = b.x-a.x, dy = b.y-a.y
   const e: Piece = {a,b,dx,dy,ring,m,n}
   if (m) {
@@ -65,21 +88,21 @@ function piece(a: Vertex,b: Vertex,ring: number,m: bigint,n: bigint): Piece {
   return e
 }
 
-const at = (a: Vertex): Point => ({ ...a,u:0n,v:0n,r:0n,w:1n })
-function endpoint(e: Piece,p: Point) {
+export const at = (a: Vertex): Point => ({ ...a,u:0n,v:0n,r:0n,w:1n })
+export function endpoint(e: Piece,p: Point) {
   return [e.a,e.b].some(a => !radical(p.x-a.x*p.w,p.u,p.r) && !radical(p.y-a.y*p.w,p.v,p.r))
 }
 
 // Precondition: p lies on the supporting circle or line. The oriented
 // chord selects exactly one arc, including when |bulge| > 1.
-function covers(e: Piece,p: Point) {
+export function covers(e: Piece,p: Point) {
   const x = p.x-e.a.x*p.w, y = p.y-e.a.y*p.w
   if (e.circle) return sign(e.m)*radical(e.dx*y-e.dy*x,e.dx*p.v-e.dy*p.u,p.r) <= 0
   const a = e.dx*x+e.dy*y, b = e.dx*p.u+e.dy*p.v
   return radical(a,b,p.r) >= 0 && radical(a-(e.dx*e.dx+e.dy*e.dy)*p.w,b,p.r) <= 0
 }
 
-function overlaps(e: Piece,f: Piece) {
+export function overlaps(e: Piece,f: Piece) {
   const interior = (a: Piece,b: Piece) => [a.a,a.b].some(v => covers(b,at(v)) && !endpoint(b,at(v)))
   if (interior(e,f) || interior(f,e)) return true
   if (!endpoint(f,at(e.a)) || !endpoint(f,at(e.b))) return false
@@ -91,7 +114,7 @@ function overlaps(e: Piece,f: Piece) {
 
 // Return undefined for identical supports. A pair of circles reduces
 // to a circle and its radical axis. Tangency has one root.
-function intersections(e: Piece,f: Piece): Point[] | undefined {
+export function intersections(e: Piece,f: Piece): Point[] | undefined {
   if (!e.circle && f.circle) return intersections(f,e)
   let l = -f.dy, h = f.dx, m = -l*f.a.x-h*f.a.y
   const a = e.circle, b = f.circle
@@ -114,7 +137,7 @@ function intersections(e: Piece,f: Piece): Point[] | undefined {
   }))
 }
 
-function slice(e: Piece,x: bigint,d: bigint,hits: Hit[]) {
+export function slice(e: Piece,x: bigint,d: bigint,hits: Hit[]) {
   const a = e.circle, ring = e.ring
   if (!a) {
     const t = x-e.a.x*d

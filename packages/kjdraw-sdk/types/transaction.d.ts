@@ -58,6 +58,7 @@ export declare class KJTransaction {
             scope: string;
             entityIndex: number;
             originalHandle: string | null;
+            arcDegrees?: readonly [number, number];
         };
     }): Pick<KJObjectRecord, 'id' | 'handle' | 'type'>;
     createEntity(type: string, payload?: KJObjectPayload, options?: KJObjectSpec): KJObjectRecord;

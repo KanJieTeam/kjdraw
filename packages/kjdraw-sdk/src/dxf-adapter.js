@@ -1,4 +1,6 @@
 // Generated from dxf-adapter.ts by scripts/build-typescript.mjs. Do not edit directly.
+import { planArcExports } from './geometry/arc-degree-plan.js';
+import { arcDegrees, arcRadians, sourceArcDegrees } from './geometry/arc-angle-units.js';
 import { KJDocument } from './document.js';
 import { readDxfInWorker } from './dxf-worker-client.js';
 import { KJValidationError } from './errors.js';
@@ -140,6 +142,7 @@ function dxfEntity(record) {
         type: record.type,
         handle: record.handle,
         ownerId: record.ownerId,
+        source: record.source,
         payload: dxfPayload(record)
     };
 }
@@ -1252,8 +1255,8 @@ function entityPayload(record, blockIds, resources = {}) {
                 payload: {
                     center: point(record),
                     radius: number(record, 40),
-                    startAngle: number(record, 50) * Math.PI / 180,
-                    endAngle: number(record, 51) * Math.PI / 180
+                    startAngle: arcRadians(number(record, 50)),
+                    endAngle: arcRadians(number(record, 51))
                 }
             };
         case 'LWPOLYLINE':
@@ -2153,7 +2156,13 @@ async function readDXF(source, options = {}) {
                         format: 'DXF',
                         scope,
                         entityIndex: index,
-                        originalHandle: sourceHandle || null
+                        originalHandle: sourceHandle || null,
+                        ...record.type === 'ARC' ? {
+                            arcDegrees: [
+                                number(record, 50),
+                                number(record, 51)
+                            ]
+                        } : {}
                     }
                 });
                 occupiedHandles.add(created.handle);
@@ -3713,10 +3722,12 @@ function emitEntity(output, entity, layerName, ownerHandle, context, blockNames 
         emitPoint(output, p.center);
         emit(output, 40, p.radius);
         emitSubclass(output, version, 'AcDbArc');
-        const startAngle = p.clockwise ? p.endAngle : p.startAngle;
-        const endAngle = p.clockwise ? p.startAngle : p.endAngle;
-        emit(output, 50, Number(startAngle) * 180 / Math.PI);
-        emit(output, 51, Number(endAngle) * 180 / Math.PI);
+        const angles = resources.arcAngles?.get(entity.handle);
+        const original = angles ? undefined : sourceArcDegrees(entity.source, Number(p.startAngle), Number(p.endAngle));
+        const start = angles?.[0] ?? original?.startAngleDegrees ?? arcDegrees(Number(p.startAngle));
+        const end = angles?.[1] ?? original?.endAngleDegrees ?? arcDegrees(Number(p.endAngle));
+        emit(output, 50, p.clockwise ? end : start);
+        emit(output, 51, p.clockwise ? start : end);
     } else if (entity.type === 'ELLIPSE') {
         emitSubclass(output, version, 'AcDbEllipse');
         emitPoint(output, p.center);
@@ -4355,6 +4366,7 @@ function writeDXF(document, options = {}) {
             block.name
         ]));
     const resources = {
+        arcAngles: planArcExports(allEntities),
         objects,
         textStyleNames: new Map(textStyles.map((record)=>[
                 record.id,

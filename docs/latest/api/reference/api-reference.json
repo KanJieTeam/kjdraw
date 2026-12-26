@@ -3,7 +3,7 @@
   "package": "@kanjieteam/kjdraw",
   "version": "1.1.1",
   "source": "packages/kjdraw-sdk/types",
-  "sourceDigest": "sha256:faf26660f5188b7482895ac3a2ce5b7e81f1ebc387bcd029424a6df9eb5c6745",
+  "sourceDigest": "sha256:5ffe074f6471676b83c3023d672dd0027be3c15ee0e4e65d1e84d5a201b4ec94",
   "modules": [
     {
       "exportPath": "./planar-boundaries",
@@ -126,6 +126,41 @@
           "anchor": "planar-contours-function-compareplanarcontourreadback"
         },
         {
+          "name": "computeAlgebraicBoolean",
+          "kind": "function",
+          "declaration": "export declare function computeAlgebraicBoolean(input: KJPlanarContourRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicBoundary>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-function-computealgebraicboolean"
+        },
+        {
+          "name": "computeAlgebraicNetwork",
+          "kind": "function",
+          "declaration": "export declare function computeAlgebraicNetwork(input: readonly KJNetworkSource[], options?: KJContourBackendOptions): Promise<KJAlgebraicNetwork>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-function-computealgebraicnetwork"
+        },
+        {
+          "name": "computeAlgebraicNetworkRegion",
+          "kind": "function",
+          "declaration": "export declare function computeAlgebraicNetworkRegion(input: KJNetworkRegionRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicNetworkRegion>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-function-computealgebraicnetworkregion"
+        },
+        {
+          "name": "computeAlgebraicRegion",
+          "kind": "function",
+          "declaration": "export declare function computeAlgebraicRegion(input: KJAlgebraicRegionRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicRegion>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-function-computealgebraicregion"
+        },
+        {
+          "name": "computeAlgebraicSequence",
+          "kind": "function",
+          "declaration": "export declare function computeAlgebraicSequence(input: KJAlgebraicSequenceRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicSequence>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-function-computealgebraicsequence"
+        },
+        {
           "name": "computePlanarContours",
           "kind": "function",
           "declaration": "export declare function computePlanarContours(input: KJPlanarContourRequest, options?: KJContourBackendOptions): Promise<KJPlanarContourGeometry>;",
@@ -142,9 +177,37 @@
         {
           "name": "default",
           "kind": "type",
-          "declaration": "export type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js';\nexport type { KJContourBackendOptions } from './geometry/contour-wasm.js';",
+          "declaration": "export type { KJNetworkOperand, KJNetworkRegionRequest, KJAlgebraicNetworkRegion, KJAlgebraicCircle, KJRegionSource, KJNetworkSource, KJNetworkUse, KJNetworkArc, KJArcEndpointBounds, KJAlgebraicNetwork, KJNetworkCurve, KJAlgebraicBoundary, KJAlgebraicEdge, KJAlgebraicPoint, KJRegionFillRule, KJRegionOperation, KJRegionOperand, KJAlgebraicRegion, KJAlgebraicRegionRequest, KJRegionStep, KJAlgebraicSequence, KJAlgebraicSequenceRequest, } from './geometry/algebraic-boundary.js';\nexport type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js';\nexport type { KJContourBackendOptions } from './geometry/contour-wasm.js';",
           "source": "planar-contours.d.ts",
           "anchor": "planar-contours-type-default"
+        },
+        {
+          "name": "KJAlgebraicPreview",
+          "kind": "interface",
+          "declaration": "export interface KJAlgebraicPreview {\n    readonly revision: number;\n    readonly units: string;\n    readonly sourceIds: readonly string[];\n    readonly graph: KJAlgebraicRegion;\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-interface-kjalgebraicpreview"
+        },
+        {
+          "name": "KJAlgebraicPreviewRequest",
+          "kind": "interface",
+          "declaration": "export interface KJAlgebraicPreviewRequest {\n    readonly expectedRevision: number;\n    readonly operation: KJRegionOperation;\n    readonly operands: readonly [KJRegionSelection, KJRegionSelection];\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-interface-kjalgebraicpreviewrequest"
+        },
+        {
+          "name": "KJNetworkPreview",
+          "kind": "interface",
+          "declaration": "export interface KJNetworkPreview {\n    readonly revision: number;\n    readonly units: string;\n    /** One ID per graph source, repeated for spans from a polyline. */\n    readonly sourceIds: readonly string[];\n    /** Outgoing polyline vertex index, or zero for a standalone curve. */\n    readonly segmentIndices: readonly number[];\n    readonly graph: KJAlgebraicNetwork;\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-interface-kjnetworkpreview"
+        },
+        {
+          "name": "KJNetworkSelection",
+          "kind": "interface",
+          "declaration": "export interface KJNetworkSelection {\n    readonly expectedRevision: number;\n    readonly ids: readonly string[];\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-interface-kjnetworkselection"
         },
         {
           "name": "KJPlanarContour",
@@ -250,6 +313,27 @@
           "declaration": "export interface KJPlanarReadbackReport {\n    /** Only certifies that the same oriented XY/bulge cycles were recovered. */\n    readonly status: 'verified_checked' | 'unverified';\n    readonly checksPassed: readonly string[];\n    readonly omitted: readonly string[];\n    readonly missingExpected: readonly number[];\n    readonly unmatchedReadback: readonly number[];\n}",
           "source": "planar-contours.d.ts",
           "anchor": "planar-contours-interface-kjplanarreadbackreport"
+        },
+        {
+          "name": "KJRegionSelection",
+          "kind": "interface",
+          "declaration": "export interface KJRegionSelection {\n    readonly fillRule: KJRegionFillRule;\n    /** A drawing CIRCLE is counterclockwise. Polyline winding is retained. */\n    readonly ids: readonly string[];\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-interface-kjregionselection"
+        },
+        {
+          "name": "previewAlgebraicNetwork",
+          "kind": "function",
+          "declaration": "export declare function previewAlgebraicNetwork(document: KJDocument, input: KJNetworkSelection, options?: KJContourBackendOptions): Promise<KJNetworkPreview>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-function-previewalgebraicnetwork"
+        },
+        {
+          "name": "previewAlgebraicRegion",
+          "kind": "function",
+          "declaration": "export declare function previewAlgebraicRegion(document: KJDocument, input: KJAlgebraicPreviewRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicPreview>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-function-previewalgebraicregion"
         },
         {
           "name": "previewPlanarContourEdit",
@@ -4919,7 +5003,7 @@
         {
           "name": "KJTransaction",
           "kind": "class",
-          "declaration": "export declare class KJTransaction {\n    #private;\n    readonly label: string;\n    readonly metadata: Record<string, unknown>;\n    constructor(state: KJDocumentState, { label, metadata }?: KJTransactionOptions);\n    get operations(): KJTransactionOperation[];\n    get operationCount(): number;\n    get closed(): boolean;\n    _draft(): ReadonlyDeep<KJDocumentState>;\n    _editedObjectIds(): Iterable<string>;\n    _close(): void;\n    _revisionOperations(maxEmbeddedOperations?: number): KJTransactionOperation[];\n    _associatedDimensionIds(): readonly string[];\n    getObject(id: string): KJObjectRecord | null;\n    /** Apply one containing-space matrix to an INSERT and its attached attributes. */\n    transformEntity(id: string, matrix: AffineMatrix3Input): KJObjectRecord[];\n    createObject(spec?: KJObjectSpec): KJObjectRecord;\n    /** Internal import receipt. The adapter never receives a live draft record. */\n    _createImportedEntity(type: string, payload: KJObjectPayload, options: {\n        ownerId?: string;\n        handle?: string;\n        source: {\n            format: 'DXF';\n            scope: string;\n            entityIndex: number;\n            originalHandle: string | null;\n        };\n    }): Pick<KJObjectRecord, 'id' | 'handle' | 'type'>;\n    createEntity(type: string, payload?: KJObjectPayload, options?: KJObjectSpec): KJObjectRecord;\n    updateObject(id: string, patch?: KJObjectPatch): KJObjectRecord;\n    reparentObject(id: string, ownerId: string | null): KJObjectRecord;\n    eraseObject(id: string, { hard }?: {\n        hard?: boolean;\n    }): KJObjectRecord | null;\n    restoreObject(id: string): KJObjectRecord;\n    setHeader<T>(name: string, value: T): T;\n    setSystemVariable<T>(name: string, value: T): T;\n    upsertTableRecord(tableName: KJTableName, record?: KJTableRecordInput): KJObjectRecord;\n    setCurrentTableRecord(tableName: KJTableName, id: string): KJObjectRecord;\n    removeTableRecord(tableName: KJTableName, id: string): KJObjectRecord | null;\n    setActiveLayout(id: string): KJObjectRecord;\n    createLayout(options?: KJLayoutOptions): KJObjectRecord;\n    putResource<T>(collection: KJResourceCollectionName, id: string, descriptor: T): T;\n    removeResource(collection: KJResourceCollectionName, id: string): unknown;\n    addDictionaryEntry(dictionaryId: string, key: string, targetId: string): KJObjectRecord;\n    removeDictionaryEntry(dictionaryId: string, key: string): string | string[] | undefined;\n    setXData<T>(id: string, applicationName: string, values: T): KJObjectRecord;\n    putOpaquePayload<T>(id: string, payload: T): T;\n}",
+          "declaration": "export declare class KJTransaction {\n    #private;\n    readonly label: string;\n    readonly metadata: Record<string, unknown>;\n    constructor(state: KJDocumentState, { label, metadata }?: KJTransactionOptions);\n    get operations(): KJTransactionOperation[];\n    get operationCount(): number;\n    get closed(): boolean;\n    _draft(): ReadonlyDeep<KJDocumentState>;\n    _editedObjectIds(): Iterable<string>;\n    _close(): void;\n    _revisionOperations(maxEmbeddedOperations?: number): KJTransactionOperation[];\n    _associatedDimensionIds(): readonly string[];\n    getObject(id: string): KJObjectRecord | null;\n    /** Apply one containing-space matrix to an INSERT and its attached attributes. */\n    transformEntity(id: string, matrix: AffineMatrix3Input): KJObjectRecord[];\n    createObject(spec?: KJObjectSpec): KJObjectRecord;\n    /** Internal import receipt. The adapter never receives a live draft record. */\n    _createImportedEntity(type: string, payload: KJObjectPayload, options: {\n        ownerId?: string;\n        handle?: string;\n        source: {\n            format: 'DXF';\n            scope: string;\n            entityIndex: number;\n            originalHandle: string | null;\n            arcDegrees?: readonly [number, number];\n        };\n    }): Pick<KJObjectRecord, 'id' | 'handle' | 'type'>;\n    createEntity(type: string, payload?: KJObjectPayload, options?: KJObjectSpec): KJObjectRecord;\n    updateObject(id: string, patch?: KJObjectPatch): KJObjectRecord;\n    reparentObject(id: string, ownerId: string | null): KJObjectRecord;\n    eraseObject(id: string, { hard }?: {\n        hard?: boolean;\n    }): KJObjectRecord | null;\n    restoreObject(id: string): KJObjectRecord;\n    setHeader<T>(name: string, value: T): T;\n    setSystemVariable<T>(name: string, value: T): T;\n    upsertTableRecord(tableName: KJTableName, record?: KJTableRecordInput): KJObjectRecord;\n    setCurrentTableRecord(tableName: KJTableName, id: string): KJObjectRecord;\n    removeTableRecord(tableName: KJTableName, id: string): KJObjectRecord | null;\n    setActiveLayout(id: string): KJObjectRecord;\n    createLayout(options?: KJLayoutOptions): KJObjectRecord;\n    putResource<T>(collection: KJResourceCollectionName, id: string, descriptor: T): T;\n    removeResource(collection: KJResourceCollectionName, id: string): unknown;\n    addDictionaryEntry(dictionaryId: string, key: string, targetId: string): KJObjectRecord;\n    removeDictionaryEntry(dictionaryId: string, key: string): string | string[] | undefined;\n    setXData<T>(id: string, applicationName: string, values: T): KJObjectRecord;\n    putOpaquePayload<T>(id: string, payload: T): T;\n}",
           "source": "transaction.d.ts",
           "anchor": "core-class-kjtransaction"
         },
@@ -6967,6 +7051,41 @@
           "anchor": "root-function-compileknowledgedrawing"
         },
         {
+          "name": "computeAlgebraicBoolean",
+          "kind": "function",
+          "declaration": "export declare function computeAlgebraicBoolean(input: KJPlanarContourRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicBoundary>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-function-computealgebraicboolean"
+        },
+        {
+          "name": "computeAlgebraicNetwork",
+          "kind": "function",
+          "declaration": "export declare function computeAlgebraicNetwork(input: readonly KJNetworkSource[], options?: KJContourBackendOptions): Promise<KJAlgebraicNetwork>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-function-computealgebraicnetwork"
+        },
+        {
+          "name": "computeAlgebraicNetworkRegion",
+          "kind": "function",
+          "declaration": "export declare function computeAlgebraicNetworkRegion(input: KJNetworkRegionRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicNetworkRegion>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-function-computealgebraicnetworkregion"
+        },
+        {
+          "name": "computeAlgebraicRegion",
+          "kind": "function",
+          "declaration": "export declare function computeAlgebraicRegion(input: KJAlgebraicRegionRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicRegion>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-function-computealgebraicregion"
+        },
+        {
+          "name": "computeAlgebraicSequence",
+          "kind": "function",
+          "declaration": "export declare function computeAlgebraicSequence(input: KJAlgebraicSequenceRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicSequence>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-function-computealgebraicsequence"
+        },
+        {
           "name": "computePlanarContours",
           "kind": "function",
           "declaration": "export declare function computePlanarContours(input: KJPlanarContourRequest, options?: KJContourBackendOptions): Promise<KJPlanarContourGeometry>;",
@@ -7242,7 +7361,7 @@
         {
           "name": "default",
           "kind": "type",
-          "declaration": "export type { KJWorkbenchLayout } from './workbench.js';\nexport type { KJNativeCurveQueryOptions, KJNativeCurveNeighborhoodOptions, KJNativeCurveBoundsPage, KJNativeCurveNeighborhoodPage } from './agent-native-geometry-query.js';\nexport type { KJAgentInputAssetDescriptor, KJAgentInputAssetReference, KJAgentInputAssetRegistration } from './input-assets.js';\nexport type { KJAgentRoadRevisionInput, KJAgentRoadRevisionProposal } from './agent-road-revision.js';\nexport type { KJAgentRoadDrawingInput } from './agent-road-drawing.js';\nexport type { KJAgentTopologyQuery } from './agent-topology-context.js';\nexport type { KJEraseImpact, KJEraseImpactBlocker, KJEraseImpactQuery } from './erase-impact.js';\nexport type { KJAgentDrawingInput, KJAgentPoint } from './agent-drawing.js';\nexport type { KJAgentCompactDrawingInput } from './agent-drawing-compact.js';\nexport type { KJAgentGeometryPreview, KJAgentPreviewEntity } from './agent-preview.js';\nexport type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js';\nexport type { KJContourBackendOptions } from './geometry/contour-wasm.js';\nexport type { KJDxfPlotSettings } from './plot-settings.js';\nexport type { KJBoxSelectionMode, KJSpatialSelectionOptions } from './selection-geometry.js';\nexport type { KJBoxSelectionMode, KJSpatialSelectionOptions } from './selection-geometry.js';",
+          "declaration": "export type { KJWorkbenchLayout } from './workbench.js';\nexport type { KJNativeCurveQueryOptions, KJNativeCurveNeighborhoodOptions, KJNativeCurveBoundsPage, KJNativeCurveNeighborhoodPage } from './agent-native-geometry-query.js';\nexport type { KJAgentInputAssetDescriptor, KJAgentInputAssetReference, KJAgentInputAssetRegistration } from './input-assets.js';\nexport type { KJAgentRoadRevisionInput, KJAgentRoadRevisionProposal } from './agent-road-revision.js';\nexport type { KJAgentRoadDrawingInput } from './agent-road-drawing.js';\nexport type { KJAgentTopologyQuery } from './agent-topology-context.js';\nexport type { KJEraseImpact, KJEraseImpactBlocker, KJEraseImpactQuery } from './erase-impact.js';\nexport type { KJAgentDrawingInput, KJAgentPoint } from './agent-drawing.js';\nexport type { KJAgentCompactDrawingInput } from './agent-drawing-compact.js';\nexport type { KJAgentGeometryPreview, KJAgentPreviewEntity } from './agent-preview.js';\nexport type { KJNetworkOperand, KJNetworkRegionRequest, KJAlgebraicNetworkRegion, KJAlgebraicCircle, KJRegionSource, KJNetworkSource, KJNetworkUse, KJNetworkArc, KJArcEndpointBounds, KJAlgebraicNetwork, KJNetworkCurve, KJAlgebraicBoundary, KJAlgebraicEdge, KJAlgebraicPoint, KJRegionFillRule, KJRegionOperation, KJRegionOperand, KJAlgebraicRegion, KJAlgebraicRegionRequest, KJRegionStep, KJAlgebraicSequence, KJAlgebraicSequenceRequest, } from './geometry/algebraic-boundary.js';\nexport type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js';\nexport type { KJContourBackendOptions } from './geometry/contour-wasm.js';\nexport type { KJDxfPlotSettings } from './plot-settings.js';\nexport type { KJBoxSelectionMode, KJSpatialSelectionOptions } from './selection-geometry.js';\nexport type { KJBoxSelectionMode, KJSpatialSelectionOptions } from './selection-geometry.js';",
           "source": "editor.d.ts",
           "anchor": "root-type-default"
         },
@@ -8792,6 +8911,20 @@
           "declaration": "export interface KJAgentTurnUsage {\n    readonly turn: number;\n    readonly status: 'reported' | 'missing' | 'invalid' | 'multiple-observations';\n    readonly usage: KJModelUsage | null;\n}",
           "source": "agent-runner.d.ts",
           "anchor": "root-interface-kjagentturnusage"
+        },
+        {
+          "name": "KJAlgebraicPreview",
+          "kind": "interface",
+          "declaration": "export interface KJAlgebraicPreview {\n    readonly revision: number;\n    readonly units: string;\n    readonly sourceIds: readonly string[];\n    readonly graph: KJAlgebraicRegion;\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-interface-kjalgebraicpreview"
+        },
+        {
+          "name": "KJAlgebraicPreviewRequest",
+          "kind": "interface",
+          "declaration": "export interface KJAlgebraicPreviewRequest {\n    readonly expectedRevision: number;\n    readonly operation: KJRegionOperation;\n    readonly operands: readonly [KJRegionSelection, KJRegionSelection];\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-interface-kjalgebraicpreviewrequest"
         },
         {
           "name": "KJArcConnector",
@@ -11783,6 +11916,20 @@
           "anchor": "root-interface-kjnearestpointresult"
         },
         {
+          "name": "KJNetworkPreview",
+          "kind": "interface",
+          "declaration": "export interface KJNetworkPreview {\n    readonly revision: number;\n    readonly units: string;\n    /** One ID per graph source, repeated for spans from a polyline. */\n    readonly sourceIds: readonly string[];\n    /** Outgoing polyline vertex index, or zero for a standalone curve. */\n    readonly segmentIndices: readonly number[];\n    readonly graph: KJAlgebraicNetwork;\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-interface-kjnetworkpreview"
+        },
+        {
+          "name": "KJNetworkSelection",
+          "kind": "interface",
+          "declaration": "export interface KJNetworkSelection {\n    readonly expectedRevision: number;\n    readonly ids: readonly string[];\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-interface-kjnetworkselection"
+        },
+        {
           "name": "KJNormalizedEntityType",
           "kind": "type",
           "declaration": "export type KJNormalizedEntityType = KJDeclaredStandardEntityType;",
@@ -12371,6 +12518,13 @@
           "anchor": "root-type-kjreadonlyobjectrecord"
         },
         {
+          "name": "KJRegionSelection",
+          "kind": "interface",
+          "declaration": "export interface KJRegionSelection {\n    readonly fillRule: KJRegionFillRule;\n    /** A drawing CIRCLE is counterclockwise. Polyline winding is retained. */\n    readonly ids: readonly string[];\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-interface-kjregionselection"
+        },
+        {
           "name": "KJRegisteredCommand",
           "kind": "interface",
           "declaration": "export interface KJRegisteredCommand extends KJCommandDefinition {\n    readonly owner: string;\n    readonly aliases: readonly string[];\n    readonly capabilities: ReadonlyDeep<Record<string, unknown>>;\n}",
@@ -12737,7 +12891,7 @@
         {
           "name": "KJTransaction",
           "kind": "class",
-          "declaration": "export declare class KJTransaction {\n    #private;\n    readonly label: string;\n    readonly metadata: Record<string, unknown>;\n    constructor(state: KJDocumentState, { label, metadata }?: KJTransactionOptions);\n    get operations(): KJTransactionOperation[];\n    get operationCount(): number;\n    get closed(): boolean;\n    _draft(): ReadonlyDeep<KJDocumentState>;\n    _editedObjectIds(): Iterable<string>;\n    _close(): void;\n    _revisionOperations(maxEmbeddedOperations?: number): KJTransactionOperation[];\n    _associatedDimensionIds(): readonly string[];\n    getObject(id: string): KJObjectRecord | null;\n    /** Apply one containing-space matrix to an INSERT and its attached attributes. */\n    transformEntity(id: string, matrix: AffineMatrix3Input): KJObjectRecord[];\n    createObject(spec?: KJObjectSpec): KJObjectRecord;\n    /** Internal import receipt. The adapter never receives a live draft record. */\n    _createImportedEntity(type: string, payload: KJObjectPayload, options: {\n        ownerId?: string;\n        handle?: string;\n        source: {\n            format: 'DXF';\n            scope: string;\n            entityIndex: number;\n            originalHandle: string | null;\n        };\n    }): Pick<KJObjectRecord, 'id' | 'handle' | 'type'>;\n    createEntity(type: string, payload?: KJObjectPayload, options?: KJObjectSpec): KJObjectRecord;\n    updateObject(id: string, patch?: KJObjectPatch): KJObjectRecord;\n    reparentObject(id: string, ownerId: string | null): KJObjectRecord;\n    eraseObject(id: string, { hard }?: {\n        hard?: boolean;\n    }): KJObjectRecord | null;\n    restoreObject(id: string): KJObjectRecord;\n    setHeader<T>(name: string, value: T): T;\n    setSystemVariable<T>(name: string, value: T): T;\n    upsertTableRecord(tableName: KJTableName, record?: KJTableRecordInput): KJObjectRecord;\n    setCurrentTableRecord(tableName: KJTableName, id: string): KJObjectRecord;\n    removeTableRecord(tableName: KJTableName, id: string): KJObjectRecord | null;\n    setActiveLayout(id: string): KJObjectRecord;\n    createLayout(options?: KJLayoutOptions): KJObjectRecord;\n    putResource<T>(collection: KJResourceCollectionName, id: string, descriptor: T): T;\n    removeResource(collection: KJResourceCollectionName, id: string): unknown;\n    addDictionaryEntry(dictionaryId: string, key: string, targetId: string): KJObjectRecord;\n    removeDictionaryEntry(dictionaryId: string, key: string): string | string[] | undefined;\n    setXData<T>(id: string, applicationName: string, values: T): KJObjectRecord;\n    putOpaquePayload<T>(id: string, payload: T): T;\n}",
+          "declaration": "export declare class KJTransaction {\n    #private;\n    readonly label: string;\n    readonly metadata: Record<string, unknown>;\n    constructor(state: KJDocumentState, { label, metadata }?: KJTransactionOptions);\n    get operations(): KJTransactionOperation[];\n    get operationCount(): number;\n    get closed(): boolean;\n    _draft(): ReadonlyDeep<KJDocumentState>;\n    _editedObjectIds(): Iterable<string>;\n    _close(): void;\n    _revisionOperations(maxEmbeddedOperations?: number): KJTransactionOperation[];\n    _associatedDimensionIds(): readonly string[];\n    getObject(id: string): KJObjectRecord | null;\n    /** Apply one containing-space matrix to an INSERT and its attached attributes. */\n    transformEntity(id: string, matrix: AffineMatrix3Input): KJObjectRecord[];\n    createObject(spec?: KJObjectSpec): KJObjectRecord;\n    /** Internal import receipt. The adapter never receives a live draft record. */\n    _createImportedEntity(type: string, payload: KJObjectPayload, options: {\n        ownerId?: string;\n        handle?: string;\n        source: {\n            format: 'DXF';\n            scope: string;\n            entityIndex: number;\n            originalHandle: string | null;\n            arcDegrees?: readonly [number, number];\n        };\n    }): Pick<KJObjectRecord, 'id' | 'handle' | 'type'>;\n    createEntity(type: string, payload?: KJObjectPayload, options?: KJObjectSpec): KJObjectRecord;\n    updateObject(id: string, patch?: KJObjectPatch): KJObjectRecord;\n    reparentObject(id: string, ownerId: string | null): KJObjectRecord;\n    eraseObject(id: string, { hard }?: {\n        hard?: boolean;\n    }): KJObjectRecord | null;\n    restoreObject(id: string): KJObjectRecord;\n    setHeader<T>(name: string, value: T): T;\n    setSystemVariable<T>(name: string, value: T): T;\n    upsertTableRecord(tableName: KJTableName, record?: KJTableRecordInput): KJObjectRecord;\n    setCurrentTableRecord(tableName: KJTableName, id: string): KJObjectRecord;\n    removeTableRecord(tableName: KJTableName, id: string): KJObjectRecord | null;\n    setActiveLayout(id: string): KJObjectRecord;\n    createLayout(options?: KJLayoutOptions): KJObjectRecord;\n    putResource<T>(collection: KJResourceCollectionName, id: string, descriptor: T): T;\n    removeResource(collection: KJResourceCollectionName, id: string): unknown;\n    addDictionaryEntry(dictionaryId: string, key: string, targetId: string): KJObjectRecord;\n    removeDictionaryEntry(dictionaryId: string, key: string): string | string[] | undefined;\n    setXData<T>(id: string, applicationName: string, values: T): KJObjectRecord;\n    putOpaquePayload<T>(id: string, payload: T): T;\n}",
           "source": "transaction.d.ts",
           "anchor": "root-class-kjtransaction"
         },
@@ -13160,6 +13314,20 @@
           "declaration": "export declare function prepareStructuralEdit(document: KJDocument, args: KJCommandArguments): KJPreparedStructuralEdit;",
           "source": "commands.d.ts",
           "anchor": "root-function-preparestructuraledit"
+        },
+        {
+          "name": "previewAlgebraicNetwork",
+          "kind": "function",
+          "declaration": "export declare function previewAlgebraicNetwork(document: KJDocument, input: KJNetworkSelection, options?: KJContourBackendOptions): Promise<KJNetworkPreview>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-function-previewalgebraicnetwork"
+        },
+        {
+          "name": "previewAlgebraicRegion",
+          "kind": "function",
+          "declaration": "export declare function previewAlgebraicRegion(document: KJDocument, input: KJAlgebraicPreviewRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicPreview>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-function-previewalgebraicregion"
         },
         {
           "name": "previewKJModification",

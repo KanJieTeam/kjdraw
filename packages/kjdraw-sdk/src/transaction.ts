@@ -217,14 +217,15 @@ export class KJTransaction {
   _createImportedEntity(type: string, payload: KJObjectPayload, options: {
     ownerId?: string
     handle?: string
-    source: { format: 'DXF'; scope: string; entityIndex: number; originalHandle: string | null }
+    source: { format: 'DXF'; scope: string; entityIndex: number; originalHandle: string | null; arcDegrees?: readonly [number, number] }
   }): Pick<KJObjectRecord, 'id' | 'handle' | 'type'> {
     const { source } = options
     const record = this.#insertObject({
       kind: 'entity', type, payload, ownerId: options.ownerId ?? this.#state.spaces.modelSpaceId,
       ...(options.handle == null ? {} : { handle: options.handle }),
       source: { format: 'DXF', scope: String(source.scope), entityIndex: Number(source.entityIndex),
-        originalHandle: source.originalHandle == null ? null : String(source.originalHandle) },
+        originalHandle: source.originalHandle == null ? null : String(source.originalHandle),
+        ...(type === 'ARC' && source.arcDegrees ? { arcDegrees: [...source.arcDegrees] } : {}) },
     }, true)
     return { id: record.id, handle: record.handle, type: record.type }
   }

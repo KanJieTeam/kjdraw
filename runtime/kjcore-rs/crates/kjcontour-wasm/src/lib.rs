@@ -1031,21 +1031,28 @@ pub extern "C" fn kjcontour_free(pointer: usize, len: usize) {
 
 #[no_mangle]
 pub extern "C" fn kjcontour_run(pointer: usize, len: usize) -> i32 {
-    run_buffer(pointer, len, false)
+    run_buffer(pointer, len, |bytes| evaluate(bytes, false))
 }
 
 // Optional extension. The v1 entry point preserves its exact JSON shape.
 // Status is computed before serialization and is independent of object key order.
 #[no_mangle]
 pub extern "C" fn kjcontour_run_diagnostic(pointer: usize, len: usize) -> i32 {
-    run_buffer(pointer, len, true)
+    run_buffer(pointer, len, |bytes| evaluate(bytes, true))
 }
 
-fn run_buffer(pointer: usize, len: usize, diagnostics: bool) -> i32 {
+// Optional exact support events. Results share the standard result buffer.
+// This entry point never writes roots back to binary64 before serialization.
+#[no_mangle]
+pub extern "C" fn kjcontour_run_events(pointer: usize, len: usize) -> i32 {
+    run_buffer(pointer, len, arrangement_events::wire::evaluate)
+}
+
+fn run_buffer(pointer: usize, len: usize, run: impl FnOnce(&[u8]) -> (Vec<u8>, i32)) -> i32 {
     let (result, status) = INPUTS.with(|inputs| {
         let inputs = inputs.borrow();
         match inputs.get(&pointer).filter(|b| b.len() == len) {
-            Some(bytes) => evaluate(bytes, diagnostics),
+            Some(bytes) => run(bytes),
             None => (
                 br#"{"error":"Invalid or unowned request buffer"}"#.to_vec(),
                 1,
@@ -1610,5 +1617,29 @@ mod tests {
             evaluate("offset", json!([[[0, 0, 0], [0, 0, 0], [1, 1, 0]]]), 1.0)["error"]
                 .is_string()
         );
+    }
+}
+
+#[cfg(test)]
+mod event_buffer_tests {
+    use super::*;
+    #[test]
+    fn events_share_only_owned_buffers_and_replace_prior_results() {
+        let req = br#"{"edges":[[0,0,0,1,0]],"pairs":[[0,0]]}"#;
+        let ptr = kjcontour_alloc(req.len());
+        assert_ne!(ptr, 0);
+        INPUTS.with(|inputs| {
+            inputs
+                .borrow_mut()
+                .get_mut(&ptr)
+                .unwrap()
+                .copy_from_slice(req)
+        });
+        assert_eq!(kjcontour_run_events(ptr, req.len() - 1), 1);
+        assert_eq!(kjcontour_run_events(ptr, req.len()), 0);
+        RESULT.with(|r| assert_eq!(&r.borrow()[..], b"[null]"));
+        kjcontour_free(ptr, req.len());
+        assert_eq!(kjcontour_run_events(ptr, req.len()), 1);
+        RESULT.with(|r| assert!(r.borrow().starts_with(br#"{"error":"#)));
     }
 }

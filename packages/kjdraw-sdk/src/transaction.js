@@ -206,7 +206,12 @@ export class KJTransaction {
                 format: 'DXF',
                 scope: String(source.scope),
                 entityIndex: Number(source.entityIndex),
-                originalHandle: source.originalHandle == null ? null : String(source.originalHandle)
+                originalHandle: source.originalHandle == null ? null : String(source.originalHandle),
+                ...type === 'ARC' && source.arcDegrees ? {
+                    arcDegrees: [
+                        ...source.arcDegrees
+                    ]
+                } : {}
             }
         }, true);
         return {

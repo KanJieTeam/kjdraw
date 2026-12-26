@@ -18,6 +18,7 @@ interface ContourExports extends WebAssembly.Exports {
   kjcontour_alloc: (length: number) => number
   kjcontour_free: (pointer: number, length: number) => void
   kjcontour_run: (pointer: number, length: number) => number
+  kjcontour_run_events?: (pointer: number, length: number) => number
   kjcontour_run_diagnostic?: (pointer: number, length: number) => number
   kjcontour_result_ptr: () => number
   kjcontour_result_len: () => number
@@ -85,17 +86,39 @@ async function backend(options: KJContourBackendOptions): Promise<ContourExports
   return defaultBackend
 }
 
-/** Internal native boundary. Inputs and outputs are further validated by the public API. */
-export async function runContourWasm(request: unknown, options: KJContourBackendOptions = {}): Promise<unknown> {
+function validateOptions(options: KJContourBackendOptions) {
   if (!options || typeof options !== 'object' || Array.isArray(options) || Object.keys(options).some(key => !['wasmBytes', 'wasmUrl'].includes(key))) throw new KJValidationError('Contour backend options support only wasmBytes or wasmUrl')
+}
+
+function encodeRequest(request: unknown) {
   const input = new TextEncoder().encode(JSON.stringify(request))
   if (input.byteLength === 0 || input.byteLength > MAX_BYTES) throw new KJValidationError('Contour request exceeds the 4 MiB native input budget')
+  return input
+}
+
+/** Internal native boundary. Inputs and outputs are further validated by the public API. */
+export async function runContourWasm(request: unknown, options: KJContourBackendOptions = {}): Promise<unknown> {
+  validateOptions(options)
+  const input = encodeRequest(request)
   const exports = await backend(options)
+  return invoke(exports,input,exports.kjcontour_run_diagnostic ?? exports.kjcontour_run)
+}
+
+/** Bind one instance across all batches, including explicitly supplied bytes. */
+export async function eventRunner(options: KJContourBackendOptions) {
+  validateOptions(options)
+  const exports = await backend(options)
+  const run = exports.kjcontour_run_events
+  if (typeof run !== 'function') throw new KJValidationError('Contour WASM does not support algebraic events',
+    { status: 'refused', code: 'unsupported_geometry' })
+  return (request: unknown) => invoke(exports,encodeRequest(request),run)
+}
+
+function invoke(exports: ContourExports,input: Uint8Array,run: (p:number,n:number)=>number): unknown {
   const pointer = exports.kjcontour_alloc(input.byteLength)
   if (!Number.isSafeInteger(pointer) || pointer <= 0 || pointer + input.byteLength > exports.memory.buffer.byteLength) throw new KJValidationError('Contour WASM allocation is invalid')
   try {
     new Uint8Array(exports.memory.buffer, pointer, input.byteLength).set(input)
-    const run = typeof exports.kjcontour_run_diagnostic === 'function' ? exports.kjcontour_run_diagnostic : exports.kjcontour_run
     const status = run(pointer, input.byteLength)
     const resultPointer = exports.kjcontour_result_ptr(), length = exports.kjcontour_result_len()
     if (!Number.isSafeInteger(length) || length <= 0 || length > MAX_BYTES || !Number.isSafeInteger(resultPointer) || resultPointer < 0 || resultPointer + length > exports.memory.buffer.byteLength) throw new KJValidationError('Contour WASM returned an invalid result buffer')

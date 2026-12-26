@@ -1,3 +1,5 @@
+import { type KJNetworkRegionRequest, type KJAlgebraicNetworkRegion, type KJNetworkSource, type KJAlgebraicNetwork, type KJAlgebraicBoundary, type KJAlgebraicRegion, type KJAlgebraicRegionRequest, type KJRegionOperation, type KJRegionFillRule, type KJAlgebraicSequence, type KJAlgebraicSequenceRequest } from './geometry/algebraic-boundary.js';
+export type { KJNetworkOperand, KJNetworkRegionRequest, KJAlgebraicNetworkRegion, KJAlgebraicCircle, KJRegionSource, KJNetworkSource, KJNetworkUse, KJNetworkArc, KJArcEndpointBounds, KJAlgebraicNetwork, KJNetworkCurve, KJAlgebraicBoundary, KJAlgebraicEdge, KJAlgebraicPoint, KJRegionFillRule, KJRegionOperation, KJRegionOperand, KJAlgebraicRegion, KJAlgebraicRegionRequest, KJRegionStep, KJAlgebraicSequence, KJAlgebraicSequenceRequest, } from './geometry/algebraic-boundary.js';
 import { type KJPlanarBooleanCertificate } from './geometry/planar-certificate.js';
 export type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js';
 import { type KJContourBackendOptions } from './geometry/contour-wasm.js';
@@ -83,8 +85,60 @@ export interface KJPlanarContourApplyOptions extends KJContourBackendOptions {
     /** Host-supplied provenance only; it cannot replace the operation or geometry receipt. */
     readonly commandEnvelope?: KJCommandEnvelopeContext | null;
 }
+/** Construct a JSON-safe algebraic boundary for two simple line/arc rings.
+ * Uses exact binary64 inputs, without snapping to the requested tolerance.
+ * Up to 131072 spans including subdivisions and repetitions. Requires
+ * a WASM asset supporting unrounded events. Does not emit DXF. */
+export declare function computeAlgebraicBoolean(input: KJPlanarContourRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicBoundary>;
+/** Regularized Boolean of two sets of closed walks. Accepts self-crossing
+ * and retraced paths. The explicit fill rule applies across each operand. */
+export declare function computeAlgebraicRegion(input: KJAlgebraicRegionRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicRegion>;
+/** Evaluate an ordered Boolean expression directly on exact source curves.
+ * Result i has index operands.length+i. The final step is returned. */
+export declare function computeAlgebraicSequence(input: KJAlgebraicSequenceRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicSequence>;
+/** Split open line or arc segments at contacts. Preserve every use of a
+ * coincident edge and walk each side, including both sides of bridges. */
+export declare function computeAlgebraicNetwork(input: readonly KJNetworkSource[], options?: KJContourBackendOptions): Promise<KJAlgebraicNetwork>;
+/** Boolean of two directed, closed curve networks. Retains the network's
+ * ARC endpoint bounds. No implicit snapping or gap repair. */
+export declare function computeAlgebraicNetworkRegion(input: KJNetworkRegionRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicNetworkRegion>;
 /** Pure native contour computation. It never reads or modifies a document. */
 export declare function computePlanarContours(input: KJPlanarContourRequest, options?: KJContourBackendOptions): Promise<KJPlanarContourGeometry>;
+export interface KJNetworkSelection {
+    readonly expectedRevision: number;
+    readonly ids: readonly string[];
+}
+export interface KJNetworkPreview {
+    readonly revision: number;
+    readonly units: string;
+    /** One ID per graph source, repeated for spans from a polyline. */
+    readonly sourceIds: readonly string[];
+    /** Outgoing polyline vertex index, or zero for a standalone curve. */
+    readonly segmentIndices: readonly number[];
+    readonly graph: KJAlgebraicNetwork;
+}
+/** Read an arrangement without modifying its source entities. ARC angles
+ * are in SDK radians. Use graph.angleBounds to inspect endpoint witnesses. */
+export declare function previewAlgebraicNetwork(document: KJDocument, input: KJNetworkSelection, options?: KJContourBackendOptions): Promise<KJNetworkPreview>;
+export interface KJRegionSelection {
+    readonly fillRule: KJRegionFillRule;
+    /** A drawing CIRCLE is counterclockwise. Polyline winding is retained. */
+    readonly ids: readonly string[];
+}
+export interface KJAlgebraicPreviewRequest {
+    readonly expectedRevision: number;
+    readonly operation: KJRegionOperation;
+    readonly operands: readonly [KJRegionSelection, KJRegionSelection];
+}
+export interface KJAlgebraicPreview {
+    readonly revision: number;
+    readonly units: string;
+    readonly sourceIds: readonly string[];
+    readonly graph: KJAlgebraicRegion;
+}
+/** Read-only region preview from a drawing. Keeps CIRCLE centers and radii
+ * in world coordinates and never commits rounded replacement entities. */
+export declare function previewAlgebraicRegion(document: KJDocument, input: KJAlgebraicPreviewRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicPreview>;
 /** Read-only preview: source records, revision, serialization and undo history are unchanged. */
 export declare function previewPlanarContourEdit(document: KJDocument, request: KJPlanarContourEditRequest, options?: KJContourBackendOptions): Promise<KJPlanarContourPreview>;
 /** Preserve every source; create all result rings as native bulged polylines in one transaction. */

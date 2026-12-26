@@ -72,19 +72,38 @@ async function backend(options) {
     }
     return defaultBackend;
 }
-export async function runContourWasm(request, options = {}) {
+function validateOptions(options) {
     if (!options || typeof options !== 'object' || Array.isArray(options) || Object.keys(options).some((key)=>![
             'wasmBytes',
             'wasmUrl'
         ].includes(key))) throw new KJValidationError('Contour backend options support only wasmBytes or wasmUrl');
+}
+function encodeRequest(request) {
     const input = new TextEncoder().encode(JSON.stringify(request));
     if (input.byteLength === 0 || input.byteLength > MAX_BYTES) throw new KJValidationError('Contour request exceeds the 4 MiB native input budget');
+    return input;
+}
+export async function runContourWasm(request, options = {}) {
+    validateOptions(options);
+    const input = encodeRequest(request);
     const exports = await backend(options);
+    return invoke(exports, input, exports.kjcontour_run_diagnostic ?? exports.kjcontour_run);
+}
+export async function eventRunner(options) {
+    validateOptions(options);
+    const exports = await backend(options);
+    const run = exports.kjcontour_run_events;
+    if (typeof run !== 'function') throw new KJValidationError('Contour WASM does not support algebraic events', {
+        status: 'refused',
+        code: 'unsupported_geometry'
+    });
+    return (request)=>invoke(exports, encodeRequest(request), run);
+}
+function invoke(exports, input, run) {
     const pointer = exports.kjcontour_alloc(input.byteLength);
     if (!Number.isSafeInteger(pointer) || pointer <= 0 || pointer + input.byteLength > exports.memory.buffer.byteLength) throw new KJValidationError('Contour WASM allocation is invalid');
     try {
         new Uint8Array(exports.memory.buffer, pointer, input.byteLength).set(input);
-        const run = typeof exports.kjcontour_run_diagnostic === 'function' ? exports.kjcontour_run_diagnostic : exports.kjcontour_run;
         const status = run(pointer, input.byteLength);
         const resultPointer = exports.kjcontour_result_ptr(), length = exports.kjcontour_result_len();
         if (!Number.isSafeInteger(length) || length <= 0 || length > MAX_BYTES || !Number.isSafeInteger(resultPointer) || resultPointer < 0 || resultPointer + length > exports.memory.buffer.byteLength) throw new KJValidationError('Contour WASM returned an invalid result buffer');

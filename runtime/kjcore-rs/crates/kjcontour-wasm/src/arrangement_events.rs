@@ -315,6 +315,34 @@ impl Edge {
         })
     }
 
+    // A circle input denotes one directed semicircle. Never round cx +/- r:
+    // both endpoints may project to the very same binary64 coordinate.
+    // For a unit bulge the support is 2 |X|^2 - 4 C.X + 2 (|C|^2 - r^2).
+    // The exact signed diameter and turn select the closed half-plane.
+    fn semicircle(cx: f64, cy: f64, radius: f64, turn: i8, half: u8) -> Self {
+        let center = [d(cx), d(cy)];
+        let r = d(radius);
+        let left = &center[0] - &r;
+        let right = &center[0] + &r;
+        let (from, to) = if half == 0 {
+            (left, right)
+        } else {
+            (right, left)
+        };
+        let dx = &to - &from;
+        let k = d(2.);
+        let l = scale(&center, &d(-4.));
+        let m = &k * &(&dot(&center, &center) - &r.sq());
+        Self {
+            start: [from, center[1].clone()],
+            dir: [dx, D::default()],
+            k,
+            l,
+            m,
+            turn,
+        }
+    }
+
     // Solve on the infinite support first. For either sweep the signed
     // chord half-plane selects precisely the closed circular segment.
     fn accepts(&self, r: &Root) -> bool {
@@ -570,16 +598,19 @@ pub(super) fn contacts(
     c: PlineVertex,
     end: PlineVertex,
 ) -> Result<(Vec<XY>, Support), String> {
-    let mut left = Edge::new(a, b)?;
-    let mut right = Edge::new(c, end)?;
-    if left.turn == 0 && right.turn != 0 {
-        std::mem::swap(&mut left, &mut right);
-    }
+    let left = Edge::new(a, b)?;
+    let right = Edge::new(c, end)?;
     let endpoints = [xy(a), xy(b), xy(c), xy(end)];
     let mut out = Vec::new();
-    let mut support = Support::Transverse;
-    if left.same(&right) {
-        support = Support::Coincident;
+    let support = support_roots(&left, &right, |r| -> Result<(), String> {
+        let v = r.write(&endpoints)?;
+        if out.contains(&v) {
+            return Err(UNCERTAIN.into());
+        }
+        out.push(v);
+        Ok(())
+    })?;
+    if support == Support::Coincident {
         // Coincidence and collinearity: only endpoints lying on both
         // closed pieces are split events, including a one-point contact.
         for v in endpoints {
@@ -588,60 +619,474 @@ pub(super) fn contacts(
                 out.push(v);
             }
         }
-    } else {
-        let mut emit = |r: Root| -> Result<(), String> {
-            if left.accepts(&r) && right.accepts(&r) {
-                let v = r.write(&endpoints)?;
-                if out.contains(&v) {
-                    return Err(UNCERTAIN.into());
-                }
-                out.push(v);
-            }
-            Ok(())
-        };
-        if left.turn == 0 {
-            let mut den = cross(&left.l, &right.l);
-            if den.sign != 0 {
-                let mut p = perp(&minus(&scale(&right.l, &left.m), &scale(&left.l, &right.m)));
-                if den.sign < 0 {
-                    p = p.map(D::neg);
-                    den = den.neg();
-                }
-                emit(Root::rational(p, den))?;
-            }
-        } else {
-            // Intersect the radical axis h·X+m=0 with the left circle.
-            // In coordinates Z=2kX+l, |Z|²=R and h·Z=V. Both candidates
-            // have denominator 2k|h|², including an exact tangent (one root).
-            let (h, m) = left.axis(&right);
-            let h2 = dot(&h, &h);
-            if h2.sign != 0 {
-                let twice = &d(2.) * &left.k;
-                let radius = &dot(&left.l, &left.l) - &(&(&twice * &d(2.)) * &left.m);
-                let v = &dot(&h, &left.l) - &(&twice * &m);
-                let delta = &(&radius * &h2) - &v.sq();
-                if delta.sign == 0 {
-                    support = Support::Tangent;
-                }
-                if delta.sign >= 0 {
-                    let p = minus(&scale(&h, &v), &scale(&left.l, &h2));
-                    let q = perp(&h);
-                    let w = &twice * &h2;
-                    if delta.sign > 0 {
-                        emit(Root {
-                            p: p.clone(),
-                            q: q.clone().map(D::neg),
-                            w: w.clone(),
-                            delta: delta.clone(),
-                        })?;
-                    }
-                    emit(Root { p, q, w, delta })?;
-                }
-            }
-        }
     }
     out.sort_by(|a, b| a[0].total_cmp(&b[0]).then_with(|| a[1].total_cmp(&b[1])));
     Ok((out, support))
+}
+
+// Keep the exact incidence test common to the binary64 and algebraic ABIs.
+// A coincident pair has no isolated support roots. The legacy caller adds
+// its shared endpoints separately. The event ABI returns null instead.
+fn support_roots<E>(
+    a: &Edge,
+    b: &Edge,
+    mut visit: impl FnMut(Root) -> Result<(), E>,
+) -> Result<Support, E> {
+    let (left, right) = if a.turn == 0 && b.turn != 0 {
+        (b, a)
+    } else {
+        (a, b)
+    };
+    if left.same(right) {
+        return Ok(Support::Coincident);
+    }
+    let mut support = Support::Transverse;
+    let mut emit = |r: Root| {
+        if left.accepts(&r) && right.accepts(&r) {
+            visit(r)?;
+        }
+        Ok::<(), E>(())
+    };
+    if left.turn == 0 {
+        let mut den = cross(&left.l, &right.l);
+        if den.sign != 0 {
+            let mut p = perp(&minus(&scale(&right.l, &left.m), &scale(&left.l, &right.m)));
+            if den.sign < 0 {
+                p = p.map(D::neg);
+                den = den.neg();
+            }
+            emit(Root::rational(p, den))?;
+        }
+    } else {
+        // Intersect the radical axis h·X+m=0 with the left circle.
+        // In coordinates Z=2kX+l, |Z|²=R and h·Z=V. Both candidates
+        // have denominator 2k|h|², including an exact tangent (one root).
+        let (h, m) = left.axis(right);
+        let h2 = dot(&h, &h);
+        if h2.sign != 0 {
+            let twice = &d(2.) * &left.k;
+            let radius = &dot(&left.l, &left.l) - &(&(&twice * &d(2.)) * &left.m);
+            let v = &dot(&h, &left.l) - &(&twice * &m);
+            let delta = &(&radius * &h2) - &v.sq();
+            if delta.sign == 0 {
+                support = Support::Tangent;
+            }
+            if delta.sign >= 0 {
+                let p = minus(&scale(&h, &v), &scale(&left.l, &h2));
+                let q = perp(&h);
+                let w = &twice * &h2;
+                if delta.sign > 0 {
+                    emit(Root {
+                        p: p.clone(),
+                        q: q.clone().map(D::neg),
+                        w: w.clone(),
+                        delta: delta.clone(),
+                    })?;
+                }
+                emit(Root { p, q, w, delta })?;
+            }
+        }
+    }
+
+    Ok(support)
+}
+
+// Optional event ABI. Stream each pair immediately so a large batch never
+// stores a second, unbounded copy of its arbitrary-precision roots.
+pub(super) mod wire {
+    use super::{Edge, PlineVertex, Root, Support, D};
+    use crate::{coordinate_valid, MAX_BYTES};
+    use serde::de::{Deserialize, Deserializer, Error, SeqAccess, Visitor};
+    use std::fmt::{self, Write};
+
+    #[derive(Default)]
+    struct Limited<T, const MAX: usize>(Vec<T>);
+
+    // Reject excess elements during deserialization, before allocating an
+    // entire hostile array. JSON byte length alone does not bound Vec length.
+    impl<'de, T: Deserialize<'de>, const MAX: usize> Deserialize<'de> for Limited<T, MAX> {
+        fn deserialize<Ds: Deserializer<'de>>(de: Ds) -> Result<Self, Ds::Error> {
+            struct Items<T, const N: usize>(std::marker::PhantomData<T>);
+            impl<'de, T: Deserialize<'de>, const N: usize> Visitor<'de> for Items<T, N> {
+                type Value = Limited<T, N>;
+                fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                    write!(f, "at most {N} items")
+                }
+                fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                    let mut items = Vec::new();
+                    while let Some(v) = seq.next_element()? {
+                        if items.len() == N {
+                            return Err(A::Error::custom("too many event items"));
+                        }
+                        items.push(v);
+                    }
+                    Ok(Limited(items))
+                }
+            }
+            de.deserialize_seq(Items::<T, MAX>(std::marker::PhantomData))
+        }
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Request {
+        edges: Limited<[f64; 5], 4096>,
+        // Selectors are integer tokens. The field may be omitted, but
+        // explicit null or malformed entries must never mean "no circles".
+        #[serde(default)]
+        circles: Limited<(f64, f64, f64, i8, u8), 4096>,
+        pairs: Limited<[usize; 2], 1024>,
+    }
+
+    struct Output(String);
+    impl Write for Output {
+        fn write_str(&mut self, s: &str) -> fmt::Result {
+            if s.len() > MAX_BYTES - self.0.len() {
+                return Err(fmt::Error);
+            }
+            self.0.push_str(s);
+            Ok(())
+        }
+    }
+
+    impl Output {
+        // JSON [signed lowercase hexadecimal, binary exponent]. Words are
+        // little endian. Only the most significant limb is left unpadded.
+        fn dyadic(&mut self, x: &D) -> fmt::Result {
+            self.write_str("[\"")?;
+            if x.sign < 0 {
+                self.write_char('-')?;
+            }
+            if let Some((hi, rest)) = x.words.split_last() {
+                write!(self, "{hi:x}")?;
+                for word in rest.iter().rev() {
+                    write!(self, "{word:016x}")?;
+                }
+            } else {
+                self.write_char('0')?;
+            }
+            write!(self, "\",{}]", x.exp)
+        }
+
+        fn root(&mut self, r: &Root) -> fmt::Result {
+            self.write_char('[')?;
+            for (i, x) in [&r.p[0], &r.p[1], &r.q[0], &r.q[1], &r.delta, &r.w]
+                .into_iter()
+                .enumerate()
+            {
+                if i != 0 {
+                    self.write_char(',')?;
+                }
+                self.dyadic(x)?;
+            }
+            self.write_char(']')
+        }
+
+        fn pair(&mut self, left: &Edge, right: &Edge) -> fmt::Result {
+            let mut first = true;
+            let support = super::support_roots(left, right, |root| {
+                self.write_char(if first { '[' } else { ',' })?;
+                first = false;
+                self.root(&root)
+            })?;
+            match support {
+                Support::Coincident => self.write_str("null"),
+                _ if first => self.write_str("[]"),
+                _ => self.write_char(']'),
+            }
+        }
+    }
+
+    #[derive(Debug)]
+    enum Failure {
+        Invalid(String),
+        OutputLimit,
+    }
+    impl From<String> for Failure {
+        fn from(message: String) -> Self {
+            Self::Invalid(message)
+        }
+    }
+    impl From<&str> for Failure {
+        fn from(message: &str) -> Self {
+            Self::Invalid(message.into())
+        }
+    }
+    impl From<fmt::Error> for Failure {
+        fn from(_: fmt::Error) -> Self {
+            Self::OutputLimit
+        }
+    }
+
+    fn parse(bytes: &[u8]) -> Result<Vec<u8>, Failure> {
+        if bytes.len() > MAX_BYTES
+            || !bytes
+                .iter()
+                .find(|b| !b.is_ascii_whitespace())
+                .is_some_and(|b| *b == b'{')
+        {
+            return Err("Invalid event request".into());
+        }
+        let Request {
+            edges: Limited(edges),
+            circles: Limited(circles),
+            pairs: Limited(pairs),
+        } = serde_json::from_slice(bytes)
+            .map_err(|_| "Invalid event request or batch limit exceeded")?;
+        for &[x, y, k, u, v] in &edges {
+            if ![x, y, u, v].into_iter().all(coordinate_valid)
+                || !k.is_finite()
+                || k.abs() > 1e6
+                || (x == u && y == v)
+            {
+                return Err("Invalid event edge".into());
+            }
+        }
+        let total = edges.len() + circles.len();
+        if total > 4096 {
+            return Err("Event edge and circle limit exceeded".into());
+        }
+        for &(cx, cy, r, turn, half) in &circles {
+            if ![cx, cy, r].into_iter().all(coordinate_valid)
+                || r <= 0.
+                || !matches!(turn, -1 | 1)
+                || half > 1
+            {
+                return Err("Invalid event semicircle".into());
+            }
+        }
+        if pairs.iter().flatten().any(|&i| i >= total) {
+            return Err("Invalid event pair index".into());
+        }
+        // Construct only the current pair, including when a request has
+        // thousands of circles with widely separated dyadic exponents.
+        let edge = |i: usize| {
+            if let Some(&[x, y, k, u, v]) = edges.get(i) {
+                Edge::new(PlineVertex::new(x, y, k), PlineVertex::new(u, v, 0.))
+            } else {
+                let (x, y, r, turn, half) = circles[i - edges.len()];
+                Ok(Edge::semicircle(x, y, r, turn, half))
+            }
+        };
+        let mut out = Output(String::with_capacity(1024));
+        out.write_char('[')?;
+        for (i, [a, b]) in pairs.into_iter().enumerate() {
+            if i > 0 {
+                out.write_char(',')?;
+            }
+            out.pair(&edge(a)?, &edge(b)?)?;
+        }
+        out.write_char(']')?;
+        Ok(out.0.into_bytes())
+    }
+
+    pub(crate) fn evaluate(bytes: &[u8]) -> (Vec<u8>, i32) {
+        match parse(bytes) {
+            Ok(output) => (output, 0),
+            Err(error) => {
+                let (message, code) = match error {
+                    Failure::Invalid(message) => (message, "invalid_input"),
+                    Failure::OutputLimit => (
+                        "Event result exceeds the byte limit".into(),
+                        "unsupported_geometry",
+                    ),
+                };
+                (
+                    serde_json::json!({"error":message,"diagnostic":{"code":code}})
+                        .to_string()
+                        .into_bytes(),
+                    1,
+                )
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use serde_json::{json, Value};
+        fn run(request: Value) -> Value {
+            let bytes = parse(request.to_string().as_bytes()).unwrap();
+            serde_json::from_slice(&bytes).unwrap()
+        }
+        #[test]
+        fn semicircle_subnormal_diameter_keeps_both_exact_roots() {
+            let x = 901_000_000.;
+            let y = -901_000_000.;
+            let r = f64::from_bits(1);
+            assert_eq!(x - r, x + r);
+            let output = run(json!({
+                "edges": [[x-1.,y,0,x+1.,y]],
+                "circles": [[x,y,r,1,0],[x,y,r,-1,1]],
+                "pairs": [[0,1],[1,0],[0,2],[1,2]]
+            }));
+            assert_eq!(output[0], output[1]);
+            assert_eq!(output[0], output[2]);
+            assert!(output[3].is_null());
+            let roots = output[0].as_array().unwrap();
+            assert_eq!(roots.len(), 2);
+            assert_ne!(roots[0][2], roots[1][2]);
+            assert_ne!(roots[0][4][0], "0");
+
+            // The two roots are precisely the opposite diameter ends,
+            // even though both round to x. Check before wire serialization.
+            use super::super::{d, sign, support_roots};
+            let circle = Edge::semicircle(x, y, r, 1, 0);
+            let line = Edge::new(
+                PlineVertex::new(x - 1., y, 0.),
+                PlineVertex::new(x + 1., y, 0.),
+            )
+            .unwrap();
+            let mut seen = [false; 2];
+            support_roots(&circle, &line, |root| {
+                let ends = [&d(x) - &d(r), &d(x) + &d(r)];
+                let on = |i: usize, value: &D| {
+                    sign(&(&root.p[i] - &(&root.w * value)), &root.q[i], &root.delta) == 0
+                };
+                assert!(on(1, &d(y)));
+                let side = ends.iter().position(|v| on(0, v)).unwrap();
+                assert!(!seen[side]);
+                seen[side] = true;
+                Ok::<(), ()>(())
+            })
+            .unwrap();
+            assert_eq!(seen, [true, true]);
+        }
+
+        #[test]
+        fn circle_pairs_preserve_closed_halves_and_coincidence() {
+            let out = run(json!({
+                "edges":[],
+                "circles":[[0,0,5,1,1],[0,6,5,1,0],[0,6,5,1,1],[0,6,5,-1,1],
+                    [0,0,5,-1,1],[10,0,5,1,0],[0,0,4,1,0]],
+                "pairs":[[0,1],[0,2],[0,3],[0,4],[0,5],[0,6],[4,1]]
+            }));
+            // At (4,3) and (-4,3) the upper half of circle 0 crosses
+            // the lower half of circle 1. Reversing both flags keeps it.
+            assert_eq!(out[0].as_array().unwrap().len(), 2);
+            assert_eq!(out[1], json!([]));
+            assert_eq!(out[2], out[0]);
+            assert!(out[3].is_null());
+            assert_eq!(out[4].as_array().unwrap().len(), 1);
+            assert_eq!(out[4][0][4], json!(["0", 0]));
+            assert_eq!(out[5], json!([]));
+            assert_eq!(out[6], json!([]));
+        }
+
+        #[test]
+        fn optional_circles_keep_existing_indices_and_raw_results() {
+            let mut req = json!({"edges":[[-5,0,1,5,0],[-10,-3,0,10,-3]],"pairs":[[0,1]]});
+            let prior = run(req.clone());
+            req["circles"] = json!([]);
+            assert_eq!(run(req.clone()), prior);
+            req["circles"] = json!([[0, 0, 5, 1, 0], [0, 0, 5, 1, 1], [1e9, -1e9, 1e9, -1, 0]]);
+            req["pairs"] = json!([[0, 1], [2, 1], [1, 3], [0, 2], [4, 4]]);
+            let out = run(req);
+            assert_eq!(prior[0], out[0]);
+            assert_eq!(out[0], out[1]);
+            assert_eq!(out[2], json!([]));
+            assert!(out[3].is_null() && out[4].is_null());
+        }
+
+        #[test]
+        fn circle_validation_includes_unused_sources_and_combined_limit() {
+            for circles in [
+                json!(null),
+                json!([[0, 0, 0, 1, 0]]),
+                json!([[0, 0, -1, 1, 0]]),
+                json!([[0, 0, 1, 0, 0]]),
+                json!([[0, 0, 1, 2, 0]]),
+                json!([[0, 0, 1, 1, 2]]),
+                json!([[0, 0, 1, 1, -1]]),
+                json!([[0, 0, 1, 1, 0.5]]),
+                json!([[1000000001, 0, 1, 1, 0]]),
+                json!([[0, -1000000001, 1, 1, 0]]),
+                json!([[0, 0, 1000000001, 1, 0]]),
+                json!([[0, 0, 1, 1]]),
+                json!(vec![[0, 0, 1, 1, 0]; 4096]),
+            ] {
+                let req = json!({"edges":[[0,0,0,1,0]],"circles":circles,"pairs":[]});
+                let (bytes, status) = evaluate(req.to_string().as_bytes());
+                assert_eq!(status, 1);
+                let error = serde_json::from_slice::<Value>(&bytes).unwrap();
+                assert_eq!(error["diagnostic"]["code"], "invalid_input");
+            }
+            let mut req =
+                json!({"edges":[[0,0,0,1,0]],"circles":vec![[0,0,1,1,0];4095],"pairs":[[1,4095]]});
+            assert_eq!(run(req.clone()), json!([null]));
+            req["pairs"] = json!([[0, 4096]]);
+            assert!(parse(req.to_string().as_bytes()).is_err());
+        }
+
+        #[test]
+        fn distinct_quadratic_roots_survive_the_same_binary64_cell() {
+            let x = 99_000_000.;
+            let y = 0.125_f64.next_down();
+            let half = (0.125_f64 - y).sqrt() * (0.125_f64 + y).sqrt();
+            assert!(half > 0. && x - half == x + half);
+            let out = run(
+                json!({"edges":[[x-0.125,0.,-1.,x+0.125,0.],[x-1.,y,0.,x+1.,y]],"pairs":[[0,1],[1,0]]}),
+            );
+            assert_eq!(out[0], out[1]);
+            let roots = out[0].as_array().unwrap();
+            assert_eq!(roots.len(), 2);
+            for r in roots {
+                assert_eq!(r.as_array().unwrap().len(), 6);
+                assert_ne!(r[4][0], "0");
+                assert_eq!(r[3], json!(["0", 0]));
+            }
+            assert_ne!(roots[0][2], roots[1][2]);
+        }
+        #[test]
+        fn closed_segments_coincidence_and_tangency() {
+            let out = run(json!({"edges":[
+                [-1,0,-1,1,0],[-1,0,1,1,0],[-2,1,0,2,1],
+                [2,1,0,3,1],[-2,0,0,2,0],[0,0,0,0,1],[3,0,0,3,1]
+            ],"pairs":[[0,1],[2,3],[0,2],[0,3],[0,4],[4,5],[4,6]]}));
+            assert!(out[0].is_null() && out[1].is_null());
+            assert_eq!(out[2].as_array().unwrap().len(), 1);
+            assert_eq!(out[2][0][4], json!(["0", 0]));
+            assert_eq!(out[3], json!([]));
+            assert_eq!(out[4].as_array().unwrap().len(), 2);
+            assert_eq!(
+                out[5][0],
+                json!([["0", 0], ["0", 0], ["0", 0], ["0", 0], ["0", 0], ["2", 1]])
+            );
+            assert_eq!(out[6], json!([]));
+        }
+        #[test]
+        fn invalid_batches_are_atomic_and_serialization_is_bounded() {
+            for bad in [
+                json!({"edges":[[0,0,0,0,0]],"pairs":[]}),
+                json!({"edges":[[0,0,0,1000000001,0]],"pairs":[]}),
+                json!({"edges":[[0,0,-1000001,1,0]],"pairs":[]}),
+                json!({"edges":[[0,0,0,1,0]],"pairs":[[0,0],[0,1]]}),
+                json!({"edges":vec![[0,0,0,1,0];4097],"pairs":[]}),
+                json!({"edges":[[0,0,0,1,0]],"pairs":vec![[0,0];1025]}),
+            ] {
+                let (bytes, status) = evaluate(bad.to_string().as_bytes());
+                assert_eq!(status, 1);
+                let result = serde_json::from_slice::<Value>(&bytes).unwrap();
+                assert!(result["error"].is_string());
+                assert_eq!(result["diagnostic"]["code"], "invalid_input");
+            }
+            let mut out = Output(" ".repeat(MAX_BYTES - 1));
+            assert!(out.write_str("[]").is_err());
+            assert!(out.write_char(']').is_ok());
+            assert!(out.write_char(']').is_err());
+        }
+        #[test]
+        fn signed_limb_encoding_preserves_low_zeroes() {
+            let mut out = Output(String::new());
+            out.dyadic(&D {
+                sign: -1,
+                exp: -70,
+                words: vec![10, 0, 15],
+            })
+            .unwrap();
+            assert_eq!(out.0, r#"["-f0000000000000000000000000000000a",-70]"#);
+        }
+    }
 }
 
 // Intervals around a two-component centre h+l. A failed test always

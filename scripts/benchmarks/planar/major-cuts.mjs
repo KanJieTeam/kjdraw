@@ -1,3 +1,4 @@
+import {cutCases} from './major-cut-cases.mjs'
 // General circle, cap and strip cuts. CGAL checks geometry within the
 // stated tolerance. The separate exact set checker is scored independently.
 import {computePlanarContours,certifyPlanarBoolean} from '../../../packages/kjdraw-sdk/src/planar-contours.js'
@@ -14,23 +15,7 @@ const oracle=process.env.KJDRAW_CGAL
 assert(oracle,'Set KJDRAW_CGAL to the standalone CGAL executable')
 const oracleSha256=sha(readFileSync(oracle))
 const ring=v=>({closed:true,vertices:v.map(([x,y,bulge])=>({point:[x,y,0],bulge}))})
-const data=[]
-for(let k of [2,3,4,8,16,32,64,128]){
- const x=2*k,r=k*k+1,h=k*k-1,A=[[-x,h,k],[x,h,0]]
- for(let [dx,dy] of [[1,0],[1,1],[2,-1],[r,1],[r-1,-2],[0,-r],[0,r],[2*r-1,0],[2*r-2,1],[2*r-2**-20,0]]){
-  for(let [j,B] of [
-   [[dx-r,dy,1],[dx+r,dy,1]],
-   A.map(([a,b,t])=>[dx+a,dy+b,t]),
-   A.map(([a,b,t])=>[dx-b,dy+a,t]),
-   A.map(([a,b,t])=>[dx-a,dy-b,t]),
-   [[dx-4,dy+3,2],[dx+4,dy+3,0]],
-   [[dx-2*r,dy+1,0],[dx+2*r,dy+1,0],[dx+2*r,dy+2,0],[dx-2*r,dy+2,0]]
-  ].entries()){
-   for(let operation of ['union','intersection','difference'])data.push({id:[k,dx,dy,j,operation].join('/'),operation,contours:[A,B],tolerance:1e-7})
-  }
- }
-}
-
+const data=cutCases()
 const input=data.map(q=>JSON.stringify(q)+'\n').join('')
 const child=spawnSync(oracle,[],{input,encoding:'utf8',maxBuffer:32e6,timeout:120000,windowsHide:true})
 if(child.error)throw child.error

@@ -1,3 +1,18 @@
+import {
+  arrangementSpanLimit, constructBoundary, constructRegion, constructSequence, constructNetwork, fillNetwork,
+  type KJNetworkOperand, type KJNetworkRegionRequest, type KJAlgebraicNetworkRegion,
+  type KJAlgebraicCircle, type KJNetworkSource, type KJAlgebraicNetwork, type KJAlgebraicBoundary,
+  type KJAlgebraicRegion, type KJAlgebraicRegionRequest, type KJRegionOperand, type KJRegionOperation, type KJRegionFillRule,
+  type KJAlgebraicSequence, type KJAlgebraicSequenceRequest,
+} from './geometry/algebraic-boundary.js'
+export type {
+  KJNetworkOperand, KJNetworkRegionRequest, KJAlgebraicNetworkRegion,
+  KJAlgebraicCircle, KJRegionSource, KJNetworkSource, KJNetworkUse, KJNetworkArc, KJArcEndpointBounds,
+  KJAlgebraicNetwork, KJNetworkCurve, KJAlgebraicBoundary, KJAlgebraicEdge, KJAlgebraicPoint, KJRegionFillRule, KJRegionOperation,
+  KJRegionOperand, KJAlgebraicRegion, KJAlgebraicRegionRequest, KJRegionStep,
+  KJAlgebraicSequence, KJAlgebraicSequenceRequest,
+} from './geometry/algebraic-boundary.js'
+import { arcRadians, sourceArcDegrees } from './geometry/arc-angle-units.js'
 import { checkExactBoolean, type KJPlanarBooleanCertificate } from './geometry/planar-certificate.js'
 export type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js'
 import { KJRevisionConflictError, KJValidationError } from './errors.js'
@@ -103,6 +118,10 @@ export interface KJPlanarContourApplyOptions extends KJContourBackendOptions {
 const OPERATIONS = ['offset', 'union', 'intersection', 'difference'] as const
 const MAX_CONTOURS = 64
 const MAX_VERTICES = 4096
+// A network line uses ten JSON nodes (two XYZ tuples, a bulge and
+// the record). Allow ring containers, operand metadata and up to 1,024
+// expression steps too. Keep the ordinary rounded request guard separate.
+const ARRANGEMENT_NODES = 12 * arrangementSpanLimit + 8192
 const MAX_RESULT_CONTOURS = 256
 const MAX_RESULT_VERTICES = 32768
 const MAX_COORDINATE = 1e9
@@ -111,7 +130,8 @@ const STYLE_KEYS = ['layerId', 'color', 'trueColor', 'linetypeId', 'linetypeName
 function plainData(value: unknown, nodeLimit = 100000): void {
   let nodes = 0
   const visit = (entry: unknown, depth: number): void => {
-    if (++nodes > nodeLimit || depth > 12) throw new KJValidationError('Contour input exceeds the data traversal budget')
+    if (++nodes > nodeLimit && nodeLimit===ARRANGEMENT_NODES) algebraicLimit('Arrangement data traversal budget')
+    if (nodes > nodeLimit || depth > 12) throw new KJValidationError('Contour input exceeds the data traversal budget')
     if (entry === null || typeof entry === 'string' || typeof entry === 'boolean' || (typeof entry === 'number' && Number.isFinite(entry))) return
     if (!entry || typeof entry !== 'object') throw new KJValidationError('Contours require finite JSON data')
     const array = Array.isArray(entry)
@@ -177,21 +197,202 @@ function normalizeVertices(value: unknown, maximum = MAX_VERTICES): KJPlanarCont
   })
 }
 
-function normalizeRequest(input: KJPlanarContourRequest): { operation: KJPlanarContourOperation; contours: KJPlanarContour[]; distance?: number; tolerance: number } {
-  plainData(input)
+function normalizeRequest(input: KJPlanarContourRequest, algebraic=false): { operation: KJPlanarContourOperation; contours: KJPlanarContour[]; distance?: number; tolerance: number } {
+  plainData(input,algebraic ? ARRANGEMENT_NODES : undefined)
+  const maximum=algebraic ? arrangementSpanLimit : MAX_VERTICES
   keys(input, ['operation', 'contours', 'distance', 'tolerance'], 'Contour request')
   const op = operation(input.operation), tol = tolerance(input.tolerance)
   if (!Array.isArray(input.contours) || !input.contours.length || input.contours.length > MAX_CONTOURS || (op !== 'offset' && input.contours.length !== 2)) throw new KJValidationError('Offset requires 1-64 contours; boolean operations require exactly two simple closed contours')
   const contours = input.contours.map((entry: unknown) => {
     keys(entry, ['closed', 'vertices'], 'Contour')
     if (entry.closed !== true) throw new KJValidationError('Contours must be explicitly closed')
-    return { closed: true as const, vertices: normalizeVertices(entry.vertices) }
+    if (algebraic && Array.isArray(entry.vertices) && entry.vertices.length>maximum)
+      algebraicLimit('Arrangement exceeds '+maximum+' input vertices')
+    return { closed: true as const, vertices: normalizeVertices(entry.vertices,maximum) }
   })
-  if (contours.reduce((count, contour) => count + contour.vertices.length, 0) > MAX_VERTICES) throw new KJValidationError('Contour request exceeds 4096 total vertices')
+  if (contours.reduce((count, contour) => count + contour.vertices.length, 0) > maximum) {
+    if (algebraic) algebraicLimit('Arrangement exceeds '+maximum+' input vertices')
+    throw new KJValidationError('Contour request exceeds 4096 total vertices')
+  }
   if (op !== 'offset' && input.distance !== undefined) throw new KJValidationError('Boolean contour operations do not accept a distance')
   const distance = op === 'offset' ? finite(input.distance, 'Contour offset distance') : undefined
   if (distance === 0) throw new KJValidationError('Contour offset distance must be nonzero')
   return { operation: op, contours, ...(distance === undefined ? {} : { distance }), tolerance: tol }
+}
+
+// Categorize synchronous request validation only. Backend and revision
+// failures carry their own diagnostics and must not be reported as bad input.
+function algebraicInput<T>(parse: () => T): T {
+  try {
+    return parse()
+  } catch (error) {
+    if (!(error instanceof KJValidationError) || error.details !== null) throw error
+    throw new KJValidationError(error.message, {status:'refused', code:'invalid_input', reason:error.message})
+  }
+}
+
+function algebraicLimit(reason: string): never {
+  throw new KJValidationError(reason, {status:'refused', code:'unsupported_geometry', reason})
+}
+
+/** Construct a JSON-safe algebraic boundary for two simple line/arc rings.
+ * Uses exact binary64 inputs, without snapping to the requested tolerance.
+ * Up to 131072 spans including subdivisions and repetitions. Requires
+ * a WASM asset supporting unrounded events. Does not emit DXF. */
+export async function computeAlgebraicBoolean(input: KJPlanarContourRequest, options: KJContourBackendOptions = {}): Promise<KJAlgebraicBoundary> {
+  return constructBoundary(algebraicInput(() => normalizeRequest(input,true)),options)
+}
+
+function regionOperation(value: unknown): value is KJRegionOperation {
+  return value==='union' || value==='intersection' || value==='difference' || value==='xor'
+}
+
+function algebraicXY(p: unknown): [number,number,number] {
+  if (!Array.isArray(p) || p.length!==3 || p[2]!==0) throw new KJValidationError('Expected XY coordinates')
+  return [finite(p[0],'Curve x'),finite(p[1],'Curve y'),0]
+}
+
+function normalizeCircle(entry: unknown): KJAlgebraicCircle {
+  keys(entry,['center','radius','clockwise'],'Circle')
+  const center=algebraicXY(entry.center)
+  const radius=finite(entry.radius,'Circle radius')
+  if (radius<=0 || typeof entry.clockwise!=='boolean')
+    throw new KJValidationError('A circle requires a positive radius and an explicit clockwise flag')
+  return {center,radius,clockwise:entry.clockwise}
+}
+
+function isCircle(entry: unknown): boolean {
+  return !!entry && typeof entry==='object' && Object.hasOwn(entry,'center')
+}
+
+function normalizeOperands(input: readonly KJRegionOperand[]) {
+  let count = 0
+  const normalize = (operand: KJRegionOperand): KJRegionOperand => {
+    keys(operand,['fillRule','contours'],'Region operand')
+    const {fillRule,contours} = operand
+    if ((fillRule!=='evenodd' && fillRule!=='nonzero') || !Array.isArray(contours))
+      throw new KJValidationError('Expected contours with an explicit evenodd or nonzero fill rule')
+    return {fillRule, contours:contours.map(entry=>{
+      if (isCircle(entry)) {
+        count+=2
+        if (count>arrangementSpanLimit) algebraicLimit('Region request exceeds '+arrangementSpanLimit+' total vertices')
+        return normalizeCircle(entry)
+      }
+      keys(entry,['vertices','closed'],'Region contour')
+      if (entry.closed!==true) throw new KJValidationError('Region contours must be explicitly closed')
+      if (Array.isArray(entry.vertices) && entry.vertices.length>arrangementSpanLimit)
+        algebraicLimit('Region request exceeds '+arrangementSpanLimit+' total vertices')
+      const vertices=normalizeVertices(entry.vertices,arrangementSpanLimit)
+      count+=vertices.length
+      if (count>arrangementSpanLimit) algebraicLimit('Region request exceeds '+arrangementSpanLimit+' total vertices')
+      return {closed:true as const,vertices}
+    })}
+  }
+  return input.map(normalize)
+}
+
+/** Regularized Boolean of two sets of closed walks. Accepts self-crossing
+ * and retraced paths. The explicit fill rule applies across each operand. */
+export async function computeAlgebraicRegion(input: KJAlgebraicRegionRequest, options: KJContourBackendOptions = {}): Promise<KJAlgebraicRegion> {
+  return algebraicInput(() => {
+    plainData(input,ARRANGEMENT_NODES)
+    keys(input,['operation','operands'],'Region request')
+    if (!regionOperation(input.operation) ||
+        !Array.isArray(input.operands) || input.operands.length!==2)
+      throw new KJValidationError('Expected a region operation and two operands')
+    const operands = normalizeOperands(input.operands)
+    return constructRegion({operation:input.operation,operands:[operands[0]!,operands[1]!]},options)
+  })
+}
+
+/** Evaluate an ordered Boolean expression directly on exact source curves.
+ * Result i has index operands.length+i. The final step is returned. */
+export async function computeAlgebraicSequence(input: KJAlgebraicSequenceRequest, options: KJContourBackendOptions = {}): Promise<KJAlgebraicSequence> {
+  return algebraicInput(() => {
+    plainData(input,ARRANGEMENT_NODES)
+    keys(input,['operands','steps'],'Region sequence')
+    if (!Array.isArray(input.operands) || !input.operands.length || input.operands.length>256 ||
+        !Array.isArray(input.steps) || !input.steps.length || input.steps.length>1024)
+      throw new KJValidationError('Expected 1–256 operands and 1–1024 steps')
+    const operands = normalizeOperands(input.operands)
+    const steps = input.steps.map((step,i)=>{
+      keys(step,['operation','left','right'],'Region step')
+      const {operation,left,right} = step
+      const available = operands.length+i
+      const valid = (value: unknown): value is number => typeof value==='number' && Number.isInteger(value) && value>=0 && value<available
+      if (!regionOperation(operation) || !valid(left) || !valid(right))
+        throw new KJValidationError('Invalid region operation or forward reference at step '+i)
+      return {operation,left,right}
+    })
+    return constructSequence({operands,steps},options)
+  })
+}
+
+function networkCurves(input: readonly KJNetworkSource[],closed: boolean): KJNetworkSource[] {
+  if (!Array.isArray(input)) throw new KJValidationError('A network requires an array of curves')
+  if (input.length>arrangementSpanLimit) algebraicLimit('A network accepts at most '+arrangementSpanLimit+' curves')
+  let count=input.length
+  return input.map(entry=>{
+    if (isCircle(entry)) {
+      if (Object.hasOwn(entry,'startAngle') || Object.hasOwn(entry,'endAngle')) {
+        keys(entry,['center','radius','clockwise','startAngle','endAngle','startAngleDegrees','endAngleDegrees'],'Network ARC')
+        const circle=normalizeCircle({center:entry.center,radius:entry.radius,clockwise:entry.clockwise})
+        const startAngle=finite(entry.startAngle,'ARC start angle',Number.MAX_VALUE)
+        const endAngle=finite(entry.endAngle,'ARC end angle',Number.MAX_VALUE)
+        const degree = (field: 'startAngleDegrees'|'endAngleDegrees',angle:number) => {
+          if (!Object.hasOwn(entry,field)) return {}
+          const d=finite(entry[field],field,Number.MAX_VALUE)
+          if (arcRadians(d)!==angle) throw new KJValidationError('ARC degrees disagree with SDK radians')
+          return {[field]:d}
+        }
+        return {...circle,startAngle,endAngle,...degree('startAngleDegrees',startAngle),...degree('endAngleDegrees',endAngle)}
+      }
+      if (++count>arrangementSpanLimit) algebraicLimit('A network accepts at most '+arrangementSpanLimit+' spans')
+      return normalizeCircle(entry)
+    }
+    keys(entry,['start','end','bulge'],'Network curve')
+    const start=algebraicXY(entry.start), end=algebraicXY(entry.end)
+    const bulge=finite(entry.bulge,'Network bulge',1e6)
+    if (start[0]===end[0] && start[1]===end[1] && (bulge!==0 || !closed)) {
+      const reason=bulge ? 'zero-length circular chord' : 'zero-length segment'
+      throw new KJValidationError('Invalid network curve: '+reason,{status:'refused',code:'invalid_input',reason})
+    }
+    return {start,end,bulge}
+  })
+}
+
+/** Split open line or arc segments at contacts. Preserve every use of a
+ * coincident edge and walk each side, including both sides of bridges. */
+export async function computeAlgebraicNetwork(input: readonly KJNetworkSource[], options: KJContourBackendOptions = {}): Promise<KJAlgebraicNetwork> {
+  return algebraicInput(() => {
+    plainData(input,ARRANGEMENT_NODES)
+    const curves=networkCurves(input,false)
+    return constructNetwork(curves,options)
+  })
+}
+
+/** Boolean of two directed, closed curve networks. Retains the network's
+ * ARC endpoint bounds. No implicit snapping or gap repair. */
+export async function computeAlgebraicNetworkRegion(input: KJNetworkRegionRequest, options: KJContourBackendOptions = {}): Promise<KJAlgebraicNetworkRegion> {
+  const {operation,operands,curves}=algebraicInput(()=>{
+    plainData(input,ARRANGEMENT_NODES)
+    keys(input,['operation','operands'],'Network region')
+    if (!regionOperation(input.operation) || !Array.isArray(input.operands) || input.operands.length!==2)
+      throw new KJValidationError('Expected a network operation and two operands')
+    const curves:KJNetworkSource[]=[]
+    const operands=input.operands.map((operand:KJNetworkOperand)=>{
+      keys(operand,['fillRule','curves'],'Network operand')
+      const {fillRule,curves:list}=operand
+      if ((fillRule!=='nonzero' && fillRule!=='evenodd') || !Array.isArray(list))
+        throw new KJValidationError('Expected a fill rule and an array of curves')
+      if (curves.length+list.length>arrangementSpanLimit) algebraicLimit('A network accepts at most '+arrangementSpanLimit+' curves')
+      for (const curve of list) curves.push(curve)
+      return {fillRule,count:list.length}
+    })
+    return {operation:input.operation,operands,curves:networkCurves(curves,true)}
+  })
+  const network=await constructNetwork(curves,options)
+  return fillNetwork(network,operation,operands)
 }
 
 /** Pure native contour computation. It never reads or modifies a document. */
@@ -255,13 +456,39 @@ function normalizeEditRequest(input: KJPlanarContourEditRequest): KJPlanarContou
   return clone(input)
 }
 
-function sourceContour(entity: KJReadonlyObjectRecord, tol: number): { contour: KJPlanarContour; sourceBoundaryError: number } {
+function validateContourEntity(entity: KJReadonlyObjectRecord): void {
   if (entity.kind !== 'entity' || entity.erased || !['LWPOLYLINE', 'CIRCLE'].includes(entity.type)) throw new KJValidationError('Contour sources must be live LWPOLYLINE or CIRCLE entities')
-  const payload = entity.payload
+  validatePlanarAttributes(entity.payload)
+}
+
+function validatePlanarAttributes(payload: KJReadonlyObjectRecord['payload'],allowPlinegen=false): void {
   if (payload.normal !== undefined && (!Array.isArray(payload.normal) || payload.normal.length !== 3 || payload.normal[0] !== 0 || payload.normal[1] !== 0 || payload.normal[2] !== 1)) throw new KJValidationError('Contour sources require the positive XY normal [0, 0, 1]')
   for (const key of ['thickness', 'elevation', 'constantWidth', 'width', 'startWidth', 'endWidth']) if (payload[key] !== undefined && payload[key] !== 0) throw new KJValidationError(`Contour sources do not support nonzero ${key}`)
   for (const key of ['materialId', 'plotStyleId', 'parentInsertId']) if (payload[key] != null) throw new KJValidationError(`Contour sources do not support ${key}`)
-  if (payload.dxfFlags !== undefined && payload.dxfFlags !== 0 && payload.dxfFlags !== 1) throw new KJValidationError('Contour sources do not support fitted, spline or 3D polyline flags')
+  if (payload.dxfFlags !== undefined && payload.dxfFlags !== 0 && payload.dxfFlags !== 1 &&
+      !(allowPlinegen && (payload.dxfFlags === 128 || payload.dxfFlags === 129))) throw new KJValidationError('Contour sources do not support fitted, spline or 3D polyline flags')
+}
+
+function polylineContour(payload: KJReadonlyObjectRecord["payload"],maximum=MAX_VERTICES): KJPlanarContour {
+  if (payload.closed !== true || !Array.isArray(payload.vertices)) throw new KJValidationError('Contour polylines must be closed')
+  return { closed: true, vertices: polylineVertices(payload,maximum) }
+}
+
+function polylineVertices(payload: KJReadonlyObjectRecord['payload'],maximum=MAX_VERTICES) {
+  if (!Array.isArray(payload.vertices)) throw new KJValidationError('Expected polyline vertices')
+  if (maximum>MAX_VERTICES && payload.vertices.length>maximum) algebraicLimit('Polyline exceeds the arrangement span budget')
+  const vertices = payload.vertices.map((entry: unknown) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new KJValidationError('Contour source vertices require native point/bulge objects')
+    const value = entry as Record<string, unknown>
+    for (const key of ['startWidth', 'endWidth']) if (value[key] !== undefined && value[key] !== 0) throw new KJValidationError('Contour sources do not support polyline widths')
+    return { point: value.point, ...(value.bulge === undefined ? {} : { bulge: value.bulge }) }
+  })
+  return normalizeVertices(vertices,maximum)
+}
+
+function sourceContour(entity: KJReadonlyObjectRecord, tol: number): { contour: KJPlanarContour; sourceBoundaryError: number } {
+  validateContourEntity(entity)
+  const payload=entity.payload
   if (entity.type === 'CIRCLE') {
     const center = payload.center
     if (!Array.isArray(center) || center.length !== 3 || center[2] !== 0) throw new KJValidationError('Contour circles require an XY center')
@@ -276,14 +503,163 @@ function sourceContour(entity: KJReadonlyObjectRecord, tol: number): { contour: 
     if (radialError > tol) throw new KJValidationError('Circle contour endpoints cannot preserve the source radius within the requested tolerance', { radius, tolerance: tol, radialError })
     return { contour: { closed: true, vertices: [{ point: [positiveX, y, 0], bulge: 1 }, { point: [negativeX, y, 0], bulge: 1 }] }, sourceBoundaryError: radialError }
   }
-  if (payload.closed !== true || !Array.isArray(payload.vertices)) throw new KJValidationError('Contour polylines must be closed')
-  const vertices = payload.vertices.map((entry: unknown) => {
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new KJValidationError('Contour source vertices require native point/bulge objects')
-    const value = entry as Record<string, unknown>
-    for (const key of ['startWidth', 'endWidth']) if (value[key] !== undefined && value[key] !== 0) throw new KJValidationError('Contour sources do not support polyline widths')
-    return { point: value.point, ...(value.bulge === undefined ? {} : { bulge: value.bulge }) }
+  return { contour: polylineContour(payload), sourceBoundaryError: 0 }
+}
+
+export interface KJNetworkSelection {
+  readonly expectedRevision: number
+  readonly ids: readonly string[]
+}
+
+export interface KJNetworkPreview {
+  readonly revision: number
+  readonly units: string
+  /** One ID per graph source, repeated for spans from a polyline. */
+  readonly sourceIds: readonly string[]
+  /** Outgoing polyline vertex index, or zero for a standalone curve. */
+  readonly segmentIndices: readonly number[]
+  readonly graph: KJAlgebraicNetwork
+}
+
+/** Read an arrangement without modifying its source entities. ARC angles
+ * are in SDK radians. Use graph.angleBounds to inspect endpoint witnesses. */
+export async function previewAlgebraicNetwork(document: KJDocument, input: KJNetworkSelection,
+    options: KJContourBackendOptions = {}): Promise<KJNetworkPreview> {
+  const {revision,sourceIds,segmentIndices,curves}=algebraicInput(()=>{
+    plainData(input,ARRANGEMENT_NODES)
+    keys(input,['expectedRevision','ids'],'Network preview')
+    const {expectedRevision:revision,ids}=input
+    if (!Number.isSafeInteger(revision) || revision<0) throw new KJValidationError('Expected a nonnegative revision')
+    assertRevision(document,revision)
+    if (!Array.isArray(ids) || !ids.length || new Set(ids).size!==ids.length)
+      throw new KJValidationError('Expected distinct curve IDs')
+    if (ids.length>arrangementSpanLimit) algebraicLimit('A network accepts at most '+arrangementSpanLimit+' curves')
+    const sourceIds: string[]=[], segmentIndices: number[]=[], curves: KJNetworkSource[]=[]
+    const owners=new Set()
+    for (const id of ids) {
+      if (typeof id!=='string' || !id.trim()) throw new KJValidationError('Invalid curve ID')
+      const entity=document.getObject(id)
+      if (!entity || entity.kind!=='entity' || entity.erased)
+        throw new KJValidationError('Curve is missing or erased')
+      owners.add(entity.ownerId)
+      if (owners.size>1) throw new KJValidationError('Network sources must have the same owner')
+      validatePlanarAttributes(entity.payload,entity.type==='POLYLINE' || entity.type==='LWPOLYLINE')
+      const p=entity.payload
+      const append=(curve: KJNetworkSource,i=0)=>{
+        if (curves.length>=arrangementSpanLimit) algebraicLimit('A network accepts at most '+arrangementSpanLimit+' spans')
+        sourceIds.push(id)
+        segmentIndices.push(i)
+        curves.push(curve)
+      }
+      switch (entity.type) {
+        case 'LINE':
+          append({start:algebraicXY(p.start),end:algebraicXY(p.end),bulge:0})
+          break
+        case 'CIRCLE':
+          append(normalizeCircle({center:p.center,radius:p.radius,clockwise:false}))
+          break
+        case 'ARC': {
+          const clockwise=p.clockwise===undefined ? false : p.clockwise
+          const circle=normalizeCircle({center:p.center,radius:p.radius,clockwise})
+          const startAngle=finite(p.startAngle,'ARC start angle',Number.MAX_VALUE)
+          const endAngle=finite(p.endAngle,'ARC end angle',Number.MAX_VALUE)
+          const original=sourceArcDegrees(entity.source,startAngle,endAngle)
+          // These ordinary octant values already have exactly the same
+          // turn fraction in SDK radians. Keep existing graph encodings.
+          for (const key of ['startAngleDegrees','endAngleDegrees'] as const) {
+            const d=original[key]
+            if (d!==undefined && Math.abs(d)<=360 && d%45===0) delete original[key]
+          }
+          append({...circle,startAngle,endAngle,...original})
+          break
+        }
+        case 'POLYLINE':
+        case 'LWPOLYLINE': {
+          if (entity.type==='POLYLINE' && Array.isArray(p.vertices)) {
+            for (const vertex of p.vertices) {
+              if (vertex?.dxfFlags!==undefined && vertex.dxfFlags!==0)
+                throw new KJValidationError('Expected ordinary 2D POLYLINE vertices')
+            }
+          }
+          if (p.closed!==undefined && typeof p.closed!=='boolean') throw new KJValidationError('Invalid closure flag')
+          const vertices=polylineVertices(p,arrangementSpanLimit+(p.closed ? 0 : 1))
+          for (let i=0;i<vertices.length-(p.closed ? 0 : 1);i++) {
+            const {point:start,bulge}=vertices[i]!
+            append({start,end:vertices[(i+1)%vertices.length]!.point,bulge:bulge??0},i)
+          }
+          break
+        }
+        default: throw new KJValidationError('Expected LINE, ARC, CIRCLE, LWPOLYLINE or 2D POLYLINE')
+      }
+    }
+    return {revision,sourceIds,segmentIndices,curves}
   })
-  return { contour: { closed: true, vertices: normalizeVertices(vertices) }, sourceBoundaryError: 0 }
+  const graph=await computeAlgebraicNetwork(curves,options)
+  assertRevision(document,revision)
+  return deepFreeze({revision,units:document.header.units,sourceIds,segmentIndices,graph}) as KJNetworkPreview
+}
+
+export interface KJRegionSelection {
+  readonly fillRule: KJRegionFillRule
+  /** A drawing CIRCLE is counterclockwise. Polyline winding is retained. */
+  readonly ids: readonly string[]
+}
+
+export interface KJAlgebraicPreviewRequest {
+  readonly expectedRevision: number
+  readonly operation: KJRegionOperation
+  readonly operands: readonly [KJRegionSelection,KJRegionSelection]
+}
+
+export interface KJAlgebraicPreview {
+  readonly revision: number
+  readonly units: string
+  readonly sourceIds: readonly string[]
+  readonly graph: KJAlgebraicRegion
+}
+
+/** Read-only region preview from a drawing. Keeps CIRCLE centers and radii
+ * in world coordinates and never commits rounded replacement entities. */
+export async function previewAlgebraicRegion(document: KJDocument, input: KJAlgebraicPreviewRequest,
+    options: KJContourBackendOptions = {}): Promise<KJAlgebraicPreview> {
+  const {operation,expectedRevision,sourceIds,operands} = algebraicInput(() => {
+    plainData(input,ARRANGEMENT_NODES)
+    keys(input,['operation','expectedRevision','operands'],'Algebraic preview')
+    const {operation,expectedRevision,operands}=input
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision<0 || !regionOperation(operation)
+        || !Array.isArray(operands) || operands.length!==2)
+      throw new KJValidationError('Expected a revision, Boolean operation and two selections')
+    assertRevision(document,expectedRevision)
+    const owners=new Set(), sourceIds: string[]=[]
+    let count=0
+    const read=(selection: KJRegionSelection): KJRegionOperand => {
+      keys(selection,['fillRule','ids'],'Region selection')
+      const {fillRule,ids}=selection
+      if ((fillRule!=='evenodd' && fillRule!=='nonzero') || !Array.isArray(ids) ||
+          ids.length>arrangementSpanLimit/2 || new Set(ids).size!==ids.length)
+        throw new KJValidationError('Expected a fill rule and distinct IDs within each operand')
+      const contours=ids.map(id=>{
+        if (typeof id!=='string' || !id.trim()) throw new KJValidationError('Invalid contour ID')
+        const entity=document.getObject(id)
+        if (!entity) throw new KJValidationError('Contour source is missing or erased')
+        owners.add(entity.ownerId)
+        if (owners.size>1) throw new KJValidationError('Contour sources must have the same owner')
+        sourceIds.push(id)
+        validateContourEntity(entity)
+        const source=entity.type==='CIRCLE'
+          ? normalizeCircle({center:entity.payload.center,radius:entity.payload.radius,clockwise:false})
+          : polylineContour(entity.payload,arrangementSpanLimit)
+        count+='center' in source ? 2 : source.vertices.length
+        if (count>arrangementSpanLimit) algebraicLimit('Region request exceeds '+arrangementSpanLimit+' total vertices')
+        return source
+      })
+      return {fillRule,contours}
+    }
+    return {operation,expectedRevision,sourceIds,operands:[read(operands[0]),read(operands[1])] as const}
+  })
+  const graph=await constructRegion({operation,operands},options)
+  assertRevision(document,expectedRevision)
+  return deepFreeze({revision:expectedRevision,units:document.header.units,sourceIds,graph}) as KJAlgebraicPreview
 }
 
 function assertRevision(document: KJDocument, revision: number): void {

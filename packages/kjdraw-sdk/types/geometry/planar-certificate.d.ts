@@ -29,6 +29,7 @@ export interface KJPlanarBooleanCertificate {
         readonly cells: number;
     };
 }
+export declare function dyadic(value: number): [bigint, number];
 /**
  * Certify equality of regularized planar regions for binary64
  * line and arc rings. Independent of native clipping, arc predicates and area metadata.

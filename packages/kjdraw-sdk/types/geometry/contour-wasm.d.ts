@@ -8,3 +8,5 @@ export interface KJContourBackendOptions {
 }
 /** Internal native boundary. Inputs and outputs are further validated by the public API. */
 export declare function runContourWasm(request: unknown, options?: KJContourBackendOptions): Promise<unknown>;
+/** Bind one instance across all batches, including explicitly supplied bytes. */
+export declare function eventRunner(options: KJContourBackendOptions): Promise<(request: unknown) => unknown>;

@@ -2,7 +2,7 @@
   "schema": "com.kanjie.kjdraw.api-search-index@1",
   "package": "@kanjieteam/kjdraw",
   "version": "1.1.1",
-  "sourceDigest": "sha256:faf26660f5188b7482895ac3a2ce5b7e81f1ebc387bcd029424a6df9eb5c6745",
+  "sourceDigest": "sha256:5ffe074f6471676b83c3023d672dd0027be3c15ee0e4e65d1e84d5a201b4ec94",
   "entries": [
     {
       "name": "KJPlanarBoundary",
@@ -117,6 +117,46 @@
       "summary": "export declare function comparePlanarContourReadback(expected: readonly KJPlanarContour[], reopened: readonly KJPlanarContour[]): KJPlanarReadbackReport;"
     },
     {
+      "name": "computeAlgebraicBoolean",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-function-computealgebraicboolean",
+      "anchor": "planar-contours-function-computealgebraicboolean",
+      "summary": "export declare function computeAlgebraicBoolean(input: KJPlanarContourRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicBoundary>;"
+    },
+    {
+      "name": "computeAlgebraicNetwork",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-function-computealgebraicnetwork",
+      "anchor": "planar-contours-function-computealgebraicnetwork",
+      "summary": "export declare function computeAlgebraicNetwork(input: readonly KJNetworkSource[], options?: KJContourBackendOptions): Promise<KJAlgebraicNetwork>;"
+    },
+    {
+      "name": "computeAlgebraicNetworkRegion",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-function-computealgebraicnetworkregion",
+      "anchor": "planar-contours-function-computealgebraicnetworkregion",
+      "summary": "export declare function computeAlgebraicNetworkRegion(input: KJNetworkRegionRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicNetworkRegion>;"
+    },
+    {
+      "name": "computeAlgebraicRegion",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-function-computealgebraicregion",
+      "anchor": "planar-contours-function-computealgebraicregion",
+      "summary": "export declare function computeAlgebraicRegion(input: KJAlgebraicRegionRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicRegion>;"
+    },
+    {
+      "name": "computeAlgebraicSequence",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-function-computealgebraicsequence",
+      "anchor": "planar-contours-function-computealgebraicsequence",
+      "summary": "export declare function computeAlgebraicSequence(input: KJAlgebraicSequenceRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicSequence>;"
+    },
+    {
       "name": "computePlanarContours",
       "kind": "function",
       "module": "@kanjieteam/kjdraw/planar-contours",
@@ -138,7 +178,39 @@
       "module": "@kanjieteam/kjdraw/planar-contours",
       "href": "./api/reference/#planar-contours-type-default",
       "anchor": "planar-contours-type-default",
-      "summary": "export type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js'; export type { KJContourBackendOptions } from './geometry/contour-wasm.js';"
+      "summary": "export type { KJNetworkOperand, KJNetworkRegionRequest, KJAlgebraicNetworkRegion, KJAlgebraicCircle, KJRegionSource, KJNetworkSource, KJNetworkUse, KJNetworkArc, KJArcEndpointBounds, KJAlgebraicNetwork, KJNetworkCurve, K"
+    },
+    {
+      "name": "KJAlgebraicPreview",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-interface-kjalgebraicpreview",
+      "anchor": "planar-contours-interface-kjalgebraicpreview",
+      "summary": "export interface KJAlgebraicPreview { readonly revision: number; readonly units: string; readonly sourceIds: readonly string[]; readonly graph: KJAlgebraicRegion; }"
+    },
+    {
+      "name": "KJAlgebraicPreviewRequest",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-interface-kjalgebraicpreviewrequest",
+      "anchor": "planar-contours-interface-kjalgebraicpreviewrequest",
+      "summary": "export interface KJAlgebraicPreviewRequest { readonly expectedRevision: number; readonly operation: KJRegionOperation; readonly operands: readonly [KJRegionSelection, KJRegionSelection]; }"
+    },
+    {
+      "name": "KJNetworkPreview",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-interface-kjnetworkpreview",
+      "anchor": "planar-contours-interface-kjnetworkpreview",
+      "summary": "export interface KJNetworkPreview { readonly revision: number; readonly units: string; /** One ID per graph source, repeated for spans from a polyline. */ readonly sourceIds: readonly string[]; /** Outgoing polyline vert"
+    },
+    {
+      "name": "KJNetworkSelection",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-interface-kjnetworkselection",
+      "anchor": "planar-contours-interface-kjnetworkselection",
+      "summary": "export interface KJNetworkSelection { readonly expectedRevision: number; readonly ids: readonly string[]; }"
     },
     {
       "name": "KJPlanarContour",
@@ -259,6 +331,30 @@
       "href": "./api/reference/#planar-contours-interface-kjplanarreadbackreport",
       "anchor": "planar-contours-interface-kjplanarreadbackreport",
       "summary": "export interface KJPlanarReadbackReport { /** Only certifies that the same oriented XY/bulge cycles were recovered. */ readonly status: 'verified_checked' | 'unverified'; readonly checksPassed: readonly string[]; readonl"
+    },
+    {
+      "name": "KJRegionSelection",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-interface-kjregionselection",
+      "anchor": "planar-contours-interface-kjregionselection",
+      "summary": "export interface KJRegionSelection { readonly fillRule: KJRegionFillRule; /** A drawing CIRCLE is counterclockwise. Polyline winding is retained. */ readonly ids: readonly string[]; }"
+    },
+    {
+      "name": "previewAlgebraicNetwork",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-function-previewalgebraicnetwork",
+      "anchor": "planar-contours-function-previewalgebraicnetwork",
+      "summary": "export declare function previewAlgebraicNetwork(document: KJDocument, input: KJNetworkSelection, options?: KJContourBackendOptions): Promise<KJNetworkPreview>;"
+    },
+    {
+      "name": "previewAlgebraicRegion",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-function-previewalgebraicregion",
+      "anchor": "planar-contours-function-previewalgebraicregion",
+      "summary": "export declare function previewAlgebraicRegion(document: KJDocument, input: KJAlgebraicPreviewRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicPreview>;"
     },
     {
       "name": "previewPlanarContourEdit",
@@ -7661,6 +7757,46 @@
       "summary": "export declare function compileKnowledgeDrawing(source: KJKnowledgeCompileInput): ReadonlyDeep<KJKnowledgeCompileResult>;"
     },
     {
+      "name": "computeAlgebraicBoolean",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-computealgebraicboolean",
+      "anchor": "root-function-computealgebraicboolean",
+      "summary": "export declare function computeAlgebraicBoolean(input: KJPlanarContourRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicBoundary>;"
+    },
+    {
+      "name": "computeAlgebraicNetwork",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-computealgebraicnetwork",
+      "anchor": "root-function-computealgebraicnetwork",
+      "summary": "export declare function computeAlgebraicNetwork(input: readonly KJNetworkSource[], options?: KJContourBackendOptions): Promise<KJAlgebraicNetwork>;"
+    },
+    {
+      "name": "computeAlgebraicNetworkRegion",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-computealgebraicnetworkregion",
+      "anchor": "root-function-computealgebraicnetworkregion",
+      "summary": "export declare function computeAlgebraicNetworkRegion(input: KJNetworkRegionRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicNetworkRegion>;"
+    },
+    {
+      "name": "computeAlgebraicRegion",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-computealgebraicregion",
+      "anchor": "root-function-computealgebraicregion",
+      "summary": "export declare function computeAlgebraicRegion(input: KJAlgebraicRegionRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicRegion>;"
+    },
+    {
+      "name": "computeAlgebraicSequence",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-computealgebraicsequence",
+      "anchor": "root-function-computealgebraicsequence",
+      "summary": "export declare function computeAlgebraicSequence(input: KJAlgebraicSequenceRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicSequence>;"
+    },
+    {
       "name": "computePlanarContours",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -9747,6 +9883,22 @@
       "href": "./api/reference/#root-interface-kjagentturnusage",
       "anchor": "root-interface-kjagentturnusage",
       "summary": "export interface KJAgentTurnUsage { readonly turn: number; readonly status: 'reported' | 'missing' | 'invalid' | 'multiple-observations'; readonly usage: KJModelUsage | null; }"
+    },
+    {
+      "name": "KJAlgebraicPreview",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjalgebraicpreview",
+      "anchor": "root-interface-kjalgebraicpreview",
+      "summary": "export interface KJAlgebraicPreview { readonly revision: number; readonly units: string; readonly sourceIds: readonly string[]; readonly graph: KJAlgebraicRegion; }"
+    },
+    {
+      "name": "KJAlgebraicPreviewRequest",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjalgebraicpreviewrequest",
+      "anchor": "root-interface-kjalgebraicpreviewrequest",
+      "summary": "export interface KJAlgebraicPreviewRequest { readonly expectedRevision: number; readonly operation: KJRegionOperation; readonly operands: readonly [KJRegionSelection, KJRegionSelection]; }"
     },
     {
       "name": "KJArcConnector",
@@ -13165,6 +13317,22 @@
       "summary": "export interface KJNearestPointResult { point: readonly [number, number, number]; distance: number; parameter: number | null; segmentIndex: number | null; }"
     },
     {
+      "name": "KJNetworkPreview",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjnetworkpreview",
+      "anchor": "root-interface-kjnetworkpreview",
+      "summary": "export interface KJNetworkPreview { readonly revision: number; readonly units: string; /** One ID per graph source, repeated for spans from a polyline. */ readonly sourceIds: readonly string[]; /** Outgoing polyline vert"
+    },
+    {
+      "name": "KJNetworkSelection",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjnetworkselection",
+      "anchor": "root-interface-kjnetworkselection",
+      "summary": "export interface KJNetworkSelection { readonly expectedRevision: number; readonly ids: readonly string[]; }"
+    },
+    {
       "name": "KJNormalizedEntityType",
       "kind": "type",
       "module": "@kanjieteam/kjdraw",
@@ -13835,6 +14003,14 @@
       "href": "./api/reference/#root-type-kjreadonlyobjectrecord",
       "anchor": "root-type-kjreadonlyobjectrecord",
       "summary": "export type KJReadonlyObjectRecord<TPayload extends KJObjectPayload = KJObjectPayload> = ReadonlyDeep<KJObjectRecord<TPayload>>;"
+    },
+    {
+      "name": "KJRegionSelection",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjregionselection",
+      "anchor": "root-interface-kjregionselection",
+      "summary": "export interface KJRegionSelection { readonly fillRule: KJRegionFillRule; /** A drawing CIRCLE is counterclockwise. Polyline winding is retained. */ readonly ids: readonly string[]; }"
     },
     {
       "name": "KJRegisteredCommand",
@@ -14739,6 +14915,22 @@
       "href": "./api/reference/#root-function-preparestructuraledit",
       "anchor": "root-function-preparestructuraledit",
       "summary": "export declare function prepareStructuralEdit(document: KJDocument, args: KJCommandArguments): KJPreparedStructuralEdit;"
+    },
+    {
+      "name": "previewAlgebraicNetwork",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-previewalgebraicnetwork",
+      "anchor": "root-function-previewalgebraicnetwork",
+      "summary": "export declare function previewAlgebraicNetwork(document: KJDocument, input: KJNetworkSelection, options?: KJContourBackendOptions): Promise<KJNetworkPreview>;"
+    },
+    {
+      "name": "previewAlgebraicRegion",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-previewalgebraicregion",
+      "anchor": "root-function-previewalgebraicregion",
+      "summary": "export declare function previewAlgebraicRegion(document: KJDocument, input: KJAlgebraicPreviewRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicPreview>;"
     },
     {
       "name": "previewKJModification",

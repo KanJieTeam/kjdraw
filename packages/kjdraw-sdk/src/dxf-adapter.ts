@@ -1,3 +1,5 @@
+import { planArcExports } from './geometry/arc-degree-plan.js'
+import { arcDegrees, arcRadians, sourceArcDegrees } from './geometry/arc-angle-units.js'
 import { KJDocument } from './document.js'
 import { readDxfInWorker } from './dxf-worker-client.js'
 import { KJValidationError } from './errors.js'
@@ -139,6 +141,7 @@ interface DxfAdapterOptions extends DxfReadOptions { id?: string; priority?: num
 interface DxfImportResources { linetypeIds?: ReadonlyMap<string, string>; textStyleIds?: ReadonlyMap<string, string>; dimensionStyleIds?: ReadonlyMap<string, string> }
 interface DxfDimensionExport extends DxfDimensionOverrides { blockName: string; preserveRaw: boolean; measurement?: number; textPosition?: Point3; textHeight?: number; precision?: number; definitionPoints?: readonly Point3[] }
 interface DxfExportResources {
+  arcAngles?: ReadonlyMap<string, readonly [number, number]>
   textStyleNames?: ReadonlyMap<string, string>
   dimensionStyleNames?: ReadonlyMap<string, string>
   dimensions?: ReadonlyMap<string, DxfDimensionExport>
@@ -303,6 +306,7 @@ interface DxfPayload extends KJObjectPayload {
 }
 
 interface DxfEntity {
+  source?: unknown
   type: string
   handle: string
   ownerId?: string | null
@@ -324,7 +328,7 @@ function dxfPayload(record: KJReadonlyObjectRecord | DxfEntity): DxfPayload {
 }
 
 function dxfEntity(record: KJReadonlyObjectRecord): DxfEntity {
-  return { type: record.type, handle: record.handle, ownerId: record.ownerId, payload: dxfPayload(record) }
+  return { type: record.type, handle: record.handle, ownerId: record.ownerId, source: record.source, payload: dxfPayload(record) }
 }
 
 function dxfNamedRecord(record: KJReadonlyObjectRecord): DxfNamedRecord {
@@ -1015,7 +1019,7 @@ function entityPayload(record: DxfRecord, blockIds: ReadonlyMap<string, string>,
     case 'RAY': return { type: record.type, payload: { origin: point(record), direction: point(record, 11, 21, 31) } }
     case 'POINT': return { type: 'POINT', payload: { position: point(record) } }
     case 'CIRCLE': return { type: 'CIRCLE', payload: { center: point(record), radius: number(record, 40) } }
-    case 'ARC': return { type: 'ARC', payload: { center: point(record), radius: number(record, 40), startAngle: number(record, 50) * Math.PI / 180, endAngle: number(record, 51) * Math.PI / 180 } }
+    case 'ARC': return { type: 'ARC', payload: { center: point(record), radius: number(record, 40), startAngle: arcRadians(number(record, 50)), endAngle: arcRadians(number(record, 51)) } }
     case 'LWPOLYLINE': {
       const dxfFlags = number(record, 70, 0)
       lightweightPolylineFlags({ dxfFlags })
@@ -1406,7 +1410,8 @@ async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<K
         created = transaction._createImportedEntity(converted.type, { ...converted.payload, ...entityDrawingProperties(record, resources), layerId, ...(parentInsertId ? { parentInsertId } : {}) }, {
           ...(ownerId === undefined ? {} : { ownerId }),
           ...(handleAvailable ? { handle: sourceHandle } : {}),
-          source: { format: 'DXF', scope, entityIndex: index, originalHandle: sourceHandle || null },
+          source: { format: 'DXF', scope, entityIndex: index, originalHandle: sourceHandle || null,
+            ...(record.type === 'ARC' ? { arcDegrees: [number(record, 50), number(record, 51)] } : {}) },
         })
         occupiedHandles.add(created.handle)
         if (needsReferenceMap && sourceHandle) entityHandleIds.set(sourceHandle, entityHandleIds.has(sourceHandle) ? '' : created.id)
@@ -2385,9 +2390,11 @@ function emitEntity(
     emitSubclass(output, version, 'AcDbArc')
     // DXF ARC always travels counterclockwise around its extrusion normal.
     // Swap endpoints for a clockwise SDK arc to preserve its locus, not its complement.
-    const startAngle = p.clockwise ? p.endAngle : p.startAngle
-    const endAngle = p.clockwise ? p.startAngle : p.endAngle
-    emit(output, 50, Number(startAngle) * 180 / Math.PI); emit(output, 51, Number(endAngle) * 180 / Math.PI)
+    const angles = resources.arcAngles?.get(entity.handle)
+    const original = angles ? undefined : sourceArcDegrees(entity.source, Number(p.startAngle), Number(p.endAngle))
+    const start = angles?.[0] ?? original?.startAngleDegrees ?? arcDegrees(Number(p.startAngle))
+    const end = angles?.[1] ?? original?.endAngleDegrees ?? arcDegrees(Number(p.endAngle))
+    emit(output, 50, p.clockwise ? end : start); emit(output, 51, p.clockwise ? start : end)
   }
   else if (entity.type === 'ELLIPSE') { emitSubclass(output, version, 'AcDbEllipse'); emitPoint(output, p.center!); emitPoint(output, p.majorAxis!, 11); emit(output, 40, p.ratio); emit(output, 41, p.startParameter); emit(output, 42, p.endParameter) }
   else if (entity.type === 'SPLINE') {
@@ -2757,6 +2764,7 @@ function writeDXF(document: unknown, options: KJFileAdapterContext = {}): string
   const blocks = [...sourceBlocks, ...dimensionExports.blocks.map(block => block.record)]
   const blockNames = new Map(blocks.map(block => [block.id, block.name]))
   const resources: DxfExportResources = {
+    arcAngles: planArcExports(allEntities),
     objects,
     textStyleNames: new Map(textStyles.map(record => [record.id, record.name])),
     dimensionStyleNames: new Map(dimensionStyles.map(record => [record.id, record.name])),

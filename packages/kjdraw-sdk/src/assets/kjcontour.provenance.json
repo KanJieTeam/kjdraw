@@ -36,10 +36,10 @@
     "runtime/kjcore-rs/Cargo.toml": "0c9f4153046f58412cdb4e64e1d490859708df8498309ac09e4c8e5737c4b6c5",
     "runtime/kjcore-rs/Cargo.lock": "4459741374534bbb1e06beb0f51f96167b442fea290d354a0aa948b614dab074",
     "runtime/kjcore-rs/crates/kjcontour-wasm/Cargo.toml": "ef64300834b534b308527df2d486ae8cc4b747ce00002dab25c81b55179ddb02",
-    "runtime/kjcore-rs/crates/kjcontour-wasm/src/lib.rs": "c386a916ad9ac8d5835f7f4e79aa1a1e70e4902a0b4a57ddb1972c285fd28b0d",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/lib.rs": "b46513c9b783e66a7030abadd78d5fb6983a69abb6dfb48b57a904ae06bbca56",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement.rs": "eedf70a032afa8b49769e921ca7aa03f0c9311e17bd6cf06f30cdc46fb239c61",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement_span.rs": "0f5241f3f6770795b48057334cf92e25a82b3dda0f0e231690eacac8c13c97cc",
-    "runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement_events.rs": "3e8fcf49eaf9c32e667655a3824299c18b80bc16a84e040766336320e295a133",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement_events.rs": "d6916bdfb9029ef3912567c720334b328e7b193a014eee326e2f58aae4572ea5",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/chord.rs": "6a2a89bb47ef79e674878a223f727384360f717a6167a67461c3c5f54ffdd88d",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/disks.rs": "a41e0b5a7d942b0e3f703506d1c69100da59714ac30200e71891289147a06e53",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/disk_clip.rs": "5793172fe328aa6baeba4a2b5a94936d2bd446bb196017a5ffa642d8fdb3b404",
@@ -55,5 +55,5 @@
     "scripts/build-contour-wasm.mjs": "9adfa4810b87ef74afeb38a43e54833cad64af8539bf8d8f77d7b39c5cd34aa2"
   },
   "licensesSha256": "b50533042045984033d7e201333ca47f32181145d5da814166fccfb59aa92f1d",
-  "sha256": "2d82d4fab62c694a7d0fd4accb644264dc7f8cc70994ce29d3886cd20d7a6def"
+  "sha256": "eb536b92baa272e47542061ffbae0d15bb90143acd74b2ca4ddc2b0d2da2b9ce"
 }

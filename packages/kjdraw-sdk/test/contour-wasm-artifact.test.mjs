@@ -97,3 +97,19 @@ test('contour JSON ABI preserves f64 decimals and refuses cumulative frame error
   assert.equal(rounded.status, 1)
   assert.match(rounded.result.error, /Coordinate translation/)
 })
+
+test('unrounded event ABI rejects malformed and oversized results atomically and recovers', async () => {
+  const { eventRunner } = await import('../src/geometry/contour-wasm.js')
+  const run = await eventRunner({ wasmBytes: bytes })
+  const t = Number.MIN_VALUE
+  const edges = [[-1,t,t,1,0],[t,-1,t,-t,1]]
+  const refused = code => error => error.details?.status === 'refused' && error.details.code === code
+  assert.throws(() => run({ edges: [[0,0,0,0,0]], pairs: [] }), refused('invalid_input'))
+  assert.throws(() => run({ edges, pairs: [[0,1],[0,2]] }), refused('invalid_input'))
+  const query = { edges, pairs: [[0,1]] }
+  const normal = run(query)
+  assert.equal(normal.length, 1)
+  assert.equal(normal[0].length, 1)
+  assert.throws(() => run({ edges, pairs: Array(1024).fill([0,1]) }), refused('unsupported_geometry'))
+  assert.deepEqual(run(query), normal)
+})

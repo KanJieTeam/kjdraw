@@ -44,7 +44,7 @@ const same = (a: Point, b: Point) => a.x === b.x && a.y === b.y
 
 // Lift each finite coordinate directly from its binary64 representation.
 // A common power of two then puts every endpoint on the same integer grid.
-function dyadic(value: number): [bigint, number] {
+export function dyadic(value: number): [bigint, number] {
   if (value === 0) return [0n, 0]
   const data = new DataView(new ArrayBuffer(8))
   data.setFloat64(0, Math.abs(value))

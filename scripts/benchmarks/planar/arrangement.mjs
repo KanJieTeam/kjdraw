@@ -13,7 +13,7 @@ const hash=data=>createHash('sha256').update(data).digest('hex')
 const fileHash=file=>hash(readFileSync(file))
 const lines=rows=>rows.map(r=>JSON.stringify(r)+'\n').join('')
 
-function references(exe,fixtures) {
+export function references(exe,fixtures) {
   const inputs=[...new Map(fixtures.map(f=>[f.oracle.id,f])).values()]
   const invoke=requests=>{
     const p=spawnSync(exe,[],{input:lines(requests),encoding:'utf8',timeout:120000,

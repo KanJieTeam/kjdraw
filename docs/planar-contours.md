@@ -248,7 +248,7 @@ Sources must have the same owner and drawing style and a visible, thawed,
 unlocked layer. Non-XY geometry, open contours, self intersections, fitted
 polylines and degenerate segments are refused before a commit.
 
-The public API bounds requests to 64 rings and 4096 total vertices, and results
+The rounded contour API bounds requests to 64 rings and 4096 total vertices, and results
 to 256 rings and 32768 total vertices,
 coordinates and distances to absolute value `1e9`, and bulges to `1e6`.
 Nonzero bulges with absolute value below `1e-8` are refused because the pinned
@@ -403,6 +403,542 @@ separately. An exact file round trip cannot establish that the source
 operation was geometrically correct. This helper creates no objects in
 the active document.
 
+## Preserve intersections before rounding
+
+The research checkout exposes `computeAlgebraicBoolean` for two simple
+closed XY rings. It returns the directed boundary of the regularized
+union, intersection or difference. A point contact alone has empty
+intersection. Either input winding is accepted.
+
+```ts
+import { computeAlgebraicBoolean } from '@kanjieteam/kjdraw'
+
+const x = 99_000_000
+const y = 0.125 - 2 ** -56
+const ring = (points: number[][]) => ({
+  closed: true as const,
+  vertices: points.map(([a, b, bulge = 0]) => ({
+    point: [a, b, 0] as [number, number, number], bulge,
+  })),
+})
+const result = await computeAlgebraicBoolean({
+  operation: 'intersection',
+  contours: [
+    ring([[x - 0.125, 0, -1], [x + 0.125, 0]]),
+    ring([[x - 1, y], [x + 1, y], [x + 1, 0.25], [x - 1, 0.25]]),
+  ],
+})
+console.log(result.loops.length, result.points.length) // 1 2
+```
+
+The two endpoints of this cap round to the same binary64 point.
+Keep the entire JSON graph, including its original `sources`.
+Each point stores six decimal integer strings. Multiply both coordinates
+`(x + u √r) / w` and `(y + v √r) / w` by `2 ** result.exponent`.
+Use integer or algebraic arithmetic when comparing these expressions.
+Different expressions can encode the same number.
+
+A loop lists indices into `edges`. Each edge goes from point `from` to
+point `to` on the outgoing line or arc at
+`sources[ring].vertices[index]`. Traverse that interval backwards when
+`reverse` is true. Material lies to the left. A true value in `holes`
+marks a clockwise walk. Counting such walks can miss a void bounded
+jointly by touching exterior loops.
+
+The solver uses the exact supplied binary64 values. The usual request
+validation still applies, including the tolerance range, but tolerance
+never merges distinct vertices. The algebraic limits are 131,072 input
+edges and 131,072 spans after splitting, including repeated uses.
+The pair filter and [cut scheduling](#scheduling-repeated-contacts)
+apply to both networks and closed arrangements. At each
+connected component the solver measures the winding of the original
+operands, then propagates it across incident intervals. Only the
+current vertex needs its angular ordering in memory.
+Self-intersection, overlapping edges within one ring, an
+unsupported backend or an exhausted work budget can cause rejection.
+Use the matching WASM asset. This graph has no document, DXF or
+offset conversion contract. The offline checks and reproduction
+commands are in [the algebraic boundary benchmark](../scripts/benchmarks/planar/algebraic-boundary.md).
+
+### Self-intersections, holes and chained operations
+
+Use `computeAlgebraicRegion` when an operand contains several closed
+walks or a walk can cross or retrace itself. Each operand declares
+one fill rule for all its contours. `evenodd` fills cells with an odd
+winding number. `nonzero` fills any cell with nonzero winding.
+For example, a circle traced twice in the same direction is empty
+under the first rule and filled under the second. An empty contour
+list denotes the empty set. A zero-length straight edge has no
+winding and is skipped without renumbering later source edges.
+Coincident endpoints with nonzero bulge are ambiguous and rejected.
+The two-simple-ring API retains its stricter input validation.
+
+```ts
+import {
+  computeAlgebraicRegion, computeAlgebraicSequence, type KJRegionOperand,
+} from '@kanjieteam/kjdraw'
+
+function disk(radius: number) {
+  return {
+    closed: true as const,
+    vertices: [-radius, radius].map(x => ({
+      point: [x, 0, 0] as const, bulge: 1,
+    })),
+  }
+}
+const plate: KJRegionOperand = {
+  fillRule: 'evenodd', contours: [disk(20), disk(12)],
+}
+const boss: KJRegionOperand = {
+  fillRule: 'nonzero', contours: [disk(8)],
+}
+const bore: KJRegionOperand = {
+  fillRule: 'nonzero', contours: [disk(3)],
+}
+const first = await computeAlgebraicRegion({
+  operation: 'union', operands: [plate, boss],
+})
+const result = await computeAlgebraicSequence({
+  operands: [plate, boss, bore],
+  steps: [
+    { operation: 'union', left: 0, right: 1 },
+    { operation: 'difference', left: 3, right: 2 },
+  ],
+})
+console.log(first.loops.length, result.loops.length) // 3 4
+```
+
+Both functions accept `union`, `intersection`, `difference` and `xor`.
+A sequence holds 1 to 256 operands and 1 to 1,024 instructions.
+Indices start at zero. Each instruction appends its result to the
+value table and can read any earlier entry. The final instruction
+determines the boundary. Save the request as JSON to replay or extend
+the program without passing any rounded output geometry back in.
+
+The kernel partitions the original curves once. It evaluates every
+instruction on each side of an open span, keeping the span only when
+its final incident cells disagree. Shared spans appear once. At a
+junction, tangent direction and signed curvature order the outgoing
+branches. Contact points may be shared by distinct simple loops.
+All source intersections may subdivide a surviving edge, even when
+a later operation removes one of its incident curves.
+
+The region and sequence schemas are `kjdraw.algebraic-region.v1`
+and `kjdraw.algebraic-sequence.v1`. They share the point, edge and
+loop encoding above. Each operand's `count` selects the next group
+of rings in `sources`. The same combined edge, pair and subdivision
+budgets apply to the entire request. Identical directed or reversed
+source intervals can share an intersection computation. Every use
+contributes independently to its operand before the fill rule is
+applied, even if opposite uses cancel. Intermediate Boolean values are
+internal to the program. The API returns the final graph only.
+
+### Open line and arc networks
+
+Use `computeAlgebraicNetwork` for loose segments with no assumed
+closure or filling convention. In this example a line crosses a
+circle. The two tails belong to the unbounded face.
+
+```ts
+import { computeAlgebraicNetwork } from '@kanjieteam/kjdraw'
+
+const network = await computeAlgebraicNetwork([
+  { start: [-5, 0, 0], end: [5, 0, 0], bulge: 1 },
+  { start: [5, 0, 0], end: [-5, 0, 0], bulge: 1 },
+  { start: [0, -8, 0], end: [0, 8, 0], bulge: 0 },
+])
+console.log(network.faces.length - 1) // 2 bounded faces
+```
+
+A single span has two distinct XY endpoints and a signed bulge.
+Use zero for a line. Every intersection and source endpoint is a
+vertex. A coincident interval has one geometric edge with a list
+of uses. Each use records the source index and whether the source
+direction opposes the edge.
+
+In `kjdraw.algebraic-network.v1`, walk entry `2*i` follows edge
+`i` and `2*i + 1` goes backwards. Every directed half-edge occurs
+once, with its face on the left. The unbounded face has index zero
+and a null shell. Other shells and all entries in `holes` are
+indices into `walks`. A hole entry represents an inner boundary
+component. A detached tree also has such a walk and removes no area.
+Bridges can appear twice in one walk and a contact vertex can recur.
+These walks describe face incidence. Use the closed-walk Boolean
+interfaces for filled, simple output rings.
+
+A network accepts 131,072 input spans and
+131,072 spans after splitting. A connected component projects to an
+interval. Face assignment starts with direct sections.
+The solver takes the earliest right endpoint among unseen components
+and cuts through the open slab immediately on its left. Every component
+crossing that slab contributes its walks in the same pass. One visit
+slices a source once and may yield multiple contacts.
+A binary search in exact parameter order locates each
+hit in its retained interval. Gaps can occur where another source
+owns a coincident interval. A rotated scan covers vertical components.
+The face walks retain both directions of every bridge. Holes are
+listed in ascending walk order.
+
+If direct sections would exceed 4,096 visits plus three per geometric
+edge, the remaining components use an interval index. Each takes its
+first open slab from the left. Queries with the same left endpoint
+use the same exact rational section. The lowest crossing of a component
+has its exterior walk immediately below. The nearest lower crossing
+of any component gives the walk bounding that same gap from below.
+With no lower crossing the gap belongs to the unbounded face.
+
+An exterior-to-exterior link goes to a component that began earlier
+or crosses lower in the same first slab. This strict order excludes
+cycles. A vertical wire cannot enclose a face. A second scan rotates
+the axes to attach these wires, including already classified components
+in the search.
+
+The index splits each source projection at retained endpoints and
+support extrema. Inside each open interval the active branches are
+fixed and their vertical order cannot change without an intersection.
+A circular source can have two branches in one slab. Each branch
+keeps its own crossing direction. The solver sorts at a representative
+section and recomputes heights at the query section for binary search.
+This replaces the former 16 million visit refusal.
+
+The open network interface rejects
+isolated points and zero-length curves.
+
+### Scheduling repeated contacts
+
+The pair filter uses integer comparisons. Lines on one strict side
+of a support line cannot intersect. Two non-collinear segments
+sharing an endpoint need no additional cut. Disjoint support circles
+and strictly nested circles can be removed from the event queue.
+For a subtree of center-based circles and arcs, a box bounds the
+centers, and an interval bounds the radii. A query circle cannot
+touch any of these supports if the largest possible center distance
+is strictly smaller than the smallest possible radius difference.
+Equality still goes through the contact tests. This filter never
+removes curves from face or winding queries.
+
+For distinct complete circles tangent away from the diameter, the
+contact direction from each center is the center difference divided
+by a signed sum or difference of radii. Each half remembers one
+scheduled direction. A later pair can be skipped only if both
+halves already have that contact scheduled. The cache is local
+to the partition. Angle trims still use full angular comparisons.
+For lines, exact segment parameters exclude roots outside either
+segment. A repeated interior crossing needs no new event only when
+both parameters have already been scheduled on the respective
+segments. Endpoint contacts, overlaps and self-intersections within
+a simple ring still go through the ordinary checks. The box search
+itself can still visit quadratically many pairs.
+
+For a segment and arc, the signed power of each endpoint and the
+minimum of the quadratic along the segment can exclude contact.
+An endpoint on the arc does not rule out a second root. Two different
+circles through the same chord endpoints have no further intersections.
+When a vertex pair admits multiple arcs, a reduced rational center and
+the traversal direction relative to that chord distinguish the spans.
+
+For large sets of concurrent lines, a deterministic sample proposes a
+junction. An exact support and segment test admits at most one line
+per unoriented direction. Every pair in that set has the same unique
+intersection. Interior segments are paired for native construction,
+with a distinct witness for an odd final segment. Shared endpoints
+need no new vertex. The ordinary search still covers every pair
+involving a nonmember, including collinear copies. This optimization
+is disabled for simple-ring validation. Missing a junction in the
+sample can increase work but cannot suppress contacts. General
+overlapping boxes can still require quadratic work.
+
+For a family of circles sharing a radical axis, divide the implicit
+equations by their positive leading coefficients. Each differs from
+an anchor by a multiple of the same linear equation. Every distinct
+pair therefore has the same zero, one or two possible contacts.
+The solver checks proportionality with integer products. At each
+root the actual chord and angle ranges decide which arcs can meet.
+Every required interior cut has a witness on a different support.
+Equal supports still undergo ordinary overlap checks. At most eight
+spans on each support join the shortcut. Further copies and outliers
+stay in the full search. This may change the numerator or radical
+encoding of a point while preserving its exact coordinates.
+
+The old 250,000 candidate-pair limit has been removed for these
+algebraic interfaces. The solver starts with ordinary WASM batches.
+If processed pairs outnumber subdivisions by at least 4,096 at a
+batch boundary, the solver switches to reserving distinct cuts in
+source order by exact coordinate comparison. A pair must then add a
+new cut to enter the native queue. The native results must reproduce
+the reservations before any faces can be returned. Self-intersections
+of simple rings and overlaps are still checked before deduplication.
+
+For a fixed support circle, its intersection with a second circle
+lies on their radical axis. A repeated axis can skip a pair only
+after all applicable roots have been accounted for on **both**
+sources. Each trimmed interval has its own record. A different
+half of the same circle does not inherit that record.
+
+### Center and angle ARC networks
+
+A center-based ARC can meet a line exactly at a seam. This right
+semicircle and the horizontal axis meet only at (5, 0).
+
+```ts
+import {
+  computeAlgebraicNetwork, createKJDrawSDK, previewAlgebraicNetwork,
+  type KJNetworkArc, type KJNetworkCurve,
+} from '@kanjieteam/kjdraw'
+
+const arc: KJNetworkArc = {
+  center: [0, 0, 0], radius: 5, clockwise: false,
+  startAngle: -Math.PI / 2, endAngle: Math.PI / 2,
+}
+const line: KJNetworkCurve = { start: [-6, 0, 0], end: [6, 0, 0], bulge: 0 }
+const graph = await computeAlgebraicNetwork([arc, line])
+console.log(graph.points.length, graph.edges.length) // 5 4
+
+const doc = createKJDrawSDK().createDocument({ units: 'millimeter' })
+await doc.transact('Add an arc and axis', tx => {
+  tx.createEntity('ARC', { ...arc, center: [...arc.center] }, { id: 'right' })
+  tx.createEntity('LINE', { start: [...line.start], end: [...line.end] }, { id: 'axis' })
+})
+const result = await previewAlgebraicNetwork(doc, {
+  expectedRevision: doc.revision, ids: ['right', 'axis'],
+})
+console.log(result.sourceIds, result.graph.angleBounds?.[0].startExact) // ['right', 'axis'] true
+```
+
+`previewAlgebraicNetwork` reads live XY LINE, ARC, CIRCLE and
+zero-width LWPOLYLINE or ordinary 2D POLYLINE entities with a common
+owner. The legacy form covers DXF R12 output. Widths, fitted or 3D
+vertex flags and non-XY geometry are rejected. Each edge use
+refers to a graph source. Look up that index in `sourceIds` and
+`segmentIndices` to recover the drawing ID and outgoing polyline
+vertex. Standalone entities use segment zero. The preview checks
+the revision before and after construction. It never writes curves.
+
+The angular convention matters near contact. In SDK radians one turn is exactly
+the binary64 value `2 * Math.PI`. The angle-to-turn ratio is taken
+before reduction modulo one. A clockwise arc follows decreasing
+angles. The SDK input requires an explicit direction. A drawing ARC
+without a direction flag follows the DXF counterclockwise convention.
+Equal phases are invalid. Supply a circle for a whole turn.
+Under the radian convention, an endpoint can lie on a distinct
+supporting line or circle only at a multiple of one eighth of a turn.
+
+An imported DXF ARC also records the binary64 degrees in source
+metadata. Preview and export reuse each original angle while its
+conversion still equals the current radian value. Editing one endpoint
+leaves the other intact. Ordinary octants in the first positive or
+negative turn need no extra fields in the graph.
+
+For an edited endpoint without a matching source angle, DXF export
+first checks whether its turn fraction has a binary64 degree value.
+For example, `9 * Math.PI / 8` maps to 202.5° exactly. Multiplying by
+180 before division can emit 202.49999999999997° and disconnect
+two arcs. The exact conversion also handles subnormals and reduces
+the angle by whole turns if the degree result would overflow.
+
+A network ARC can supply `startAngleDegrees` or `endAngleDegrees`
+alongside the required SDK radians. Each degree value must convert to
+the supplied radian value using `degrees * Math.PI / 180` (reduce the
+degree value modulo 360 first if the multiplication would overflow).
+The solver uses the exact degree fraction of 360 for that endpoint.
+A 30° endpoint of a radius-two circle at the origin is then exactly
+(√3, 1). A segment at y = 1 can meet it without a gap or a short
+extra edge. A bare `Math.PI / 6` is a different turn fraction. The
+solver never infers an intended degree value from nearby radians.
+
+These guarantees concern imported binary64 inputs. Arbitrary decimal
+text can already have lost precision during conversion to binary64.
+For other radian endpoints the [DXF writer](#native-arc-angle-writeback)
+preserves circular order against supported geometry. Exact coordinate
+equality is not guaranteed. Recheck the topology after external editing.
+See the [proof and its assumptions](../scripts/benchmarks/planar/phase-contact.md).
+This does not bound the distance to a nearby contact.
+
+Each ARC occupies one to three directed intervals split only at the
+horizontal diameter before processing contacts. The `half` field
+uses the circle numbering below. Opposite or repeated spans can share
+a geometric edge. All input uses and directions survive coalescing.
+Both 131,072-span limits include copies. Signed winding counts use
+32-bit integers. The absolute count cannot exceed the number of uses.
+Arcs on one supporting circle share a table of exact angular phases.
+On each semicircle, the solver orders the distinct tips and checks
+that consecutive coordinate enclosures are disjoint. It inserts only
+the cuts between the two endpoints of each interval. Those arcs need
+no further pairwise tests against each other. Contacts with other
+supports and coincident point/bulge spans are still tested.
+
+For every occupied ARC semicircle, a preliminary search checks the
+ordering of its approximate tips against other supporting circles.
+An intersection can still require refinement even when the second
+arc ends before the contact. The search is directional. A semicircle
+with only exact tips remains a candidate for other tips. A detected
+coaxial family shares this check at its common roots.
+
+Let B contain all the proxy enclosures for one half, C contain the
+centers in a candidate subtree and [s,l] contain their radii. Compute
+an interval for each component of C − B. The sum of the minimum
+squares of these intervals bounds squared distance from below, and
+the sum of the maximum squares bounds it from above. Discard the
+subtree only if the lower bound exceeds l² or the upper bound is
+below s². All bounds use integers on the same grid. At a surviving
+leaf, intersect the two full supporting circles and compare contacts
+on both occupied halves against the sorted tip enclosures by binary
+search. Equal bounds remain candidates.
+
+The candidate tree then uses boxes for the individual trims. Both
+ends are rounded outward on an integer grid with 64 extra fractional
+bits. Each approximate endpoint contributes its own certified
+displacement bound. A tip near a quadrant boundary can have higher
+precision than the rest of its support. Each horizontal
+semicircle is monotone in x. The only possible interior y extremum
+lies on the vertical diameter, so a box spanning the center abscissa
+also includes that extremum. Boxes can exclude pairs only when
+strictly disjoint. The refinement of this grid is a search optimization
+and has no effect on the representation of the returned points.
+
+Read `angleBounds` alongside `points`. There is one entry per angular
+source, with vertex indices `start` and `end` in source traversal order.
+Multiples of 45° or 30° have exact vertices under the degree convention.
+Radian inputs retain exact eighth turns. For other angles,
+the graph stores a rational point on the original support circle.
+Its displacement from the angular endpoint is bounded by
+`radius * 2^(3 - bits)` in drawing units. Keep this as a power of two
+when the bound would underflow in binary64. When both endpoints are approximate
+and require different precisions, the optional `startBits` and
+`endBits` fields give their individual bounds under the same formula.
+In that case `bits` is the smaller value, safe for either endpoint.
+The two exactness flags refer to angular endpoints only. Intersections of distinct supports
+still use unrounded algebraic coordinates.
+
+Isolation starts at 96 bits and doubles up to 6,144 bits. A tip
+near a quadrant boundary can refine independently. If an external
+contact is ambiguous, the solver requests more precision for the
+affected phase on its supporting circle. Forward and reversed uses
+of that endpoint share the same rational witness. Other phases on
+the circle can retain their original precision. The optional endpoint
+fields distinguish a refined start from an unchanged end, and vice versa.
+
+On a retry a separate search collects other ambiguous comparisons
+against ARC supports, line segments, disks and bulge arcs. Coincident
+supports contribute their endpoints. These queries schedule refinements
+only. The next pass repeats every order check. Each precision request
+can double at most six times. A trim is accepted only when its order
+relative to nearby events is resolved.
+An inconclusive order raises `precision_exhausted`. This contract
+applies to both network APIs. The original region API accepts
+closed point/bulge walks and complete circles. Exporting an angular
+witness as a rounded vertex requires separate validation.
+
+### Boolean regions from closed curve networks
+
+Use `computeAlgebraicNetworkRegion` to combine LINE, bulge, CIRCLE
+and center-based ARC sources without first rounding ARC endpoints
+to polyline vertices. The following two arcs and one line enclose
+the upper half of a disk. A circular cutout is tangent to its diameter.
+
+```ts
+import { computeAlgebraicNetworkRegion } from '@kanjieteam/kjdraw'
+
+const disk = { center: [0, 0, 0], radius: 4, clockwise: false } as const
+const result = await computeAlgebraicNetworkRegion({
+  operation: 'difference',
+  operands: [
+    { fillRule: 'nonzero', curves: [
+      { ...disk, startAngle: 0, endAngle: 0.7 },
+      { start: [-4, 0, 0], end: [4, 0, 0], bulge: 0 },
+      { ...disk, startAngle: 0.7, endAngle: Math.PI },
+    ] },
+    { fillRule: 'evenodd', curves: [
+      { center: [0, 1, 0], radius: 1, clockwise: false },
+    ] },
+  ],
+})
+console.log(result.filledFaces.length, result.loops.length) // 1 2
+```
+
+Each operand may be empty or contain several unordered directed
+cycles. At every vertex, incoming and outgoing counts must balance
+**for each operand**, even with the even-odd rule. A gap of one
+representable angle is enough to break closure. No snapping is implied.
+As in a closed polyline, an exactly zero-length straight segment
+keeps its source index but adds no vertex or edge. A zero-length
+circular chord remains invalid. The loose network API rejects both.
+Opposite uses cancel. Traversing a ring twice fills it under nonzero
+winding and leaves it empty under even-odd parity.
+
+The network retains both operands in input order. The sorted
+`filledFaces` list selects cells of `result.network.faces` for union,
+intersection, difference or xor. Loops reference directed network
+edges with the selected area on their left. For a code `d`, look up
+`network.edges[d >> 1]` and reverse it if `d & 1` is set. Interior
+seams disappear from the boundary. A repeated vertex splits the
+walk into simple loops, including at tangencies. The same angle
+bounds and resource limits apply as for an open network. Rounded
+DXF output requires independent validation.
+
+### Exact circles and drawing previews
+
+For a small circle far from the origin, adding the radius to the center
+can lose the entire feature. Pass the original center, positive radius
+and an explicit direction to the region, sequence or network API.
+In this example both horizontal endpoints of the outer circle would
+round to the corresponding endpoints of the inner circle.
+
+```ts
+import {
+  computeAlgebraicNetwork, computeAlgebraicRegion, createKJDrawSDK,
+  previewAlgebraicRegion, type KJAlgebraicCircle,
+} from '@kanjieteam/kjdraw'
+
+const outer: KJAlgebraicCircle = {
+  center: [99_000_000, 99_000_000, 0], radius: 1 + 2 ** -28, clockwise: false,
+}
+const inner = { ...outer, radius: 1 }
+const region = await computeAlgebraicRegion({
+  operation: 'difference',
+  operands: [
+    { fillRule: 'nonzero', contours: [outer] },
+    { fillRule: 'evenodd', contours: [inner] },
+  ],
+})
+const network = await computeAlgebraicNetwork([outer, inner])
+console.log(region.loops.length, network.faces.length) // 2 3
+
+const sdk = createKJDrawSDK()
+const doc = sdk.createDocument({ units: 'millimeter' })
+await doc.transact('Add concentric circles', tx => {
+  for (const [id, { center, radius }] of [['a', outer], ['b', inner]] as const) {
+    tx.createEntity('CIRCLE', { center: [...center], radius }, { id })
+  }
+})
+const preview = await previewAlgebraicRegion(doc, {
+  expectedRevision: doc.revision,
+  operation: 'difference',
+  operands: [
+    { fillRule: 'nonzero', ids: ['a'] },
+    { fillRule: 'evenodd', ids: ['b'] },
+  ],
+})
+console.log(preview.sourceIds, preview.graph.loops.length) // ['a', 'b'] 2
+```
+
+The XY center and radius use the supplied binary64 values, each
+bounded in magnitude by 1e9. The kernel forms both seams on the
+integer grid. Each circle counts as two spans. In a region edge,
+`index` 0 runs from the left seam to the right and 1 returns to the
+left. Each half has bulge −1 for clockwise and +1 otherwise. Apply
+`reverse` afterwards. Network uses identify a circle by `source` and
+the same half by `half`. A line or bulge arc has no `half` field.
+
+The preview reads live XY circles and closed zero-width lightweight
+polylines from one owner. Drawing circles are counterclockwise. IDs
+must be distinct inside each selection. The same ID may occur in
+both operands. The preview checks the drawing revision twice and
+returns the source IDs in operand order. A graph is read-only.
+The ordinary edit API still rejects Boolean writes that require
+rounding a circle's endpoints. This example establishes no DXF
+round-trip guarantee.
+
 ## Exact Boolean certificates
 
 ```ts
@@ -436,8 +972,9 @@ circle coefficients from each signed bulge. Circle extrema and actual
 intersections add quadratic algebraic slab endpoints. The chord side
 distinguishes major and minor spans. Sign comparisons isolate a radical
 before squaring, and integer square-root bounds isolate a rational probe
-inside each slab. The checker declines if 16,384 fractional bits do not
-separate the endpoints. It rejects self-intersections and coincident
+inside each slab. When the first filters overlap, the solver
+derives a sufficient precision from the coefficients of the two
+quadratic endpoints. It rejects self-intersections and coincident
 output seams. It does not require identical splits at isolated contacts.
 For example, intersecting the radius-five disk centered at the origin with
 a box spanning x = ±6 and y = 3 to 6 gives a cap from (−4,3) to (4,3)
@@ -481,3 +1018,52 @@ A cell charges its edge and crossing counts against a budget of 131,072.
 Missing witnesses, an empty result or exhausting the budget omit the
 entire band. Area bounds remain available independently. These bounds
 do not give a Hausdorff distance or rule out missing holes.
+
+## Native ARC angle writeback
+
+The ASCII DXF writer keeps unchanged degree fields and exactly convertible
+radian fields fixed. It plans the other angles per owner and supporting
+circle before emitting group codes 50 and 51. Clockwise arcs exchange
+the two fields. No private data or extra DXF extension is needed to
+recover the chosen angular order.
+
+The planner works on the signed half-turn interval to get the finest
+available binary64 spacing. Equal input phases share a value. Distinct
+phases must stay strictly ordered relative to each other, fixed endpoints
+and the horizontal diameter. It first reserves the other eighth and
+twelfth turns too. An unoccupied direction is available on a second pass
+if required. Open intervals that contain too few degree values fail with
+`precision_exhausted`. Through the SDK adapter wrapper this diagnostic
+is available on the underlying error.
+
+For native planar lines, circles, ARC and straight or bulged segments
+of ordinary 2D polylines, the planner also checks the actual support
+contacts in the same owner space. A spatial index with outward bounds
+keeps possible neighbors. Exact line or circle intersections split the
+unit semicircle into open intervals. Their algebraic x coordinates
+give a monotone order on each half. A radian tip without a dyadic degree
+image cannot be exactly on a different support under the
+[phase assumptions](../scripts/benchmarks/planar/phase-contact.md).
+The exported endpoint must stay in the same open interval. An
+ambiguous comparison gets more precision, up to 6,144 bits.
+
+If assuming an entire neighboring circle prevents export, a retry
+checks its trimmed arcs. It uses the final angles of previously
+planned circles and the input angles of later circles. This prevents
+two independently moving ends from both crossing an inactive root.
+If a trim-aware choice blocks another circle, the planner discards
+the tentative choices and prioritizes blocked circles on the next
+pass. Each circle gets promoted at most once. This bounded search
+does not exhaust all joint assignments.
+A dense group may first test an enclosure of the provisional endpoint
+motion. Any possible hit sends the whole group through exact contact
+checks. The projection and refusal cases have
+[executable examples](../tests/planar-arc-writeback.spec.mjs).
+
+This check applies to native model geometry written as individual
+entities. It does not resolve transformed INSERT contents, splines,
+ellipse arcs, spatial extrusion, widths, unrelated owners, or external
+software rewriting the emitted numbers. A refusal concerns this fixed
+support and endpoint policy. It does not prove that an alternative
+drawing representation is impossible. Densely intersecting support
+families can still require quadratic work.
