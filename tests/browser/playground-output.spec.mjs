@@ -1,3 +1,4 @@
+import { printSnapshotPdf } from './print-snapshot.mjs'
 import { test, expect } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 
@@ -130,7 +131,7 @@ test('main editor opens a vector print preview and prints only from its explicit
   expect(await popup.locator('.kj-print-sheet').evaluate(e=>e.getBoundingClientRect().width)).toBeCloseTo(420*96/25.4, 1)
   await popup.locator('#kj-print-action').click()
   await expect.poll(()=>page.evaluate(()=>window.previewPrints)).toBe(1)
-  const bytes = await popup.pdf({ preferCSSPageSize:true, printBackground:true })
+  const bytes = await printSnapshotPdf(popup, { preferCSSPageSize:true, printBackground:true })
   expect(bytes.subarray(0,4).toString()).toBe('%PDF')
   await closePrintPreview(popup)
   await expect.poll(()=>popup.isClosed()).toBe(true)

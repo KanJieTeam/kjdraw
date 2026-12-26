@@ -207,8 +207,25 @@ for (const protocol of ['JSON', 'SSE']) {
     await expect(page.getByTestId('drawing-result').locator('.proposal-tag')).toHaveText('Applied')
     await expect(page.getByTestId('chat-send')).toBeEnabled()
     const approved = await savedDrawing(page, sdk), after = objects(approved.document), targetIds = new Set(original.map(entity => entity.id))
-    const target = hatchPatternFromCatalog(KJDRAW_GEOLOGY_HATCH_PATTERN_CATALOG, destinationName)
+    // PAT rotates line offsets with sin/cos. Firefox and V8 can differ by
+    // one ULP there. Require exact approval/persistence in the browser's
+    // native representation, and cross-check the catalog against Node.
+    const target = await page.evaluate(async name => {
+      const { hatchPatternFromCatalog, KJDRAW_GEOLOGY_HATCH_PATTERN_CATALOG } = await import('/packages/kjdraw-sdk/src/index.js')
+      return hatchPatternFromCatalog(KJDRAW_GEOLOGY_HATCH_PATTERN_CATALOG, name)
+    }, destinationName)
+    const reference = hatchPatternFromCatalog(KJDRAW_GEOLOGY_HATCH_PATTERN_CATALOG, destinationName)
     expect(target.patternLines).toHaveLength(4)
+    expect(reference.patternLines).toHaveLength(4)
+    for (const [i, line] of reference.patternLines.entries()) {
+      const { offset, ...rest } = target.patternLines[i]
+      expect({ ...rest, offset: line.offset }).toEqual(line)
+      expect(offset).toHaveLength(2)
+      for (const [axis, value] of line.offset.entries()) {
+        const ulp = value === 0 ? 0 : 2 ** (Math.floor(Math.log2(Math.abs(value))) - 52)
+        expect(Math.abs(offset[axis] - value)).toBeLessThanOrEqual(ulp)
+      }
+    }
     for (const old of original) {
       const changed = approved.document.getObject(old.id)
       expect(changed).toMatchObject({ id: old.id, handle: old.handle, ownerId: old.ownerId, type: old.type })

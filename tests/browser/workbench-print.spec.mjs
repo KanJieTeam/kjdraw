@@ -1,3 +1,4 @@
+import { printSnapshotPdf } from './print-snapshot.mjs'
 import {test,expect} from '@playwright/test'
 import {mkdir,writeFile} from 'node:fs/promises'
 import {spawnSync} from 'node:child_process'
@@ -49,7 +50,7 @@ test('workbench Print opens a real vector A3 PDF with extractable Chinese and ex
   expect(await popup.evaluate(()=>({opener:window.opener,attacked:window.attacked===true,scriptCount:document.scripts.length,svg:!!document.querySelector('svg'),note:getComputedStyle(document.querySelector('.kj-print-note')).display}))).toEqual({opener:null,attacked:false,scriptCount:0,svg:true,note:'block'})
   await expect(popup.locator('.kj-print-note')).toContainText('100%')
   await mkdir('.cache/print-export',{recursive:true})
-  const pdf=await popup.pdf({path:'.cache/print-export/workbench-a3.pdf',preferCSSPageSize:true,printBackground:true,displayHeaderFooter:false,scale:1})
+  const pdf=await printSnapshotPdf(popup, {path:'.cache/print-export/workbench-a3.pdf',preferCSSPageSize:true,printBackground:true,displayHeaderFooter:false,scale:1})
   await testInfo.attach('actual-workbench-vector-pdf',{body:pdf,contentType:'application/pdf'})
   const script=String.raw`
 import json,math,sys,unicodedata
