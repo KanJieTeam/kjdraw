@@ -1,8 +1,8 @@
 {
   "schema": "com.kanjie.kjdraw.api-search-index@1",
   "package": "@kanjieteam/kjdraw",
-  "version": "1.1.1",
-  "sourceDigest": "sha256:3377d32d5315e9cd8d40f0691e1fd1cecbfc4c74fde3923ac437ddca13668691",
+  "version": "1.2.0",
+  "sourceDigest": "sha256:bacb98d3094824d746d68ca587f2241131588ad2906c21ebe431da639b50fa73",
   "entries": [
     {
       "name": "KJPlanarBoundary",
@@ -157,6 +157,22 @@
       "summary": "export declare function computeAlgebraicSequence(input: KJAlgebraicSequenceRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicSequence>;"
     },
     {
+      "name": "computePlanarContourApproximation",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-function-computeplanarcontourapproximation",
+      "anchor": "planar-contours-function-computeplanarcontourapproximation",
+      "summary": "export declare function computePlanarContourApproximation(input: KJPlanarContourRequest, options?: KJPlanarApproximationOptions): Promise<KJPlanarApproximation>;"
+    },
+    {
+      "name": "computePlanarContourFrame",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-function-computeplanarcontourframe",
+      "anchor": "planar-contours-function-computeplanarcontourframe",
+      "summary": "export declare function computePlanarContourFrame(input: KJPlanarContourRequest, options?: KJContourBackendOptions): Promise<KJPlanarFrameResult>;"
+    },
+    {
       "name": "computePlanarContours",
       "kind": "function",
       "module": "@kanjieteam/kjdraw/planar-contours",
@@ -179,6 +195,22 @@
       "href": "./api/reference/#planar-contours-type-default",
       "anchor": "planar-contours-type-default",
       "summary": "export type { KJNetworkOperand, KJNetworkRegionRequest, KJAlgebraicNetworkRegion, KJAlgebraicCircle, KJRegionSource, KJNetworkSource, KJNetworkUse, KJNetworkArc, KJArcEndpointBounds, KJAlgebraicNetwork, KJNetworkCurve, K"
+    },
+    {
+      "name": "exportPlanarContourApproximation",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-function-exportplanarcontourapproximation",
+      "anchor": "planar-contours-function-exportplanarcontourapproximation",
+      "summary": "export declare function exportPlanarContourApproximation(input: KJPlanarContourRequest, format: KJPlanarApproximationFormat, units: string, options?: KJPlanarApproximationOptions): Promise<KJPlanarApproximationExport>;"
+    },
+    {
+      "name": "exportPlanarContourFrame",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-function-exportplanarcontourframe",
+      "anchor": "planar-contours-function-exportplanarcontourframe",
+      "summary": "export declare function exportPlanarContourFrame(input: KJPlanarContourRequest, format: KJPlanarContourFileFormat, units: string, options?: KJContourBackendOptions): Promise<KJPlanarFrameExport>;"
     },
     {
       "name": "KJAlgebraicPreview",
@@ -213,6 +245,30 @@
       "summary": "export interface KJNetworkSelection { readonly expectedRevision: number; readonly ids: readonly string[]; }"
     },
     {
+      "name": "KJPlanarApproximationExport",
+      "kind": "type",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-type-kjplanarapproximationexport",
+      "anchor": "planar-contours-type-kjplanarapproximationexport",
+      "summary": "export type KJPlanarApproximationExport = { readonly status: 'refused'; readonly reason: string; } | { readonly status: 'verified_checked'; readonly format: KJPlanarApproximationFormat; readonly units: string; readonly d"
+    },
+    {
+      "name": "KJPlanarApproximationFormat",
+      "kind": "type",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-type-kjplanarapproximationformat",
+      "anchor": "planar-contours-type-kjplanarapproximationformat",
+      "summary": "export type KJPlanarApproximationFormat = KJPlanarContourFileFormat;"
+    },
+    {
+      "name": "KJPlanarApproximationOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-interface-kjplanarapproximationoptions",
+      "anchor": "planar-contours-interface-kjplanarapproximationoptions",
+      "summary": "export interface KJPlanarApproximationOptions extends KJContourBackendOptions { /** Default cumulative sums L1 over distinct graph vertices. Explicit boundary * caps the largest L1 instead, so the sum may exceed the requ"
+    },
+    {
       "name": "KJPlanarContour",
       "kind": "interface",
       "module": "@kanjieteam/kjdraw/planar-contours",
@@ -243,6 +299,22 @@
       "href": "./api/reference/#planar-contours-interface-kjplanarcontoureditresult",
       "anchor": "planar-contours-interface-kjplanarcontoureditresult",
       "summary": "export interface KJPlanarContourEditResult extends KJPlanarContourPreview { readonly resultIds: readonly string[]; readonly revisionAfter: number; }"
+    },
+    {
+      "name": "KJPlanarContourFileFormat",
+      "kind": "type",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-type-kjplanarcontourfileformat",
+      "anchor": "planar-contours-type-kjplanarcontourfileformat",
+      "summary": "export type KJPlanarContourFileFormat = 'JSON' | 'KJD' | 'DXF';"
+    },
+    {
+      "name": "KJPlanarContourFrame",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-interface-kjplanarcontourframe",
+      "anchor": "planar-contours-interface-kjplanarcontourframe",
+      "summary": "export interface KJPlanarContourFrame { readonly origin: readonly [number, number, 0]; readonly localContours: readonly KJPlanarContour[]; }"
     },
     {
       "name": "KJPlanarContourGeometry",
@@ -325,6 +397,22 @@
       "summary": "export interface KJPlanarContourVertex { readonly point: readonly [number, number, number]; /** Native DXF bulge. Exact Boolean constructions can retain major arcs. Other paths may split them. */ readonly bulge?: number;"
     },
     {
+      "name": "KJPlanarFrameExport",
+      "kind": "type",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-type-kjplanarframeexport",
+      "anchor": "planar-contours-type-kjplanarframeexport",
+      "summary": "export type KJPlanarFrameExport = { readonly status: 'refused'; readonly reason: string; } | { readonly status: 'verified_checked'; readonly format: KJPlanarContourFileFormat; readonly units: string; readonly data: strin"
+    },
+    {
+      "name": "KJPlanarFrameResult",
+      "kind": "type",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-type-kjplanarframeresult",
+      "anchor": "planar-contours-type-kjplanarframeresult",
+      "summary": "export type KJPlanarFrameResult = { readonly status: 'refused'; readonly reason: string; } | (KJPlanarContourFrame & { readonly schema: 'kjdraw.planar-contour-frame.v1'; readonly status: 'verified_checked'; readonly tole"
+    },
+    {
       "name": "KJPlanarReadbackReport",
       "kind": "interface",
       "module": "@kanjieteam/kjdraw/planar-contours",
@@ -363,6 +451,46 @@
       "href": "./api/reference/#planar-contours-function-previewplanarcontouredit",
       "anchor": "planar-contours-function-previewplanarcontouredit",
       "summary": "export declare function previewPlanarContourEdit(document: KJDocument, request: KJPlanarContourEditRequest, options?: KJContourBackendOptions): Promise<KJPlanarContourPreview>;"
+    },
+    {
+      "name": "readPlanarContourFrame",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-function-readplanarcontourframe",
+      "anchor": "planar-contours-function-readplanarcontourframe",
+      "summary": "export declare function readPlanarContourFrame(data: string, format: KJPlanarContourFileFormat, units: string): Promise<KJPlanarContourFrame>;"
+    },
+    {
+      "name": "verifyPlanarContourApproximation",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-function-verifyplanarcontourapproximation",
+      "anchor": "planar-contours-function-verifyplanarcontourapproximation",
+      "summary": "export declare function verifyPlanarContourApproximation(input: KJPlanarContourRequest, reopened: readonly KJPlanarContour[], options?: KJPlanarApproximationOptions): Promise<KJPlanarApproximation>;"
+    },
+    {
+      "name": "verifyPlanarContourApproximationFile",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-function-verifyplanarcontourapproximationfile",
+      "anchor": "planar-contours-function-verifyplanarcontourapproximationfile",
+      "summary": "export declare function verifyPlanarContourApproximationFile(input: KJPlanarContourRequest, data: string, format: KJPlanarApproximationFormat, units: string, options?: KJPlanarApproximationOptions): Promise<KJPlanarAppro"
+    },
+    {
+      "name": "verifyPlanarContourFrame",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-function-verifyplanarcontourframe",
+      "anchor": "planar-contours-function-verifyplanarcontourframe",
+      "summary": "export declare function verifyPlanarContourFrame(input: KJPlanarContourRequest, reopened: KJPlanarContourFrame, options?: KJContourBackendOptions): Promise<KJPlanarFrameResult>;"
+    },
+    {
+      "name": "verifyPlanarContourFrameFile",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-function-verifyplanarcontourframefile",
+      "anchor": "planar-contours-function-verifyplanarcontourframefile",
+      "summary": "export declare function verifyPlanarContourFrameFile(input: KJPlanarContourRequest, data: string, format: KJPlanarContourFileFormat, units: string, options?: KJContourBackendOptions): Promise<KJPlanarFrameResult>;"
     },
     {
       "name": "buildCadSkillJsonContract",
@@ -4034,7 +4162,7 @@
       "module": "@kanjieteam/kjdraw/core",
       "href": "./api/reference/#core-const-kjdraw-version",
       "anchor": "core-const-kjdraw-version",
-      "summary": "export declare const KJDRAW_VERSION: '1.1.1';"
+      "summary": "export declare const KJDRAW_VERSION: '1.2.0';"
     },
     {
       "name": "KJDrawError",
@@ -7797,6 +7925,22 @@
       "summary": "export declare function computeAlgebraicSequence(input: KJAlgebraicSequenceRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicSequence>;"
     },
     {
+      "name": "computePlanarContourApproximation",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-computeplanarcontourapproximation",
+      "anchor": "root-function-computeplanarcontourapproximation",
+      "summary": "export declare function computePlanarContourApproximation(input: KJPlanarContourRequest, options?: KJPlanarApproximationOptions): Promise<KJPlanarApproximation>;"
+    },
+    {
+      "name": "computePlanarContourFrame",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-computeplanarcontourframe",
+      "anchor": "root-function-computeplanarcontourframe",
+      "summary": "export declare function computePlanarContourFrame(input: KJPlanarContourRequest, options?: KJContourBackendOptions): Promise<KJPlanarFrameResult>;"
+    },
+    {
       "name": "computePlanarContours",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -8435,6 +8579,22 @@
       "href": "./api/reference/#root-function-exportdrawingsvg",
       "anchor": "root-function-exportdrawingsvg",
       "summary": "export declare function exportDrawingSvg(document: KJDocument, options: KJSvgExportOptions): KJSvgDrawingExport;"
+    },
+    {
+      "name": "exportPlanarContourApproximation",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-exportplanarcontourapproximation",
+      "anchor": "root-function-exportplanarcontourapproximation",
+      "summary": "export declare function exportPlanarContourApproximation(input: KJPlanarContourRequest, format: KJPlanarApproximationFormat, units: string, options?: KJPlanarApproximationOptions): Promise<KJPlanarApproximationExport>;"
+    },
+    {
+      "name": "exportPlanarContourFrame",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-exportplanarcontourframe",
+      "anchor": "root-function-exportplanarcontourframe",
+      "summary": "export declare function exportPlanarContourFrame(input: KJPlanarContourRequest, format: KJPlanarContourFileFormat, units: string, options?: KJContourBackendOptions): Promise<KJPlanarFrameExport>;"
     },
     {
       "name": "extendEntityPayload",
@@ -11362,7 +11522,7 @@
       "module": "@kanjieteam/kjdraw",
       "href": "./api/reference/#root-const-kjdraw-version",
       "anchor": "root-const-kjdraw-version",
-      "summary": "export declare const KJDRAW_VERSION: '1.1.1';"
+      "summary": "export declare const KJDRAW_VERSION: '1.2.0';"
     },
     {
       "name": "KJDrawBuiltinCapabilityDescriptor",
@@ -13533,6 +13693,30 @@
       "summary": "export interface KJPersistedAgentTaskRunResult extends KJAgentRunResult { readonly task: { readonly id: string; readonly version: number; readonly status: 'ready' | 'running'; readonly documentId: string; readonly revisi"
     },
     {
+      "name": "KJPlanarApproximationExport",
+      "kind": "type",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-type-kjplanarapproximationexport",
+      "anchor": "root-type-kjplanarapproximationexport",
+      "summary": "export type KJPlanarApproximationExport = { readonly status: 'refused'; readonly reason: string; } | { readonly status: 'verified_checked'; readonly format: KJPlanarApproximationFormat; readonly units: string; readonly d"
+    },
+    {
+      "name": "KJPlanarApproximationFormat",
+      "kind": "type",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-type-kjplanarapproximationformat",
+      "anchor": "root-type-kjplanarapproximationformat",
+      "summary": "export type KJPlanarApproximationFormat = KJPlanarContourFileFormat;"
+    },
+    {
+      "name": "KJPlanarApproximationOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjplanarapproximationoptions",
+      "anchor": "root-interface-kjplanarapproximationoptions",
+      "summary": "export interface KJPlanarApproximationOptions extends KJContourBackendOptions { /** Default cumulative sums L1 over distinct graph vertices. Explicit boundary * caps the largest L1 instead, so the sum may exceed the requ"
+    },
+    {
       "name": "KJPlanarBoundary",
       "kind": "interface",
       "module": "@kanjieteam/kjdraw",
@@ -13637,6 +13821,22 @@
       "summary": "export interface KJPlanarContourEditResult extends KJPlanarContourPreview { readonly resultIds: readonly string[]; readonly revisionAfter: number; }"
     },
     {
+      "name": "KJPlanarContourFileFormat",
+      "kind": "type",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-type-kjplanarcontourfileformat",
+      "anchor": "root-type-kjplanarcontourfileformat",
+      "summary": "export type KJPlanarContourFileFormat = 'JSON' | 'KJD' | 'DXF';"
+    },
+    {
+      "name": "KJPlanarContourFrame",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjplanarcontourframe",
+      "anchor": "root-interface-kjplanarcontourframe",
+      "summary": "export interface KJPlanarContourFrame { readonly origin: readonly [number, number, 0]; readonly localContours: readonly KJPlanarContour[]; }"
+    },
+    {
       "name": "KJPlanarContourGeometry",
       "kind": "interface",
       "module": "@kanjieteam/kjdraw",
@@ -13715,6 +13915,22 @@
       "href": "./api/reference/#root-interface-kjplanarcontourvertex",
       "anchor": "root-interface-kjplanarcontourvertex",
       "summary": "export interface KJPlanarContourVertex { readonly point: readonly [number, number, number]; /** Native DXF bulge. Exact Boolean constructions can retain major arcs. Other paths may split them. */ readonly bulge?: number;"
+    },
+    {
+      "name": "KJPlanarFrameExport",
+      "kind": "type",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-type-kjplanarframeexport",
+      "anchor": "root-type-kjplanarframeexport",
+      "summary": "export type KJPlanarFrameExport = { readonly status: 'refused'; readonly reason: string; } | { readonly status: 'verified_checked'; readonly format: KJPlanarContourFileFormat; readonly units: string; readonly data: strin"
+    },
+    {
+      "name": "KJPlanarFrameResult",
+      "kind": "type",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-type-kjplanarframeresult",
+      "anchor": "root-type-kjplanarframeresult",
+      "summary": "export type KJPlanarFrameResult = { readonly status: 'refused'; readonly reason: string; } | (KJPlanarContourFrame & { readonly schema: 'kjdraw.planar-contour-frame.v1'; readonly status: 'verified_checked'; readonly tole"
     },
     {
       "name": "KJPlanarReadbackReport",
@@ -14997,6 +15213,14 @@
       "summary": "export type ReadonlyDeep<T> = T extends (...arguments_: never[]) => unknown ? T : T extends readonly unknown[] ? { readonly [Key in keyof T]: ReadonlyDeep<T[Key]>; } : T extends object ? { readonly [Key in keyof T]: Read"
     },
     {
+      "name": "readPlanarContourFrame",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-readplanarcontourframe",
+      "anchor": "root-function-readplanarcontourframe",
+      "summary": "export declare function readPlanarContourFrame(data: string, format: KJPlanarContourFileFormat, units: string): Promise<KJPlanarContourFrame>;"
+    },
+    {
       "name": "readPlate",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -15507,6 +15731,38 @@
       "href": "./api/reference/#root-function-verifydrawingdxf",
       "anchor": "root-function-verifydrawingdxf",
       "summary": "export declare function verifyDrawingDXF(doc: KJDocument): Promise<DrawingDXFVerification>;"
+    },
+    {
+      "name": "verifyPlanarContourApproximation",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-verifyplanarcontourapproximation",
+      "anchor": "root-function-verifyplanarcontourapproximation",
+      "summary": "export declare function verifyPlanarContourApproximation(input: KJPlanarContourRequest, reopened: readonly KJPlanarContour[], options?: KJPlanarApproximationOptions): Promise<KJPlanarApproximation>;"
+    },
+    {
+      "name": "verifyPlanarContourApproximationFile",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-verifyplanarcontourapproximationfile",
+      "anchor": "root-function-verifyplanarcontourapproximationfile",
+      "summary": "export declare function verifyPlanarContourApproximationFile(input: KJPlanarContourRequest, data: string, format: KJPlanarApproximationFormat, units: string, options?: KJPlanarApproximationOptions): Promise<KJPlanarAppro"
+    },
+    {
+      "name": "verifyPlanarContourFrame",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-verifyplanarcontourframe",
+      "anchor": "root-function-verifyplanarcontourframe",
+      "summary": "export declare function verifyPlanarContourFrame(input: KJPlanarContourRequest, reopened: KJPlanarContourFrame, options?: KJContourBackendOptions): Promise<KJPlanarFrameResult>;"
+    },
+    {
+      "name": "verifyPlanarContourFrameFile",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-verifyplanarcontourframefile",
+      "anchor": "root-function-verifyplanarcontourframefile",
+      "summary": "export declare function verifyPlanarContourFrameFile(input: KJPlanarContourRequest, data: string, format: KJPlanarContourFileFormat, units: string, options?: KJContourBackendOptions): Promise<KJPlanarFrameResult>;"
     },
     {
       "name": "WasmToleranceOptions",

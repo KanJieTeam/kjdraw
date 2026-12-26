@@ -1,6 +1,6 @@
 {
   "schema": "com.kanjie.kjdraw.acceptance-matrix@2",
-  "release": "1.1.1",
+  "release": "1.2.0",
   "target": "1.0.0",
   "stableReleasePolicy": {
     "schema": "com.kanjie.kjdraw.stable-release-policy@1",

@@ -1,9 +1,9 @@
 {
   "schema": "com.kanjie.kjdraw.api-reference@1",
   "package": "@kanjieteam/kjdraw",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "source": "packages/kjdraw-sdk/types",
-  "sourceDigest": "sha256:3377d32d5315e9cd8d40f0691e1fd1cecbfc4c74fde3923ac437ddca13668691",
+  "sourceDigest": "sha256:bacb98d3094824d746d68ca587f2241131588ad2906c21ebe431da639b50fa73",
   "modules": [
     {
       "exportPath": "./planar-boundaries",
@@ -161,6 +161,20 @@
           "anchor": "planar-contours-function-computealgebraicsequence"
         },
         {
+          "name": "computePlanarContourApproximation",
+          "kind": "function",
+          "declaration": "export declare function computePlanarContourApproximation(input: KJPlanarContourRequest, options?: KJPlanarApproximationOptions): Promise<KJPlanarApproximation>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-function-computeplanarcontourapproximation"
+        },
+        {
+          "name": "computePlanarContourFrame",
+          "kind": "function",
+          "declaration": "export declare function computePlanarContourFrame(input: KJPlanarContourRequest, options?: KJContourBackendOptions): Promise<KJPlanarFrameResult>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-function-computeplanarcontourframe"
+        },
+        {
           "name": "computePlanarContours",
           "kind": "function",
           "declaration": "export declare function computePlanarContours(input: KJPlanarContourRequest, options?: KJContourBackendOptions): Promise<KJPlanarContourGeometry>;",
@@ -177,9 +191,23 @@
         {
           "name": "default",
           "kind": "type",
-          "declaration": "export type { KJNetworkOperand, KJNetworkRegionRequest, KJAlgebraicNetworkRegion, KJAlgebraicCircle, KJRegionSource, KJNetworkSource, KJNetworkUse, KJNetworkArc, KJArcEndpointBounds, KJAlgebraicNetwork, KJNetworkCurve, KJAlgebraicBoundary, KJAlgebraicEdge, KJAlgebraicPoint, KJRegionFillRule, KJRegionOperation, KJRegionOperand, KJAlgebraicRegion, KJAlgebraicRegionRequest, KJRegionStep, KJAlgebraicSequence, KJAlgebraicSequenceRequest, } from './geometry/algebraic-boundary.js';\nexport type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js';\nexport type { KJContourBackendOptions } from './geometry/contour-wasm.js';",
+          "declaration": "export type { KJNetworkOperand, KJNetworkRegionRequest, KJAlgebraicNetworkRegion, KJAlgebraicCircle, KJRegionSource, KJNetworkSource, KJNetworkUse, KJNetworkArc, KJArcEndpointBounds, KJAlgebraicNetwork, KJNetworkCurve, KJAlgebraicBoundary, KJAlgebraicEdge, KJAlgebraicPoint, KJRegionFillRule, KJRegionOperation, KJRegionOperand, KJAlgebraicRegion, KJAlgebraicRegionRequest, KJRegionStep, KJAlgebraicSequence, KJAlgebraicSequenceRequest, } from './geometry/algebraic-boundary.js';\nexport type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js';\nexport type { KJPlanarApproximation, KJPlanarRationalBound } from './geometry/rounding.js';\nexport type { KJContourBackendOptions } from './geometry/contour-wasm.js';",
           "source": "planar-contours.d.ts",
           "anchor": "planar-contours-type-default"
+        },
+        {
+          "name": "exportPlanarContourApproximation",
+          "kind": "function",
+          "declaration": "export declare function exportPlanarContourApproximation(input: KJPlanarContourRequest, format: KJPlanarApproximationFormat, units: string, options?: KJPlanarApproximationOptions): Promise<KJPlanarApproximationExport>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-function-exportplanarcontourapproximation"
+        },
+        {
+          "name": "exportPlanarContourFrame",
+          "kind": "function",
+          "declaration": "export declare function exportPlanarContourFrame(input: KJPlanarContourRequest, format: KJPlanarContourFileFormat, units: string, options?: KJContourBackendOptions): Promise<KJPlanarFrameExport>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-function-exportplanarcontourframe"
         },
         {
           "name": "KJAlgebraicPreview",
@@ -210,6 +238,27 @@
           "anchor": "planar-contours-interface-kjnetworkselection"
         },
         {
+          "name": "KJPlanarApproximationExport",
+          "kind": "type",
+          "declaration": "export type KJPlanarApproximationExport = {\n    readonly status: 'refused';\n    readonly reason: string;\n} | {\n    readonly status: 'verified_checked';\n    readonly format: KJPlanarApproximationFormat;\n    readonly units: string;\n    readonly data: string;\n    readonly geometry: Extract<KJPlanarApproximation, {\n        status: 'verified_checked';\n    }>;\n};",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-type-kjplanarapproximationexport"
+        },
+        {
+          "name": "KJPlanarApproximationFormat",
+          "kind": "type",
+          "declaration": "export type KJPlanarApproximationFormat = KJPlanarContourFileFormat;",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-type-kjplanarapproximationformat"
+        },
+        {
+          "name": "KJPlanarApproximationOptions",
+          "kind": "interface",
+          "declaration": "export interface KJPlanarApproximationOptions extends KJContourBackendOptions {\n    /** Default cumulative sums L1 over distinct graph vertices. Explicit boundary\n     * caps the largest L1 instead, so the sum may exceed the requested tolerance. */\n    readonly budget?: 'cumulative' | 'boundary';\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-interface-kjplanarapproximationoptions"
+        },
+        {
           "name": "KJPlanarContour",
           "kind": "interface",
           "declaration": "export interface KJPlanarContour {\n    readonly closed: true;\n    readonly vertices: readonly KJPlanarContourVertex[];\n}",
@@ -236,6 +285,20 @@
           "declaration": "export interface KJPlanarContourEditResult extends KJPlanarContourPreview {\n    readonly resultIds: readonly string[];\n    readonly revisionAfter: number;\n}",
           "source": "planar-contours.d.ts",
           "anchor": "planar-contours-interface-kjplanarcontoureditresult"
+        },
+        {
+          "name": "KJPlanarContourFileFormat",
+          "kind": "type",
+          "declaration": "export type KJPlanarContourFileFormat = 'JSON' | 'KJD' | 'DXF';",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-type-kjplanarcontourfileformat"
+        },
+        {
+          "name": "KJPlanarContourFrame",
+          "kind": "interface",
+          "declaration": "export interface KJPlanarContourFrame {\n    readonly origin: readonly [number, number, 0];\n    readonly localContours: readonly KJPlanarContour[];\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-interface-kjplanarcontourframe"
         },
         {
           "name": "KJPlanarContourGeometry",
@@ -308,6 +371,20 @@
           "anchor": "planar-contours-interface-kjplanarcontourvertex"
         },
         {
+          "name": "KJPlanarFrameExport",
+          "kind": "type",
+          "declaration": "export type KJPlanarFrameExport = {\n    readonly status: 'refused';\n    readonly reason: string;\n} | {\n    readonly status: 'verified_checked';\n    readonly format: KJPlanarContourFileFormat;\n    readonly units: string;\n    readonly data: string;\n    readonly frame: Extract<KJPlanarFrameResult, {\n        status: 'verified_checked';\n    }>;\n};",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-type-kjplanarframeexport"
+        },
+        {
+          "name": "KJPlanarFrameResult",
+          "kind": "type",
+          "declaration": "export type KJPlanarFrameResult = {\n    readonly status: 'refused';\n    readonly reason: string;\n} | (KJPlanarContourFrame & {\n    readonly schema: 'kjdraw.planar-contour-frame.v1';\n    readonly status: 'verified_checked';\n    readonly tolerance: number;\n    readonly cumulativeDistanceUpper: 0;\n    readonly symmetricDifferenceUpper: 0;\n});",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-type-kjplanarframeresult"
+        },
+        {
           "name": "KJPlanarReadbackReport",
           "kind": "interface",
           "declaration": "export interface KJPlanarReadbackReport {\n    /** Only certifies that the same oriented XY/bulge cycles were recovered. */\n    readonly status: 'verified_checked' | 'unverified';\n    readonly checksPassed: readonly string[];\n    readonly omitted: readonly string[];\n    readonly missingExpected: readonly number[];\n    readonly unmatchedReadback: readonly number[];\n}",
@@ -341,6 +418,41 @@
           "declaration": "export declare function previewPlanarContourEdit(document: KJDocument, request: KJPlanarContourEditRequest, options?: KJContourBackendOptions): Promise<KJPlanarContourPreview>;",
           "source": "planar-contours.d.ts",
           "anchor": "planar-contours-function-previewplanarcontouredit"
+        },
+        {
+          "name": "readPlanarContourFrame",
+          "kind": "function",
+          "declaration": "export declare function readPlanarContourFrame(data: string, format: KJPlanarContourFileFormat, units: string): Promise<KJPlanarContourFrame>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-function-readplanarcontourframe"
+        },
+        {
+          "name": "verifyPlanarContourApproximation",
+          "kind": "function",
+          "declaration": "export declare function verifyPlanarContourApproximation(input: KJPlanarContourRequest, reopened: readonly KJPlanarContour[], options?: KJPlanarApproximationOptions): Promise<KJPlanarApproximation>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-function-verifyplanarcontourapproximation"
+        },
+        {
+          "name": "verifyPlanarContourApproximationFile",
+          "kind": "function",
+          "declaration": "export declare function verifyPlanarContourApproximationFile(input: KJPlanarContourRequest, data: string, format: KJPlanarApproximationFormat, units: string, options?: KJPlanarApproximationOptions): Promise<KJPlanarApproximation>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-function-verifyplanarcontourapproximationfile"
+        },
+        {
+          "name": "verifyPlanarContourFrame",
+          "kind": "function",
+          "declaration": "export declare function verifyPlanarContourFrame(input: KJPlanarContourRequest, reopened: KJPlanarContourFrame, options?: KJContourBackendOptions): Promise<KJPlanarFrameResult>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-function-verifyplanarcontourframe"
+        },
+        {
+          "name": "verifyPlanarContourFrameFile",
+          "kind": "function",
+          "declaration": "export declare function verifyPlanarContourFrameFile(input: KJPlanarContourRequest, data: string, format: KJPlanarContourFileFormat, units: string, options?: KJContourBackendOptions): Promise<KJPlanarFrameResult>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-function-verifyplanarcontourframefile"
         }
       ]
     },
@@ -3743,7 +3855,7 @@
         {
           "name": "KJDRAW_VERSION",
           "kind": "const",
-          "declaration": "export declare const KJDRAW_VERSION: '1.1.1';",
+          "declaration": "export declare const KJDRAW_VERSION: '1.2.0';",
           "source": "version.d.ts",
           "anchor": "core-const-kjdraw-version"
         },
@@ -7086,6 +7198,20 @@
           "anchor": "root-function-computealgebraicsequence"
         },
         {
+          "name": "computePlanarContourApproximation",
+          "kind": "function",
+          "declaration": "export declare function computePlanarContourApproximation(input: KJPlanarContourRequest, options?: KJPlanarApproximationOptions): Promise<KJPlanarApproximation>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-function-computeplanarcontourapproximation"
+        },
+        {
+          "name": "computePlanarContourFrame",
+          "kind": "function",
+          "declaration": "export declare function computePlanarContourFrame(input: KJPlanarContourRequest, options?: KJContourBackendOptions): Promise<KJPlanarFrameResult>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-function-computeplanarcontourframe"
+        },
+        {
           "name": "computePlanarContours",
           "kind": "function",
           "declaration": "export declare function computePlanarContours(input: KJPlanarContourRequest, options?: KJContourBackendOptions): Promise<KJPlanarContourGeometry>;",
@@ -7361,7 +7487,7 @@
         {
           "name": "default",
           "kind": "type",
-          "declaration": "export type { KJWorkbenchLayout } from './workbench.js';\nexport type { KJNativeCurveQueryOptions, KJNativeCurveNeighborhoodOptions, KJNativeCurveBoundsPage, KJNativeCurveNeighborhoodPage } from './agent-native-geometry-query.js';\nexport type { KJAgentInputAssetDescriptor, KJAgentInputAssetReference, KJAgentInputAssetRegistration } from './input-assets.js';\nexport type { KJAgentRoadRevisionInput, KJAgentRoadRevisionProposal } from './agent-road-revision.js';\nexport type { KJAgentRoadDrawingInput } from './agent-road-drawing.js';\nexport type { KJAgentTopologyQuery } from './agent-topology-context.js';\nexport type { KJEraseImpact, KJEraseImpactBlocker, KJEraseImpactQuery } from './erase-impact.js';\nexport type { KJAgentDrawingInput, KJAgentPoint } from './agent-drawing.js';\nexport type { KJAgentCompactDrawingInput } from './agent-drawing-compact.js';\nexport type { KJAgentGeometryPreview, KJAgentPreviewEntity } from './agent-preview.js';\nexport type { KJNetworkOperand, KJNetworkRegionRequest, KJAlgebraicNetworkRegion, KJAlgebraicCircle, KJRegionSource, KJNetworkSource, KJNetworkUse, KJNetworkArc, KJArcEndpointBounds, KJAlgebraicNetwork, KJNetworkCurve, KJAlgebraicBoundary, KJAlgebraicEdge, KJAlgebraicPoint, KJRegionFillRule, KJRegionOperation, KJRegionOperand, KJAlgebraicRegion, KJAlgebraicRegionRequest, KJRegionStep, KJAlgebraicSequence, KJAlgebraicSequenceRequest, } from './geometry/algebraic-boundary.js';\nexport type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js';\nexport type { KJContourBackendOptions } from './geometry/contour-wasm.js';\nexport type { KJDxfPlotSettings } from './plot-settings.js';\nexport type { KJBoxSelectionMode, KJSpatialSelectionOptions } from './selection-geometry.js';\nexport type { KJBoxSelectionMode, KJSpatialSelectionOptions } from './selection-geometry.js';",
+          "declaration": "export type { KJWorkbenchLayout } from './workbench.js';\nexport type { KJNativeCurveQueryOptions, KJNativeCurveNeighborhoodOptions, KJNativeCurveBoundsPage, KJNativeCurveNeighborhoodPage } from './agent-native-geometry-query.js';\nexport type { KJAgentInputAssetDescriptor, KJAgentInputAssetReference, KJAgentInputAssetRegistration } from './input-assets.js';\nexport type { KJAgentRoadRevisionInput, KJAgentRoadRevisionProposal } from './agent-road-revision.js';\nexport type { KJAgentRoadDrawingInput } from './agent-road-drawing.js';\nexport type { KJAgentTopologyQuery } from './agent-topology-context.js';\nexport type { KJEraseImpact, KJEraseImpactBlocker, KJEraseImpactQuery } from './erase-impact.js';\nexport type { KJAgentDrawingInput, KJAgentPoint } from './agent-drawing.js';\nexport type { KJAgentCompactDrawingInput } from './agent-drawing-compact.js';\nexport type { KJAgentGeometryPreview, KJAgentPreviewEntity } from './agent-preview.js';\nexport type { KJNetworkOperand, KJNetworkRegionRequest, KJAlgebraicNetworkRegion, KJAlgebraicCircle, KJRegionSource, KJNetworkSource, KJNetworkUse, KJNetworkArc, KJArcEndpointBounds, KJAlgebraicNetwork, KJNetworkCurve, KJAlgebraicBoundary, KJAlgebraicEdge, KJAlgebraicPoint, KJRegionFillRule, KJRegionOperation, KJRegionOperand, KJAlgebraicRegion, KJAlgebraicRegionRequest, KJRegionStep, KJAlgebraicSequence, KJAlgebraicSequenceRequest, } from './geometry/algebraic-boundary.js';\nexport type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js';\nexport type { KJPlanarApproximation, KJPlanarRationalBound } from './geometry/rounding.js';\nexport type { KJContourBackendOptions } from './geometry/contour-wasm.js';\nexport type { KJDxfPlotSettings } from './plot-settings.js';\nexport type { KJBoxSelectionMode, KJSpatialSelectionOptions } from './selection-geometry.js';\nexport type { KJBoxSelectionMode, KJSpatialSelectionOptions } from './selection-geometry.js';",
           "source": "editor.d.ts",
           "anchor": "root-type-default"
         },
@@ -7644,6 +7770,20 @@
           "declaration": "export declare function exportDrawingSvg(document: KJDocument, options: KJSvgExportOptions): KJSvgDrawingExport;",
           "source": "svg-export.d.ts",
           "anchor": "root-function-exportdrawingsvg"
+        },
+        {
+          "name": "exportPlanarContourApproximation",
+          "kind": "function",
+          "declaration": "export declare function exportPlanarContourApproximation(input: KJPlanarContourRequest, format: KJPlanarApproximationFormat, units: string, options?: KJPlanarApproximationOptions): Promise<KJPlanarApproximationExport>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-function-exportplanarcontourapproximation"
+        },
+        {
+          "name": "exportPlanarContourFrame",
+          "kind": "function",
+          "declaration": "export declare function exportPlanarContourFrame(input: KJPlanarContourRequest, format: KJPlanarContourFileFormat, units: string, options?: KJContourBackendOptions): Promise<KJPlanarFrameExport>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-function-exportplanarcontourframe"
         },
         {
           "name": "extendEntityPayload",
@@ -10203,7 +10343,7 @@
         {
           "name": "KJDRAW_VERSION",
           "kind": "const",
-          "declaration": "export declare const KJDRAW_VERSION: '1.1.1';",
+          "declaration": "export declare const KJDRAW_VERSION: '1.2.0';",
           "source": "version.d.ts",
           "anchor": "root-const-kjdraw-version"
         },
@@ -12105,6 +12245,27 @@
           "anchor": "root-interface-kjpersistedagenttaskrunresult"
         },
         {
+          "name": "KJPlanarApproximationExport",
+          "kind": "type",
+          "declaration": "export type KJPlanarApproximationExport = {\n    readonly status: 'refused';\n    readonly reason: string;\n} | {\n    readonly status: 'verified_checked';\n    readonly format: KJPlanarApproximationFormat;\n    readonly units: string;\n    readonly data: string;\n    readonly geometry: Extract<KJPlanarApproximation, {\n        status: 'verified_checked';\n    }>;\n};",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-type-kjplanarapproximationexport"
+        },
+        {
+          "name": "KJPlanarApproximationFormat",
+          "kind": "type",
+          "declaration": "export type KJPlanarApproximationFormat = KJPlanarContourFileFormat;",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-type-kjplanarapproximationformat"
+        },
+        {
+          "name": "KJPlanarApproximationOptions",
+          "kind": "interface",
+          "declaration": "export interface KJPlanarApproximationOptions extends KJContourBackendOptions {\n    /** Default cumulative sums L1 over distinct graph vertices. Explicit boundary\n     * caps the largest L1 instead, so the sum may exceed the requested tolerance. */\n    readonly budget?: 'cumulative' | 'boundary';\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-interface-kjplanarapproximationoptions"
+        },
+        {
           "name": "KJPlanarBoundary",
           "kind": "interface",
           "declaration": "export interface KJPlanarBoundary extends KJPlanarContour {\n    readonly area: number;\n    readonly hole: boolean;\n    readonly depth: number;\n    readonly sourceIds: readonly string[];\n    readonly segments: readonly KJPlanarBoundarySegment[];\n    readonly ownerId: string | null;\n    readonly style: Readonly<KJObjectPayload>;\n    /** Boundary error bound for ARC/CIRCLE-to-bulge conversion, not an offset budget. */\n    readonly sourceBoundaryError: number;\n}",
@@ -12196,6 +12357,20 @@
           "anchor": "root-interface-kjplanarcontoureditresult"
         },
         {
+          "name": "KJPlanarContourFileFormat",
+          "kind": "type",
+          "declaration": "export type KJPlanarContourFileFormat = 'JSON' | 'KJD' | 'DXF';",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-type-kjplanarcontourfileformat"
+        },
+        {
+          "name": "KJPlanarContourFrame",
+          "kind": "interface",
+          "declaration": "export interface KJPlanarContourFrame {\n    readonly origin: readonly [number, number, 0];\n    readonly localContours: readonly KJPlanarContour[];\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-interface-kjplanarcontourframe"
+        },
+        {
           "name": "KJPlanarContourGeometry",
           "kind": "interface",
           "declaration": "export interface KJPlanarContourGeometry {\n    readonly contours: readonly KJPlanarContourResult[];\n    readonly area: number;\n    readonly receipt: KJPlanarContourReceipt;\n}",
@@ -12264,6 +12439,20 @@
           "declaration": "export interface KJPlanarContourVertex {\n    readonly point: readonly [number, number, number];\n    /** Native DXF bulge. Exact Boolean constructions can retain major arcs. Other paths may split them. */\n    readonly bulge?: number;\n}",
           "source": "planar-contours.d.ts",
           "anchor": "root-interface-kjplanarcontourvertex"
+        },
+        {
+          "name": "KJPlanarFrameExport",
+          "kind": "type",
+          "declaration": "export type KJPlanarFrameExport = {\n    readonly status: 'refused';\n    readonly reason: string;\n} | {\n    readonly status: 'verified_checked';\n    readonly format: KJPlanarContourFileFormat;\n    readonly units: string;\n    readonly data: string;\n    readonly frame: Extract<KJPlanarFrameResult, {\n        status: 'verified_checked';\n    }>;\n};",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-type-kjplanarframeexport"
+        },
+        {
+          "name": "KJPlanarFrameResult",
+          "kind": "type",
+          "declaration": "export type KJPlanarFrameResult = {\n    readonly status: 'refused';\n    readonly reason: string;\n} | (KJPlanarContourFrame & {\n    readonly schema: 'kjdraw.planar-contour-frame.v1';\n    readonly status: 'verified_checked';\n    readonly tolerance: number;\n    readonly cumulativeDistanceUpper: 0;\n    readonly symmetricDifferenceUpper: 0;\n});",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-type-kjplanarframeresult"
         },
         {
           "name": "KJPlanarReadbackReport",
@@ -13386,6 +13575,13 @@
           "anchor": "root-type-readonlydeep"
         },
         {
+          "name": "readPlanarContourFrame",
+          "kind": "function",
+          "declaration": "export declare function readPlanarContourFrame(data: string, format: KJPlanarContourFileFormat, units: string): Promise<KJPlanarContourFrame>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-function-readplanarcontourframe"
+        },
+        {
           "name": "readPlate",
           "kind": "function",
           "declaration": "export declare function readPlate(doc: KJDocument, id: string): PlateState | null;",
@@ -13832,6 +14028,34 @@
           "declaration": "export declare function verifyDrawingDXF(doc: KJDocument): Promise<DrawingDXFVerification>;",
           "source": "drawing-review.d.ts",
           "anchor": "root-function-verifydrawingdxf"
+        },
+        {
+          "name": "verifyPlanarContourApproximation",
+          "kind": "function",
+          "declaration": "export declare function verifyPlanarContourApproximation(input: KJPlanarContourRequest, reopened: readonly KJPlanarContour[], options?: KJPlanarApproximationOptions): Promise<KJPlanarApproximation>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-function-verifyplanarcontourapproximation"
+        },
+        {
+          "name": "verifyPlanarContourApproximationFile",
+          "kind": "function",
+          "declaration": "export declare function verifyPlanarContourApproximationFile(input: KJPlanarContourRequest, data: string, format: KJPlanarApproximationFormat, units: string, options?: KJPlanarApproximationOptions): Promise<KJPlanarApproximation>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-function-verifyplanarcontourapproximationfile"
+        },
+        {
+          "name": "verifyPlanarContourFrame",
+          "kind": "function",
+          "declaration": "export declare function verifyPlanarContourFrame(input: KJPlanarContourRequest, reopened: KJPlanarContourFrame, options?: KJContourBackendOptions): Promise<KJPlanarFrameResult>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-function-verifyplanarcontourframe"
+        },
+        {
+          "name": "verifyPlanarContourFrameFile",
+          "kind": "function",
+          "declaration": "export declare function verifyPlanarContourFrameFile(input: KJPlanarContourRequest, data: string, format: KJPlanarContourFileFormat, units: string, options?: KJContourBackendOptions): Promise<KJPlanarFrameResult>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-function-verifyplanarcontourframefile"
         },
         {
           "name": "WasmToleranceOptions",

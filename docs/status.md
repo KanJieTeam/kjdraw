@@ -1,6 +1,6 @@
-# KJDraw 1.1 readiness and capability boundaries
+# KJDraw 1.2 readiness and capability boundaries
 
-This page separates what exists in the repository from what has been verified on an immutable public release. The source-tree target is `1.1.1`. Its stable npm channel is `latest`. A version in this checkout is not a registry publication claim. Query npm below for the artifact currently available to users.
+This page separates what exists in the repository from what has been verified on an immutable public release. The source-tree target is `1.2.0`. Its stable npm channel is `latest`. A version in this checkout is not a registry publication claim. Query npm below for the artifact currently available to users.
 
 The maintainer authorized stable SDK promotion on 2026-10-08 using local core regression plus exact-commit CI, Pages, packed-package consumers and provenance. Independent-user, three-model and full real-drawing corpus acceptance remains deferred, not passed. The SDK release does not certify arbitrary AI instructions, complete industry production or every imported drawing.
 
@@ -8,7 +8,7 @@ The checkout version does not establish npm publication. Source-tree improvement
 
 ```sh
 npm view @kanjieteam/kjdraw dist-tags
-npm view @kanjieteam/kjdraw@1.1.1 version
+npm view @kanjieteam/kjdraw@1.2.0 version
 npm install @kanjieteam/kjdraw
 ```
 
