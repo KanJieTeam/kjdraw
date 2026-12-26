@@ -223,7 +223,7 @@ function rebuild(raw,g,points,base,closed) {
 // its immediate successor. Complementary arcs have different slots even
 // when the support has just two vertices.
 function verifyEdges(g,points,{supports,sources}) {
-  const reached=new Set(),curves=[],refs=[]
+  const reached=new Set(),curves=[],refs=[],paths=[]
   let uses=0,atoms=0
   for (const s of supports) {
     const ids=[...s.ids].sort((a,b)=>order(s,points[a],points[b]))
@@ -232,6 +232,7 @@ function verifyEdges(g,points,{supports,sources}) {
     for (const id of ids) reached.add(id)
     for (const {source,from,to,dir,half} of s.parts) {
       const [lo,hi]=dir>0?[from,to]:[to,from]
+      const span=[]
       for (let j=pos.get(lo);ids[j]!==hi;j=(j+1)%ids.length) {
         ensure(++uses<=100000,'use budget')
         const start=ids[j],end=ids[(j+1)%ids.length]
@@ -239,10 +240,15 @@ function verifyEdges(g,points,{supports,sources}) {
           s.slots.set(start,{end,expected:new Map()})
           atoms++
         }
-        const {expected}=s.slots.get(start)
+        const slot=s.slots.get(start),{expected}=slot
         ensure(!expected.has(source),'repeated coverage')
         expected.set(source,{dir,half})
+        span.push(slot)
       }
+      // Enumerate in input order before consulting any supplied edge.
+      // Only the slots within one clockwise span are reversed.
+      const route=paths[source]??={dir,slots:[]}
+      for (const slot of dir<0?span.reverse():span) route.slots.push(slot)
     }
   }
   ensure(reached.size===points.length,'extraneous vertex')
@@ -266,11 +272,28 @@ function verifyEdges(g,points,{supports,sources}) {
       slot.expected.delete(use.source)
     }
     slot.edge=i
+    slot.dir=dir
     const f=BigInt(dir)
     curves.push(s.d?{cx:s.cx,cy:s.cy,d:s.d,turn:dir}:{dx:f*s.B,dy:-f*s.A})
     refs.push({s,dir,lo:points[lo],hi:points[hi]})
   }
-  return {curves,refs,uses}
+  const routes=[]
+  paths.forEach(({dir,slots},source)=>{
+    const path=slots.map(slot=>2*slot.edge+Number(slot.dir!==dir))
+    routes.push({source,path})
+  })
+  return {curves,refs,uses,routes}
+}
+
+const zero=()=>({mantissa:'0',exponent:0})
+function maximum(a,b) {
+  const e=Math.min(a.exponent,b.exponent)
+  return (BigInt(a.mantissa)<<BigInt(a.exponent-e)) >=
+    (BigInt(b.mantissa)<<BigInt(b.exponent-e)) ? a:b
+}
+function limit(raw,{source,evidence:{bits,exact}}) {
+  const [r,e]=binary(raw[source].radius)
+  return exact?zero():{mantissa:String(r),exponent:e+3-bits}
 }
 
 // Bound in original coordinate units, as an exact binary rational even
@@ -283,30 +306,58 @@ function verifyEdges(g,points,{supports,sources}) {
 // arc. Taking the maximum covers the union. No statement about rounding,
 // downstream exports, face areas or arbitrary input perturbations.
 function displacement(raw,angles) {
-  const zero={mantissa:'0',exponent:0}
-  function max(a,b) {
-    const e=Math.min(a.exponent,b.exponent)
-    return (BigInt(a.mantissa)<<BigInt(a.exponent-e)) >=
-      (BigInt(b.mantissa)<<BigInt(b.exponent-e)) ? a:b
-  }
   const arcs=new Map()
-  for (const {source,evidence:{bits,exact}} of angles) {
-    const [r,e]=binary(raw[source].radius)
-    const limit=exact?zero:{mantissa:String(r),exponent:e+3-bits}
-    arcs.set(source,max(arcs.get(source)??zero,limit))
+  for (const tip of angles) {
+    const {source}=tip
+    arcs.set(source,maximum(arcs.get(source)??zero(),limit(raw,tip)))
   }
   return {arcs:Array.from(arcs,([source,upper])=>({source,upper})),
-    unionUpper:[...arcs.values()].reduce(max,zero)}
+    unionUpper:[...arcs.values()].reduce(maximum,zero())}
+}
+
+// Index a bound by the entry in angles that proves it. A shared vertex
+// has one target phase on one support, so its strongest proof applies
+// to every incident edge, even to interior cuts of other sources.
+// Edges with two fixed ends and vertices omitted here move by zero.
+function correspondence(raw,g,{angles,sources},refs,routes) {
+  const tips=[],vertices=[],edges=[]
+  const bits=i=>angles[i].evidence.bits
+  angles.forEach(({id,evidence},i)=>{
+    if (evidence.exact) return
+    const j=tips[id]
+    if (j!==undefined) {
+      const a=angles[i],b=angles[j]
+      ensure(sources[a.source]===sources[b.source] &&
+        a.evidence.turn.join('/')===b.evidence.turn.join('/'),'incompatible moving tips')
+    }
+    if (j===undefined || bits(i)>bits(j)) tips[id]=i
+  })
+  let upper=zero()
+  tips.forEach((tip,id)=>{
+    vertices.push({id,tip})
+    upper=maximum(upper,limit(raw,angles[tip]))
+  })
+  if (vertices.length) g.edges.forEach(({from,to},edge)=>{
+    let tip
+    for (const i of [tips[from],tips[to]]) {
+      if (i===undefined) continue
+      ensure(refs[edge].s===sources[angles[i].source],'moving contact')
+      if (tip===undefined || bits(i)<bits(tip) || bits(i)===bits(tip) && i<tip) tip=i
+    }
+    if (tip!==undefined) edges.push({edge,tip})
+  })
+  return {routes,vertices,edges,upper}
 }
 
 export function auditNetwork(raw,g,{closed=false}={}) {
   const {points,base}=read(raw,g,closed)
   const result=rebuild(raw,g,points,base,closed)
-  const {curves,refs,uses}=verifyEdges(g,points,result)
+  const {curves,refs,uses,routes}=verifyEdges(g,points,result)
   const topology=auditTopology(g,points,curves)
   const sections=auditFaces(g,points,refs,result.supports)
   const {angles,pairs,contacts,tangencies}=result
   return {gridExponent:base,vertices:points.length,edges:refs.length,uses,
     supports:result.supports.length,pairs,contacts,tangencies,angles,topology,sections,
-    displacement:displacement(raw,angles)}
+    displacement:displacement(raw,angles),
+    correspondence:correspondence(raw,g,result,refs,routes)}
 }
