@@ -1,4 +1,5 @@
-// Candidate only. The caller checks the embedding with the original bulges.
+// Candidate only. Pack one or more disjoint paths in a shared rounding
+// cell. The caller checks the whole embedding, including restored turns.
 import {neighbor} from './algebraic-audit-recovery-contact.mjs'
 
 function expand(axis) {
@@ -11,7 +12,7 @@ export function placeChain(graph,base) {
   const edges=graph?.edges,homes=base?.points,bulges=base?.bulges
   if (!Array.isArray(edges) || !Array.isArray(homes) || !Array.isArray(bulges)) return null
   const n=homes.length
-  if (n<2 || edges.length!==n-1 || bulges.length!==edges.length ||
+  if (n<2 || edges.length>=n || bulges.length!==edges.length ||
       (graph.points && graph.points.length!==n)) return null
   const x=homes[0]?.[0],y=homes[0]?.[1]
   if (!Number.isFinite(x) || !Number.isFinite(y)) return null
@@ -45,16 +46,24 @@ export function placeChain(graph,base) {
   }
 
   const points=new Array(n),width=along.length
-  let previous=-1,v=second.indexOf(-1)
-  for (let i=0;i<n;i++) {
-    // A disconnected cycle can coexist with a path even with n-1 edges.
-    if (v<0 || points[v]) return null
-    const row=Math.floor(i/width),col=i%width
-    const a=along[row%2?width-1-col:col],b=across[row]
-    points[v]=vertical?[b,a]:[a,b]
-    const next=first[v]===previous?second[v]:first[v]
-    previous=v
-    v=next
+  let used=0
+  for (let start=0;start<n;start++) {
+    if (first[start]<0) return null
+    if (second[start]>=0 || points[start]) continue
+    // Start a new run at each unvisited endpoint. The unused step
+    // between consecutive paths is a gap, never a new edge.
+    let previous=-1,v=start
+    while (v>=0) {
+      if (points[v]) return null
+      const row=Math.floor(used/width),col=used%width
+      const a=along[row%2?width-1-col:col],b=across[row]
+      points[v]=vertical?[b,a]:[a,b]
+      used++
+      const next=first[v]===previous?second[v]:first[v]
+      previous=v
+      v=next
+    }
   }
-  return v<0?points:null
+  // A cycle has no endpoint and would have been skipped entirely.
+  return used===n?points:null
 }

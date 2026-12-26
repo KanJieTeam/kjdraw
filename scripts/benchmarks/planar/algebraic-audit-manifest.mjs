@@ -22,6 +22,8 @@ const offline=[
   'audit-repair-grid','audit-repair-cycle','audit-repair-cycle-proof','audit-repair-discrete',
   'audit-recovery','audit-recovery-search','audit-recovery-contact','audit-recovery-drift',
   'audit-recovery-matching','audit-recovery-matching-proof',
+  'audit-recovery-wide','audit-recovery-radius','audit-recovery-chain',
+  'audit-recovery-shells','audit-recovery-shell-proof',
   'audit-manifest','audit-suites','audit-replay','arc-cases','circle-cases',
   'network-cases','grid-network','section-network','tips-network','pencil-network',
   'concurrent-network','coaxial-network',

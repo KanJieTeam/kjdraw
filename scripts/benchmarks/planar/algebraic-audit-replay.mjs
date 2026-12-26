@@ -36,6 +36,9 @@
 // fixed reports the separate experiment with no coordinate moves.
 // 'impossible' there excludes any change of bulges, 'no adjacent' only
 // the one-step domain. Both flags leave the original digests unchanged.
+// --radius includes --recovery. Only for a proved one-step Hall
+// deficit, allow more finite coordinate steps with the same bulge rules.
+// Equal lower and upper bounds certify the minimum in this model.
 import {createHash} from 'node:crypto'
 import {checkManifest} from './algebraic-audit-manifest.mjs'
 import {createInterface} from 'node:readline'
@@ -122,7 +125,8 @@ function verifyRecord(record,fixture,counts) {
   return actual
 }
 
-export async function replay(lines,names=Object.keys(suites),{coverage=false,rounding=false,repair=false,recovery=false}={}) {
+export async function replay(lines,names=Object.keys(suites),
+  {coverage=false,rounding=false,repair=false,recovery=false,radius=false}={}) {
   requireMatch(names.length>0 && new Set(names).size===names.length,'invalid suite list')
   const stream=lines[Symbol.asyncIterator]?.()??lines[Symbol.iterator]()
   async function next() {
@@ -136,7 +140,7 @@ export async function replay(lines,names=Object.keys(suites),{coverage=false,rou
     return parsed
   }
   const verified={}
-  const study=rounding || repair || recovery?projectionStudy({repair,recovery}):null
+  const study=rounding || repair || recovery || radius?projectionStudy({repair,recovery,radius}):null
   const counts=coverage && {vertices:0,halfEdges:0,maxDegree:0,adjacent:0,againstCuts:0,
     exactTips:0,proxyTips:0,refinedTips:0,sections:0,sectionEvents:0,
     routes:0,steps:0,mobileVertices:0,mobileEdges:0}
@@ -173,10 +177,10 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   const input=createInterface({input:process.stdin,crlfDelay:Infinity})
   try {
     const args=process.argv.slice(2)
-    const names=args.filter(a=>!['--coverage','--rounding','--repair','--recovery'].includes(a))
+    const names=args.filter(a=>!['--coverage','--rounding','--repair','--recovery','--radius'].includes(a))
     const report=await replay(input,names.length?names:undefined,
       {coverage:args.includes('--coverage'),rounding:args.includes('--rounding'),
-        repair:args.includes('--repair'),recovery:args.includes('--recovery')})
+        repair:args.includes('--repair'),recovery:args.includes('--recovery'),radius:args.includes('--radius')})
     console.log(JSON.stringify(report))
   } finally {
     input.close()

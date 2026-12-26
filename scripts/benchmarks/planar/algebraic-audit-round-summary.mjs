@@ -7,6 +7,7 @@ import {tangentTotals} from './algebraic-audit-tangent.mjs'
 import {greaterDeflection} from './algebraic-audit-deflection.mjs'
 import {repairVerified} from './algebraic-audit-repair.mjs'
 import {recoverVerified,supportsRecovery} from './algebraic-audit-recovery.mjs'
+import {radiusVerified} from './algebraic-audit-recovery-wide.mjs'
 
 const reasons=new Set([
   'rounded vertex collision','rounded edge overlap','rounded non-vertex contact',
@@ -42,7 +43,29 @@ function repairStudy() {
     sha256:digest.digest('hex')})}
 }
 
-function recoveryStudy() {
+function radiusStudy() {
+  const digest=createHash('sha256')
+  const counts={certified:0,unresolved:0,minimumProved:0}
+  const minimumSteps={},tangents={preserved:0,changed:0},cases=[]
+  function add(suite,id,raw,graph,network,recovery) {
+    const proof=radiusVerified(raw,graph,network,recovery)
+    const result=proof?.result??{status:'unresolved'}
+    counts[result.status]++
+    if (proof) {
+      const {lower,upper}=result
+      if (lower===upper) {
+        counts.minimumProved++
+        minimumSteps[upper]=(minimumSteps[upper]??0)+1
+      }
+      tangents[result.tangents]++
+    }
+    cases.push({suite,id,...result})
+    digest.update(JSON.stringify({suite,id,proof})+'\n')
+  }
+  return {add,summary:()=>({counts,minimumSteps,tangents,cases,sha256:digest.digest('hex')})}
+}
+
+function recoveryStudy(radii) {
   const digest=createHash('sha256')
   const byRefusal={},examples={},fixed={certified:0,impossible:0,'no adjacent':0,unknown:0}
   const counts={certified:0,crowded:0,unresolved:0,unsupported:0}
@@ -61,14 +84,16 @@ function recoveryStudy() {
     }
     examples[status]??={suite,id,reason,...result}
     digest.update(JSON.stringify({suite,id,reason,proof})+'\n')
+    if (radii && status==='crowded') radii.add(suite,id,raw,graph,network,proof)
   }
   return {add,summary:()=>({counts,byRefusal,fixed,accepted,examples,sha256:digest.digest('hex')})}
 }
 
-export function projectionStudy({repair=false,recovery=false}={}) {
+export function projectionStudy({repair=false,recovery=false,radius=false}={}) {
   const digest=createHash('sha256')
   const repairs=repair?repairStudy():null
-  const recoveries=recovery?recoveryStudy():null
+  const radii=radius?radiusStudy():null
+  const recoveries=recovery || radius?recoveryStudy(radii):null
   const totals={certified:0,refused:0,inconclusive:0,reasons:{},examples:{},
     localProofs:0,contacts:{tangent:0,crossing:0,fixed:0},
     tangents:{preserved:0,changed:0,...tangentTotals()},
@@ -134,5 +159,6 @@ export function projectionStudy({repair=false,recovery=false}={}) {
   }
   return {add,summary:()=>({...totals,sha256:digest.digest('hex'),
     ...(repairs?{repair:repairs.summary()}:{}),
-    ...(recoveries?{recovery:recoveries.summary()}:{})})}
+    ...(recoveries?{recovery:recoveries.summary()}:{}),
+    ...(radii?{radius:radii.summary()}:{})})}
 }
