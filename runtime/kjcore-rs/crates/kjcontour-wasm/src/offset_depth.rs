@@ -1,5 +1,5 @@
 //! Component-wise offsetting via erosion of either material or its complement.
-//! The source rings are already validated, simple, disjoint and alternating.
+//! Validated simple alternating rings may have isolated disk contacts.
 use super::{
     arrangement_span::inside_with_level, PlineSource, PlineSourceMut, Polyline, MAX_OUTPUT_LOOPS,
     MAX_OUTPUT_VERTICES,
@@ -12,28 +12,62 @@ pub(super) fn decompose(
     level: &mut u8,
     mut offset: impl FnMut(&[Polyline], f64, &mut u8) -> Result<Rings, String>,
 ) -> Result<Option<Rings>, String> {
-    if input.len() < 3 {
+    // Even a shallow nest can have several independent contracting
+    // faces. In particular, triangles and inward-bowing arcs can leave
+    // microscopic islands that need their own conditioning scales.
+    // Keep a disk family analytic even beside unrelated polygons.
+    // A generic clipping pass can turn a semicircle into a nearly
+    // semicircular arc and invalidate a later exact point contact.
+    let disks = input.iter().filter(|p| super::disks::is_disk(p)).count();
+    let mixed = disks > 0 && disks < input.len();
+    let isolate = mixed || input.iter().any(|ring| {
+        (super::offset_guard::polygon_face(ring)
+            || super::offset_guard::capsule_face(ring)
+            // A straight back can support several outward circular
+            // segments. They may become separate faces in one step.
+            || (ring.iter_vertexes().any(|v| v.bulge == 0.)
+                && ring.iter_vertexes().any(|v| v.bulge * distance < 0.))
+            // Isolate circular chains before contracting individual holes.
+            || (distance > 0. && (4..=128).contains(&ring.vertex_count())
+                && ring.vertex_count() % 2 == 0
+                && ring.iter_vertexes().all(|v| v.bulge < 0.))
+            // A chamfer can disappear on the previous step. Its remaining
+            // oblique rectangle still shrinks independently of the shell.
+            || (distance > 0. && ring.iter_segments().any(|(a,b)| a.bulge == 0. && a.x != b.x && a.y != b.y))
+            || ring.iter_vertexes().any(|v| v.bulge * distance > 0.))
+            && (super::offset_guard::source_area(ring) > 0.) == (distance < 0.)
+    });
+    if input.len() < 2 || (input.len() == 2 && !isolate) {
         return Ok(None);
     }
-    // Each test needs only one point, since input boundaries cannot cross.
-    // Strict nesting makes the containing rings a chain. Select its deepest
-    // member without comparing nearly equal floating point areas.
+    // Isolate contracting faces even in a shallow nest at disk contact.
+    // A vertex on the opposite circle is not a containment witness.
     let mut parents = vec![Vec::new(); input.len()];
+    let mut contact = false;
     for (i, a) in input.iter().enumerate() {
         let p = a.at(0);
         for (j, b) in input.iter().enumerate() {
-            if i != j && inside_with_level([p.x, p.y], b, level)? {
+            if i == j {
+                continue;
+            }
+            let inside = if let Some(relation) = super::offset_relation(a, b) {
+                contact |= matches!(relation, 2 | -5 | 5);
+                matches!(relation, -4 | -5)
+            } else {
+                inside_with_level([p.x, p.y], b, level)?
+            };
+            if inside {
                 parents[i].push(j);
             }
         }
     }
-    if parents.iter().all(|p| p.len() <= 1) {
+    if !isolate && !contact && parents.iter().all(|p| p.len() <= 1) {
         return Ok(None);
     }
     let mut children = vec![Vec::new(); input.len()];
     let mut roots = Vec::new();
     for (i, chain) in parents.iter().enumerate() {
-        if (super::stable_area(&input[i]) > 0.) != (chain.len() % 2 == 0) {
+        if (super::offset_guard::source_area(&input[i]) > 0.) != (chain.len() % 2 == 0) {
             return Err("Offset cannot preserve the input nesting hierarchy".into());
         }
         if let Some(&j) = chain.iter().max_by_key(|&&j| parents[j].len()) {

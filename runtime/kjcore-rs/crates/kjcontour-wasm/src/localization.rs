@@ -1,4 +1,4 @@
-//! Select a shared exact frame for linear operands that cannot use their
+//! Select a shared exact frame for offset or linear operands that cannot use their
 //! bounding-box midpoint. Never localize interacting operands independently.
 use super::{checked_translation, PlineSource, Polyline, Request};
 
@@ -18,6 +18,7 @@ pub(super) fn source(mid: [f64; 2], request: &Request) -> [f64; 2] {
         mid,
         || request.contours.iter().flatten().copied(),
         request.tolerance,
+        request.operation == "offset",
     )
 }
 
@@ -32,6 +33,7 @@ pub(super) fn group(mid: [f64; 2], members: &[Polyline], eps: f64) -> [f64; 2] {
                 .flat_map(|ring| ring.iter_vertexes().map(|p| [p.x, p.y, p.bulge]))
         },
         eps,
+        true,
     )
 }
 
@@ -55,14 +57,20 @@ fn anchor(lo: f64, hi: f64) -> f64 {
     f64::from_bits((bits & (1 << 63)) | ((exponent + 1) << 52))
 }
 
-fn choose<I: Iterator<Item = [f64; 3]>>(mid: [f64; 2], rows: impl Fn() -> I, eps: f64) -> [f64; 2] {
+fn choose<I: Iterator<Item = [f64; 3]>>(
+    mid: [f64; 2],
+    rows: impl Fn() -> I,
+    eps: f64,
+    offset: bool,
+) -> [f64; 2] {
     let mut lo = [f64::INFINITY; 2];
     let mut hi = [f64::NEG_INFINITY; 2];
     let mut replace = [false; 2];
     for [x, y, bulge] in rows() {
-        // A near-tangent native arc can amplify source perturbations. Its
-        // existing conservative midpoint refusal remains part of the API.
-        if bulge != 0.0 {
+        // Retain the Boolean midpoint contract. For offsets the alternate
+        // frame must preserve every endpoint exactly in both directions;
+        // directed bulges are dimensionless and invariant under translation.
+        if !offset && bulge != 0.0 {
             return mid;
         }
         let (_, residual) = checked_translation(x, y, -mid[0], -mid[1]);

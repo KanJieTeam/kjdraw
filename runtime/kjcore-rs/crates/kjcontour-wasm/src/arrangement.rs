@@ -1,5 +1,7 @@
 //! Boundary arrangement of two oriented simple rings. Input arcs are native
 //! circular bulges, including sweeps beyond a half turn. No positional snapping is used.
+#[path = "offset_cuts.rs"]
+pub(super) mod offset_cuts;
 use super::{
     arrangement_events::{contacts, events_with_level, same_support, subarc_bulge, Support},
     arrangement_span::{bulge, inside_subspan_with_level, inside_with_level, midpoint, parameter},

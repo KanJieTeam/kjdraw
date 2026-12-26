@@ -4,6 +4,8 @@
 //! used for incidence, tangency or trimming.
 #[path = "chord.rs"]
 pub(crate) mod chord;
+#[path = "neck.rs"]
+pub(crate) mod neck;
 use super::PlineVertex;
 use std::cmp::Ordering;
 use std::ops::{Add, Mul, Sub};

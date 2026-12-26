@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 
 const asset = new URL('../src/assets/kjcontour.wasm', import.meta.url)
@@ -23,6 +23,13 @@ test('contour WASM is an import-free ABI version 1 artifact with verified proven
     'distributed WASM must not contain absolute Windows UTF-16 paths')
   assert.deepEqual(provenance.pathRemapping, { repository: '/kjdraw', cargoHome: '/cargo', rustupHome: '/rustup' })
   assert.ok(Object.hasOwn(provenance.sources, 'scripts/build-contour-wasm.mjs'))
+  // A missing file in the build manifest otherwise evades the hash loop below.
+  const sourceRoot = 'runtime/kjcore-rs/crates/kjcontour-wasm/src/'
+  const rustSources = await readdir(new URL(`../../../${sourceRoot}`, import.meta.url), { recursive: true })
+  for (const relative of rustSources.filter(path => path.endsWith('.rs'))) {
+    const path = sourceRoot + relative.replaceAll('\\', '/')
+    assert.ok(Object.hasOwn(provenance.sources, path), `missing contour source fingerprint: ${path}`)
+  }
   const licenses = await readFile(new URL('kjcontour-LICENSES.txt', asset))
   assert.equal(provenance.licensesSha256, sha256(licenses))
   assert.match(licenses.toString(), /Copyright \(c\) 2021 Jedidiah Buck McCready/)
