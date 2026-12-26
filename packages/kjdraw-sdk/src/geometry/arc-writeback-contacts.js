@@ -1,5 +1,5 @@
 // Generated from arc-writeback-contacts.ts by scripts/build-typescript.mjs. Do not edit directly.
-import { sourceArcDegrees } from './arc-angle-units.js';
+import { resolveArcDegrees } from './arc-angle-units.js';
 import { AngularCuts, RefineAngle } from './angular-cuts.js';
 import { at, compare, covers, floorRoot, intersections, piece, radical } from './arc-certificate.js';
 import { dyadic } from './planar-certificate.js';
@@ -8,9 +8,9 @@ function containsRoot(arc, p, settled) {
     const payload = arc.payload, clockwise = payload.clockwise === true;
     const start = payload.startAngle, end = payload.endAngle;
     const written = settled.get(arc.handle);
-    const fromFile = sourceArcDegrees(arc.source, start, end);
-    const a = written?.[0] ?? fromFile.startAngleDegrees;
-    const b = written?.[1] ?? fromFile.endAngleDegrees;
+    const angles = resolveArcDegrees(arc.source, payload, start, end);
+    const a = written?.[0] ?? angles.startAngleDegrees;
+    const b = written?.[1] ?? angles.endAngleDegrees;
     const side = radical(p.y, p.v, p.r);
     for(let bits = 96; bits <= 6144; bits *= 2){
         try {

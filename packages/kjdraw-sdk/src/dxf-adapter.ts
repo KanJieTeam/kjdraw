@@ -1,5 +1,5 @@
 import { planArcExports } from './geometry/arc-degree-plan.js'
-import { arcDegrees, arcRadians, sourceArcDegrees } from './geometry/arc-angle-units.js'
+import { arcDegrees, arcRadians, resolveArcDegrees } from './geometry/arc-angle-units.js'
 import { KJDocument } from './document.js'
 import { readDxfInWorker } from './dxf-worker-client.js'
 import { KJValidationError } from './errors.js'
@@ -2391,7 +2391,7 @@ function emitEntity(
     // DXF ARC always travels counterclockwise around its extrusion normal.
     // Swap endpoints for a clockwise SDK arc to preserve its locus, not its complement.
     const angles = resources.arcAngles?.get(entity.handle)
-    const original = angles ? undefined : sourceArcDegrees(entity.source, Number(p.startAngle), Number(p.endAngle))
+    const original = angles ? undefined : resolveArcDegrees(entity.source, p, Number(p.startAngle), Number(p.endAngle))
     const start = angles?.[0] ?? original?.startAngleDegrees ?? arcDegrees(Number(p.startAngle))
     const end = angles?.[1] ?? original?.endAngleDegrees ?? arcDegrees(Number(p.endAngle))
     emit(output, 50, p.clockwise ? end : start); emit(output, 51, p.clockwise ? start : end)

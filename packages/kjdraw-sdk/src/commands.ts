@@ -1,4 +1,5 @@
 import { KJRegistrationError, KJValidationError } from './errors.js'
+import { retireArcTips, withArcTips } from './geometry/arc-transform.js'
 import { validatePlotSettings } from './plot-settings.js'
 import type { KJDxfPlotSettings } from './plot-settings.js'
 import { paperLimitsFromPlotSettings } from './layout-geometry.js'
@@ -2732,7 +2733,7 @@ function createBlockDefinition({ document, transaction }: KJCommandContext, args
   }, { ownerId: block.id }))
   if (args.keepSource) {
     if (entities.some(entity => entity.type === 'INSERT' && (entity.payload.attributeIds?.length || entity.payload.sequenceEndId))) throw new KJValidationError('BLOCKCREATE keepSource does not support attributed INSERT sources')
-    for (const entity of entities) transaction.createEntity(entity.type, transformEntityPayload(entity.type, entity.payload, localMatrix), {
+    for (const entity of entities) transaction.createEntity(entity.type, transformEntityPayload(entity.type, withArcTips(entity), localMatrix), {
       ownerId: block.id, name: entity.name, extension: entity.extension as unknown as NonNullable<KJObjectSpec['extension']>, source: { blockSourceId: entity.id, blockSourceHandle: entity.handle },
     })
     assertBlockGraph(transaction, block.id, args)
@@ -2903,7 +2904,10 @@ function copyEntities({ document, transaction }: KJCommandContext, args: KJComma
       const layer = source.payload.layerId ? document.getObject(source.payload.layerId) : null
       if (layer && (layer.payload.locked === true || layer.payload.frozen === true || layer.payload.visible === false)) throw new KJValidationError('Copy requires writable layers for the INSERT and every attached attribute')
     }
-    const copied = transaction.createEntity(entity.type, { ...transformEntityPayload(entity.type, entity.payload, matrix), ...clone(args.payloadPatch ?? {}), ...(attributed ? { attributeIds: [], sequenceEndId: null } : {}) }, {
+    const transformed = transformEntityPayload(entity.type, withArcTips(entity), matrix)
+    const payload = { ...transformed, ...clone(args.payloadPatch ?? {}), ...(attributed ? { attributeIds: [], sequenceEndId: null } : {}) }
+    if (entity.type === 'ARC' && args.payloadPatch) retireArcTips(transformed, payload)
+    const copied = transaction.createEntity(entity.type, payload, {
       ...(resultIds == null ? {} : { id: resultIds[sourceIndex] as string }),
       ownerId: args.ownerId ?? entity.ownerId,
       name: entity.name,

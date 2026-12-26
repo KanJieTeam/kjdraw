@@ -1038,6 +1038,23 @@ circle before emitting group codes 50 and 51. Clockwise arcs exchange
 the two fields. No private data or extra DXF extension is needed to
 recover the chosen angular order.
 
+Two adjacent degrees such as 13 and 13.000000000000002 can decode
+to the same SDK radian. An ARC can supply `startAngleDegrees` and
+`endAngleDegrees` alongside its radians. Each explicit value must be
+finite and decode to its current radian. It overrides only its own DXF
+source field. Editing a radian retires a matching inherited degree for
+that endpoint. The [round-trip tests](../tests/precision-arc-companions.spec.mjs)
+check the degree fields of 572 arcs in both R12 and 2018 files.
+
+[Copy and undo](../tests/precision-arc-copy.spec.mjs) retain the
+effective degrees independently of the original DXF handle. Translation,
+positive uniform scale and reflection across a horizontal line preserve
+these hints up to sign. Other transforms compute new angles. If the
+transformed sweep collapses or splits coincident tips, or changes by
+more than half a turn, the [transaction fails](../tests/precision-arc-transform.spec.mjs).
+This guards a single arc. It does not prove that a general transform
+preserves contacts between different curves.
+
 The planner works on the signed half-turn interval to get the finest
 available binary64 spacing. Equal input phases share a value. Distinct
 phases must stay strictly ordered relative to each other, fixed endpoints

@@ -1,4 +1,5 @@
 // Generated from arc-angle-units.ts by scripts/build-typescript.mjs. Do not edit directly.
+import { KJValidationError } from '../errors.js';
 export function arcRadians(degrees) {
     const scaled = degrees * Math.PI;
     return Number.isFinite(scaled) ? scaled / 180 : degrees % 360 * Math.PI / 180;
@@ -16,6 +17,22 @@ export function sourceArcDegrees(source, start, end) {
             endAngleDegrees: b
         } : {}
     };
+}
+export function resolveArcDegrees(source, payload, start, end) {
+    const result = sourceArcDegrees(source, start, end);
+    for (const key of [
+        'startAngleDegrees',
+        'endAngleDegrees'
+    ]){
+        if (!Object.hasOwn(payload, key)) continue;
+        const d = payload[key];
+        const radians = key === 'startAngleDegrees' ? start : end;
+        if (typeof d !== 'number' || !Number.isFinite(d) || arcRadians(d) !== radians) {
+            throw new KJValidationError('ARC degrees disagree with SDK radians');
+        }
+        result[key] = d;
+    }
+    return result;
 }
 const oddFactor = Math.PI / 5 * 2 ** 48;
 const bits = new DataView(new ArrayBuffer(8));

@@ -11,6 +11,8 @@ export type ExportCurve = {
     normal?: XY
     startAngle?: number
     endAngle?: number
+    startAngleDegrees?: number
+    endAngleDegrees?: number
     clockwise?: boolean
     start?: XY
     end?: XY

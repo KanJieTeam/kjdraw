@@ -10,7 +10,7 @@ import {
   type EllipseDefinition,
   type SplineDefinition,
 } from './curves.js'
-import { arcRadians, sourceArcDegrees } from './arc-angle-units.js'
+import { resolveArcDegrees } from './arc-angle-units.js'
 import { arcMeasurements, bulgedLength, circleMeasure, directedArc } from './arc-measure.js'
 import { distance2, vec2, type Point2, type Point2Input } from './vector2.js'
 
@@ -171,18 +171,8 @@ export function polylineArea2(vertices: readonly PolylineVertex[] | null | undef
 // An edited endpoint loses its own source angle, never its neighbor's.
 function measureArc(payload: ArcDefinition, source?: unknown, radius?: number) {
   const start = Number(payload.startAngle ?? 0), end = Number(payload.endAngle ?? 0)
-  const original = sourceArcDegrees(source, start, end)
-  function degree(name: 'startAngleDegrees' | 'endAngleDegrees', radians: number) {
-    if ((source as { format?: unknown } | null)?.format === 'DXF') return original[name]
-    if (!Object.hasOwn(payload, name)) return undefined
-    const d = payload[name]
-    if (typeof d !== 'number' || !Number.isFinite(d) || arcRadians(d) !== radians) {
-      throw new KJValidationError('ARC degrees disagree with SDK radians')
-    }
-    return d
-  }
-  return directedArc(start, end, !!payload.clockwise, radius,
-    degree('startAngleDegrees', start), degree('endAngleDegrees', end))
+  const angles = resolveArcDegrees(source, payload, start, end)
+  return directedArc(start, end, !!payload.clockwise, radius, angles.startAngleDegrees, angles.endAngleDegrees)
 }
 
 export function arcSweep(payload: ArcDefinition): number {

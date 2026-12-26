@@ -1,4 +1,4 @@
-import { arcDegrees, exactDegrees, sourceArcDegrees } from './arc-angle-units.js'
+import { arcDegrees, exactDegrees, resolveArcDegrees } from './arc-angle-units.js'
 import { KJValidationError } from '../errors.js'
 import { arcExportIndex, mayMeetTip, type Primitive, type ExportCurve as Input } from './arc-export-index.js'
 import { arcContactOrder, unitSweep, type Cell, type ContactOrder } from './arc-writeback-contacts.js'
@@ -163,6 +163,22 @@ function separated(ends: End[], target: Input, candidates: Primitive[]) {
   return true
 }
 
+// DXF extrusion vectors denote a direction. Reduce proportional normals
+// exactly, without merging nearby orientations by a floating tolerance.
+// The usual positive XY normal needs no integer arithmetic.
+function direction(normal: readonly number[] | undefined) {
+  if (!normal) return 1
+  const [x = 0, y = 0, z = 0] = normal
+  if (x === 0 && y === 0) return Math.sign(z)
+  const vector = [units(x), units(y), units(z)]
+  let divisor = 0n
+  for (const component of vector) {
+    let rest = component < 0n ? -component : component
+    while (rest) [divisor, rest] = [rest, divisor % rest]
+  }
+  return vector.map(value => String(value / divisor))
+}
+
 /** Plan before writing tags. Both traversal directions use the same
  * circular order. The DXF adapter still swaps clockwise endpoints. */
 export function planArcExports(entities: readonly Input[]) {
@@ -175,11 +191,11 @@ export function planArcExports(entities: readonly Input[]) {
     const p = entity.payload!
     const start = Number(p.startAngle), end = Number(p.endAngle)
     if (!Number.isFinite(start) || !Number.isFinite(end)) throw new KJValidationError('Invalid DXF ARC angle')
-    const source = sourceArcDegrees(entity.source, start, end)
+    const source = resolveArcDegrees(entity.source, p, start, end)
     const a = source.startAngleDegrees ?? exactDegrees(start)
     const b = source.endAngleDegrees ?? exactDegrees(end)
     const pair: Pair = [a ?? 0, b ?? 0]
-    const key = JSON.stringify([owner, p.center, p.radius, p.normal ?? [0,0,1]])
+    const key = JSON.stringify([owner, p.center?.[0], p.center?.[1], p.center?.[2] ?? 0, p.radius, direction(p.normal)])
     let group = groups.get(key)
     if (!group) groups.set(key, group = { target: entity, ends: [], handles: [] })
     group.handles.push(entity.handle)

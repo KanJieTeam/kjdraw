@@ -1,3 +1,5 @@
+import { KJValidationError } from '../errors.js'
+
 // A DXF angle is a binary64 fraction of a 360 degree turn. The drawing
 // payload still uses SDK radians. Keep the original value for topology
 // and exchange only while it agrees with the current endpoint.
@@ -15,6 +17,25 @@ export function sourceArcDegrees(source: unknown, start: number, end: number) {
     ...(Number.isFinite(a) && arcRadians(a) === start ? { startAngleDegrees: a as number } : {}),
     ...(Number.isFinite(b) && arcRadians(b) === end ? { endAngleDegrees: b as number } : {}),
   }
+}
+
+// Explicit SDK degree companions are a contract, unlike cached DXF
+// metadata. Report inconsistent input instead of dropping a partial
+// turn whose two degrees happen to decode to the same binary64 radian.
+export function resolveArcDegrees(source: unknown, payload: object, start: number, end: number) {
+  // PROPERTIES can change a degree by one ULP without changing the
+  // decoded radian. The explicit endpoint overrides its own source tag.
+  const result: { startAngleDegrees?: number; endAngleDegrees?: number } = sourceArcDegrees(source, start, end)
+  for (const key of ['startAngleDegrees', 'endAngleDegrees'] as const) {
+    if (!Object.hasOwn(payload, key)) continue
+    const d = (payload as Record<string, unknown>)[key]
+    const radians = key === 'startAngleDegrees' ? start : end
+    if (typeof d !== 'number' || !Number.isFinite(d) || arcRadians(d) !== radians) {
+      throw new KJValidationError('ARC degrees disagree with SDK radians')
+    }
+    result[key] = d
+  }
+  return result
 }
 
 // Binary64 PI = 884279719003555 * 2^-48. After cancelling 5 with

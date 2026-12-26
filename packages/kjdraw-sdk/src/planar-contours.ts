@@ -12,7 +12,7 @@ export type {
   KJRegionOperand, KJAlgebraicRegion, KJAlgebraicRegionRequest, KJRegionStep,
   KJAlgebraicSequence, KJAlgebraicSequenceRequest,
 } from './geometry/algebraic-boundary.js'
-import { arcRadians, sourceArcDegrees } from './geometry/arc-angle-units.js'
+import { arcRadians, resolveArcDegrees } from './geometry/arc-angle-units.js'
 import { checkExactBoolean, type KJPlanarBooleanCertificate } from './geometry/planar-certificate.js'
 export type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js'
 import { KJRevisionConflictError, KJValidationError } from './errors.js'
@@ -950,7 +950,7 @@ export async function previewAlgebraicNetwork(document: KJDocument, input: KJNet
           const circle=normalizeCircle({center:p.center,radius:p.radius,clockwise})
           const startAngle=finite(p.startAngle,'ARC start angle',Number.MAX_VALUE)
           const endAngle=finite(p.endAngle,'ARC end angle',Number.MAX_VALUE)
-          const original=sourceArcDegrees(entity.source,startAngle,endAngle)
+          const original=resolveArcDegrees(entity.source,p,startAngle,endAngle)
           // These ordinary octant values already have exactly the same
           // turn fraction in SDK radians. Keep existing graph encodings.
           for (const key of ['startAngleDegrees','endAngleDegrees'] as const) {

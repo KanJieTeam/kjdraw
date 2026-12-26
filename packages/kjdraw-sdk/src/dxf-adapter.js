@@ -1,6 +1,6 @@
 // Generated from dxf-adapter.ts by scripts/build-typescript.mjs. Do not edit directly.
 import { planArcExports } from './geometry/arc-degree-plan.js';
-import { arcDegrees, arcRadians, sourceArcDegrees } from './geometry/arc-angle-units.js';
+import { arcDegrees, arcRadians, resolveArcDegrees } from './geometry/arc-angle-units.js';
 import { KJDocument } from './document.js';
 import { readDxfInWorker } from './dxf-worker-client.js';
 import { KJValidationError } from './errors.js';
@@ -3723,7 +3723,7 @@ function emitEntity(output, entity, layerName, ownerHandle, context, blockNames 
         emit(output, 40, p.radius);
         emitSubclass(output, version, 'AcDbArc');
         const angles = resources.arcAngles?.get(entity.handle);
-        const original = angles ? undefined : sourceArcDegrees(entity.source, Number(p.startAngle), Number(p.endAngle));
+        const original = angles ? undefined : resolveArcDegrees(entity.source, p, Number(p.startAngle), Number(p.endAngle));
         const start = angles?.[0] ?? original?.startAngleDegrees ?? arcDegrees(Number(p.startAngle));
         const end = angles?.[1] ?? original?.endAngleDegrees ?? arcDegrees(Number(p.endAngle));
         emit(output, 50, p.clockwise ? end : start);

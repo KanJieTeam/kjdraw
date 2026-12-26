@@ -1,5 +1,6 @@
 import { KJValidationError } from '../errors.js'
 import { clone } from '../utils.js'
+import { transformArcTips } from './arc-transform.js'
 import { hatchPatternLines } from './hatch.js'
 import {
   determinant3,
@@ -174,14 +175,12 @@ export function transformEntityPayload(
         radius: Number(payload.radius) * scale(),
       }
     case 'ARC':
-      return {
+      return transformArcTips(payload, {
         ...payload,
         center: transformPoint3(matrix, payload.center as Point2Input),
         radius: Number(payload.radius) * scale(),
-        startAngle: transformAngle(matrix, payload.startAngle),
-        endAngle: transformAngle(matrix, payload.endAngle),
         clockwise: mirrored ? !payload.clockwise : payload.clockwise,
-      }
+      }, matrix, transformAngle)
     case 'LWPOLYLINE':
     case 'POLYLINE':
     case 'REVISION_CLOUD':

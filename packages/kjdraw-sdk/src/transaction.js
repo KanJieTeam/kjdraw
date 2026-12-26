@@ -6,6 +6,7 @@ import { associatedDimensionIds, lookupRecord, replaceRecord } from './object-re
 import { paperLimitsFromPlotSettings } from './layout-geometry.js';
 import { allocateHandle, createObjectRecord } from './schema.js';
 import { isStandardEntityType, normalizeStandardEntityPayload } from './standard-entities.js';
+import { retireArcTips, withArcTips } from './geometry/arc-transform.js';
 import { transformEntityPayload } from './geometry/transform.js';
 import { clone, fromHexHandle, normalizeName, stableHash, toHexHandle } from './utils.js';
 function readonlyDraftView(value, cache) {
@@ -182,7 +183,7 @@ export class KJTransaction {
             if (!item || item.kind !== 'entity' || item.erased) throw new KJValidationError(`Attached entity does not exist: ${objectId}`);
             return {
                 id: objectId,
-                payload: transformEntityPayload(item.type, item.payload, matrix)
+                payload: transformEntityPayload(item.type, withArcTips(item, matrix), matrix)
             };
         });
         return this.#withCompoundMutation(()=>updates.map((update)=>this.updateObject(update.id, {
@@ -328,6 +329,7 @@ export class KJTransaction {
             ...base.payload,
             ...copiedPatch.payload
         } : base.payload;
+        if (current.type === 'ARC' && copiedPatch.payload) retireArcTips(base.payload, mergedPayload);
         const next = {
             ...base,
             ...copiedPatch,

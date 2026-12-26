@@ -5,7 +5,7 @@ import { roundedRatio } from './dyadic-ratio.js';
 import { KJValidationError } from '../errors.js';
 import { invokeGeometryBackend } from './backend.js';
 import { ellipseArcLength2, ellipseRadii, splineLength2 } from './curves.js';
-import { arcRadians, sourceArcDegrees } from './arc-angle-units.js';
+import { resolveArcDegrees } from './arc-angle-units.js';
 import { arcMeasurements, bulgedLength, circleMeasure, directedArc } from './arc-measure.js';
 import { distance2, vec2 } from './vector2.js';
 function vertexPoint(vertex) {
@@ -103,17 +103,8 @@ export function polylineArea2(vertices) {
 }
 function measureArc(payload, source, radius) {
     const start = Number(payload.startAngle ?? 0), end = Number(payload.endAngle ?? 0);
-    const original = sourceArcDegrees(source, start, end);
-    function degree(name, radians) {
-        if (source?.format === 'DXF') return original[name];
-        if (!Object.hasOwn(payload, name)) return undefined;
-        const d = payload[name];
-        if (typeof d !== 'number' || !Number.isFinite(d) || arcRadians(d) !== radians) {
-            throw new KJValidationError('ARC degrees disagree with SDK radians');
-        }
-        return d;
-    }
-    return directedArc(start, end, !!payload.clockwise, radius, degree('startAngleDegrees', start), degree('endAngleDegrees', end));
+    const angles = resolveArcDegrees(source, payload, start, end);
+    return directedArc(start, end, !!payload.clockwise, radius, angles.startAngleDegrees, angles.endAngleDegrees);
 }
 export function arcSweep(payload) {
     if (payload.fullCircle) return payload.clockwise ? -Math.PI * 2 : Math.PI * 2;

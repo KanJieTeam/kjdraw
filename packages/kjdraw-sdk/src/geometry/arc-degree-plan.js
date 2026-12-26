@@ -1,5 +1,5 @@
 // Generated from arc-degree-plan.ts by scripts/build-typescript.mjs. Do not edit directly.
-import { arcDegrees, exactDegrees, sourceArcDegrees } from './arc-angle-units.js';
+import { arcDegrees, exactDegrees, resolveArcDegrees } from './arc-angle-units.js';
 import { KJValidationError } from '../errors.js';
 import { arcExportIndex, mayMeetTip } from './arc-export-index.js';
 import { arcContactOrder, unitSweep } from './arc-writeback-contacts.js';
@@ -163,6 +163,25 @@ function separated(ends, target, candidates) {
     }
     return true;
 }
+function direction(normal) {
+    if (!normal) return 1;
+    const [x = 0, y = 0, z = 0] = normal;
+    if (x === 0 && y === 0) return Math.sign(z);
+    const vector = [
+        units(x),
+        units(y),
+        units(z)
+    ];
+    let divisor = 0n;
+    for (const component of vector){
+        let rest = component < 0n ? -component : component;
+        while(rest)[divisor, rest] = [
+            rest,
+            divisor % rest
+        ];
+    }
+    return vector.map((value)=>String(value / divisor));
+}
 export function planArcExports(entities) {
     const output = new Map();
     const groups = new Map();
@@ -172,7 +191,7 @@ export function planArcExports(entities) {
         const p = entity.payload;
         const start = Number(p.startAngle), end = Number(p.endAngle);
         if (!Number.isFinite(start) || !Number.isFinite(end)) throw new KJValidationError('Invalid DXF ARC angle');
-        const source = sourceArcDegrees(entity.source, start, end);
+        const source = resolveArcDegrees(entity.source, p, start, end);
         const a = source.startAngleDegrees ?? exactDegrees(start);
         const b = source.endAngleDegrees ?? exactDegrees(end);
         const pair = [
@@ -181,13 +200,11 @@ export function planArcExports(entities) {
         ];
         const key = JSON.stringify([
             owner,
-            p.center,
+            p.center?.[0],
+            p.center?.[1],
+            p.center?.[2] ?? 0,
             p.radius,
-            p.normal ?? [
-                0,
-                0,
-                1
-            ]
+            direction(p.normal)
         ]);
         let group = groups.get(key);
         if (!group) groups.set(key, group = {

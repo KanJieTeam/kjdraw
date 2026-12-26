@@ -1,6 +1,6 @@
 // Generated from planar-contours.ts by scripts/build-typescript.mjs. Do not edit directly.
 import { arrangementSpanLimit, constructBoundary, constructRegion, constructSequence, constructNetwork, fillNetwork } from './geometry/algebraic-boundary.js';
-import { arcRadians, sourceArcDegrees } from './geometry/arc-angle-units.js';
+import { arcRadians, resolveArcDegrees } from './geometry/arc-angle-units.js';
 import { checkExactBoolean } from './geometry/planar-certificate.js';
 import { KJRevisionConflictError, KJValidationError } from './errors.js';
 import { createCommandEditScope } from './edit-policy.js';
@@ -1120,7 +1120,7 @@ export async function previewAlgebraicNetwork(document, input, options = {}) {
                         });
                         const startAngle = finite(p.startAngle, 'ARC start angle', Number.MAX_VALUE);
                         const endAngle = finite(p.endAngle, 'ARC end angle', Number.MAX_VALUE);
-                        const original = sourceArcDegrees(entity.source, startAngle, endAngle);
+                        const original = resolveArcDegrees(entity.source, p, startAngle, endAngle);
                         for (const key of [
                             'startAngleDegrees',
                             'endAngleDegrees'
