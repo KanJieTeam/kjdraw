@@ -1,4 +1,4 @@
-import type { KJPlanarContour, KJPlanarContourResult } from '../planar-contours.js'
+import type { KJPlanarContour } from '../planar-contours.js'
 
 type Axis = 0 | 1
 type Rings = readonly KJPlanarContour[]
@@ -13,7 +13,7 @@ interface LevelMapping {
   contours: Rings
   expected: Rings
   mapped: Rings
-  undo: (native: readonly KJPlanarContourResult[]) => Rings | undefined
+  undo: (native: Rings) => Rings | undefined
 }
 
 function values(rings: Rings, k: Axis) {
@@ -21,7 +21,7 @@ function values(rings: Rings, k: Axis) {
 }
 
 function relabel(r: KJPlanarContour, k: Axis, at: (value: number) => number) {
-  return {closed:r.closed,vertices:r.vertices.map(v => {
+  return {closed:r.closed,...('hole' in r ? {hole:r.hole} : {}),vertices:r.vertices.map(v => {
     const to = at(v.point[k])
     if (v.point[k] === to) return v
     const [x,y,z] = v.point
@@ -133,9 +133,189 @@ function motion(sources: Rings, output: Rings, k: Axis, target: Set<number>,
     undo(native) {
       const actual = values(native,k)
       if (actual.size !== inverse.size || [...actual].some(x => !inverse.has(x))) return
-      return native.map(r => ({...relabel(r,k,x => inverse.get(x)!),hole:r.hole}))
+      return native.map(r => relabel(r,k,x => inverse.get(x)!))
     },
   }
+}
+
+function compose(first: LevelMapping, second: LevelMapping): LevelMapping {
+  return {
+    ...second,expected:first.expected,
+    undo(native) {
+      const intermediate = second.undo(native)
+      return intermediate && first.undo(intermediate)
+    },
+  }
+}
+
+// Parameterize every point by (1-t)P + tQ. A directed edge against
+// a vertex then has determinant a(1-t)^2 + b(1-t)t + ct^2. Equal
+// endpoint signs alone miss an interior tangency. An initial zero
+// must remain identically zero, even on different contours.
+function sameIncidences(before: Rings, after: Rings, grid: Grid) {
+  const rows = before.map((ring,i) => ring.vertices.map(({point},j) => {
+    const end = after[i]!.vertices[j]!.point
+    return [grid(point[0]),grid(point[1]),grid(end[0]),grid(end[1])] as const
+  }))
+  // A shared vertex has one trajectory even if several directed cycles
+  // visit it. Keep every edge, but test each trajectory only once.
+  const points = [...new Map(rows.flat().map(p => [p.join(','),p])).values()]
+  for (const row of rows) for (const [i,p] of row.entries()) {
+    const q = row[(i+1)%row.length]!
+    const u = q[0]-p[0], v = q[1]-p[1], s = q[2]-p[2], z = q[3]-p[3]
+    for (const r of points) {
+      const x = r[0]-p[0], y = r[1]-p[1], w = r[2]-p[2], h = r[3]-p[3]
+      const a = u*y-v*x, c = s*h-z*w
+      const b = u*h-v*w+s*y-z*x
+      if (!a) {
+        if (b || c) return false
+      } else if (!c || (a > 0n) !== (c > 0n) ||
+          (b && (a > 0n) !== (b > 0n) && 4n*a*c <= b*b)) return false
+    }
+  }
+  return true
+}
+
+interface ContactFit {
+  shared: readonly Vertex[]
+  tolerance: number
+  bracket: Bracket
+}
+
+function adjustContacts(sources: Rings, levels: Set<number>, k: Axis,
+  changes: Map<number,number>, grid: Grid, {shared,tolerance,bracket}: ContactFit) {
+  // Preserve relative spacing across an entire cluster. A binary64
+  // multiplier alone may overflow when the smallest gap is subnormal.
+  const near = (x: number) => x !== 0 && Math.abs(x) <= tolerance
+  if (new Set(shared.map(p => p[k]).filter(near)).size >= 2) {
+    const band = [...levels].filter(near)
+    const radius = grid(Math.max(...band.map(Math.abs)))
+    const factor = grid(tolerance)/(2n*radius)
+    if (factor > 1n) {
+      const shift = BigInt(factor.toString(2).length-1)
+      for (const x of band) {
+        const target = grid(x) << shift
+        const y = bracket(target,1n).find(v => grid(v) === target)
+        if (y === undefined) return false
+        changes.set(x,y)
+      }
+    }
+  }
+  // Keep a contact at the same fraction of a moving oblique support.
+  // Scaling just its remote ordinate can move it off that line. The
+  // final joint motion test also checks every other incident support.
+  const other = k === 0 ? 1 : 0
+  for (const r of sources) for (const [i,{point:a}] of r.vertices.entries()) {
+    const b = r.vertices[(i+1)%r.vertices.length]!.point
+    if (a[k] === b[k] || a[other] === b[other] || (!changes.has(a[k]) && !changes.has(b[k]))) continue
+    const [u,v] = a[k] < b[k] ? [a,b] : [b,a]
+    const d = grid(v[k])-grid(u[k])
+    const lo = grid(changes.get(u[k]) ?? u[k]), hi = grid(changes.get(v[k]) ?? v[k])
+    for (const p of shared) {
+      if (p[k] <= u[k] || p[k] >= v[k]) continue
+      const t = grid(p[k])-grid(u[k])
+      if ((grid(p[other])-grid(u[other]))*d !== (grid(v[other])-grid(u[other]))*t) continue
+      const n = lo*d+(hi-lo)*t
+      const y = bracket(n,d).find(x => grid(x)*d === n)
+      if (y === undefined) return false
+      changes.set(p[k],y)
+    }
+  }
+  return true
+}
+
+// Moving only the remote coordinates together can preserve a diagonal
+// contact that no succession of independent axis changes can preserve.
+// Strict order at both endpoints implies strict order throughout.
+export function contractOuterLevels(sources: Rings, output: Rings, limit: number,
+  grid: Grid, clearance = 0, contacts?: ContactFit): LevelMapping | undefined {
+  const all = [...sources,...output]
+  if (!(limit > 0)) return
+  // A frame admits 64 input and 128 directed output edges. Keep the
+  // smaller joint motion budget for trials without shared contacts.
+  const count = (rings: Rings) => rings.reduce((n,r) => n+r.vertices.length,0)
+  if (count(all) > 128 && (!contacts || count(sources) > 64 || count(output) > 128)) return
+  const axes = [values(all,0),values(all,1)] as const
+  const extent = Math.max(...[...axes[0],...axes[1]].map(Math.abs))
+  if (extent <= limit && !clearance && !contacts) return
+  let factor = 1
+  while (extent/factor > limit) factor *= 2
+  if (!Number.isFinite(factor)) return
+  let result: LevelMapping | undefined
+  let widened = false
+  for (const k of [0,1] as const) {
+    const changes = new Map<number,number>()
+    // A tiny intersection can need more clearance than the reserved
+    // construction scale permits. Retain the closest event and widen
+    // the outer level. Reject the whole move on any change of order,
+    // incidence, or intermediate orientation, including other rings.
+    const near = [...axes[k]].filter(x => x && Math.abs(x) <= clearance)
+      .sort((a,b) => Math.abs(a)-Math.abs(b))
+    const outer = near.length >= 2 ? near[near.length-1] : undefined
+    for (const x of axes[k]) {
+      let y = x
+      if (x === outer) {
+        y = Math.sign(x)*Math.max(8*clearance,Math.abs(x)*factor)
+        widened = true
+      } else if (Math.abs(x) > limit) {
+        y = x/factor
+        if (y*factor !== x) return
+      }
+      if (x !== y) changes.set(x,y)
+    }
+    if (contacts && !adjustContacts(sources,axes[k],k,changes,grid,contacts)) return
+    if (!changes.size) continue
+    let previous = -Infinity
+    for (const x of [...axes[k]].sort((a,b) => a-b)) {
+      const y = changes.get(x) ?? x
+      if (!(y > previous) || Math.abs(y) > limit) return
+      previous = y
+    }
+    const step = motion(result?.contours ?? sources,result?.mapped ?? output,k,values(output,k),changes)
+    result = result ? compose(result,step) : step
+  }
+  if (clearance && !widened) return
+  if (result && sameIncidences(all,[...result.contours,...result.mapped],grid)) return result
+}
+
+// Bring a long axis inside the range for native localization. A whole
+// axis contraction can erase a subnormal coordinate. Keep such levels
+// fixed and require strict order and every edge/vertex sign throughout.
+function fitAxis(sources: Rings, output: Rings, k: Axis, limit: number, grid: Grid) {
+  const all = [...sources,...output]
+  const levels = [...values(all,k)].sort((a,b) => a-b)
+  const extent = Math.max(...levels.map(Math.abs))
+  if (extent <= limit) return
+  let factor = 1
+  while (extent/factor > limit) factor *= 2
+  const forward = new Map<number,number>()
+  let previous = -Infinity
+  for (const x of levels) {
+    const next = x/factor
+    const y = next*factor === x ? next : x
+    if (!(y > previous)) return
+    forward.set(x,y)
+    previous = y
+  }
+  if (!motionLimit(all,k,grid,1n,x => grid(forward.get(x)!)-grid(x))) return
+  return motion(sources,output,k,values(output,k),forward)
+}
+
+// Move one axis at a time so every orientation stays linear along
+// each path. The final coordinate maps commute, but an intermediate
+// configuration can lose a contact in just one of the two orders.
+export function fitOuterLevel(sources: Rings, output: Rings, limit: number,
+  grid: Grid): LevelMapping | undefined {
+  if (!(limit > 0) || [...sources,...output].reduce((n,r) => n+r.vertices.length,0) > 128) return
+  let fallback: LevelMapping | undefined
+  for (const k of [0,1] as const) {
+    const first = fitAxis(sources,output,k,limit,grid)
+    if (!first) continue
+    fallback ??= first
+    const second = fitAxis(first.contours,first.mapped,k === 0 ? 1 : 0,limit,grid)
+    if (second) return compose(first,second)
+  }
+  return fallback
 }
 
 // Dilate a group of levels about a common centre. The bound on every
@@ -288,11 +468,17 @@ export function* levelMappings(sources: Rings, output: Rings, tolerance: number,
             if (!actual.has(moved)) return
             for (const x of actual) if (lo < x && x < hi && x !== moved) return
             if (kind !== 'motion' && native.some(r => bends(r,k,[lo,moved,hi]))) return
-            return native.map(r => ({...change(r,k,moved,m),hole:r.hole}))
+            return native.map(r => change(r,k,moved,m))
           },
         }
       }
     }
   }
   for (const k of [0,1] as const) yield* adjacentLevels(sources,output,tolerance,k,grid,bracket)
+  // A tiny rectangle can stay below the area threshold after every
+  // single-axis expansion. Try moving both levels together even if
+  // the operands are already inside the native coordinate range.
+  const limit = Math.min(1e9,tolerance/(32*Number.EPSILON))
+  const wider = contractOuterLevels(sources,output,limit,grid,tolerance)
+  if (wider) yield wider
 }

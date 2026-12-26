@@ -32,6 +32,7 @@ const cases = [
   ['trailing space in block name', 'BLOCK', 2, { value: 'PLANAR_FRAME ' }],
   ['trailing space in insert name', 'INSERT', 2, { value: 'PLANAR_FRAME ' }],
   ['split polyline subclass', ...lastVertex([100,'AcDbPolyline'])],
+  ['unexpected following entities on a lightweight polyline', ...lastVertex([66,1])],
   ['wrong model space owner', 'INSERT', 330, { value: 'FFFF' }],
   ['paper layout', ...insert([410, 'Layout1'])],
   ['wrong block owner', 'LWPOLYLINE', 330, { value: 'FFFF' }],
@@ -52,6 +53,9 @@ const cases = [
   ['conflicting rotation tags', ...insert([50, 0], [50, 90])],
   ['one-ulp scale change', 'INSERT', 41, { value: 1 + Number.EPSILON }],
   ['scale rounded to unity', 'INSERT', 42, { value: '1.00000000000000001' }],
+  ['negative scale deviation lost in parsing', 'INSERT', 43, { value: '0.99999999999999999' }],
+  ['rounded significand in scale', 'INSERT', 41, { value: '100000000000000001e-17' }],
+  ['non-decimal scale', 'INSERT', 41, { value: '0x1' }],
   ['nonzero insertion height', 'INSERT', 30, { value: 1 }],
   ['reversed INSERT OCS', ...insert(...reversed)],
   ['tilted INSERT OCS', ...insert(...tilted)],
@@ -108,6 +112,15 @@ test('DXF frame reader rejects changes to the INSERT or its local polylines', as
     defaults = editTag(defaults, 'BLOCK_RECORD', 281, { after: [[340,0]] })
     defaults = editTag(defaults, ...lastVertex([40, 0], [41, 0], [42, 0], ...upright))
     assert.deepEqual(await readPlanarContourFrame(defaults, 'DXF', 'meter'), actual)
+  })
+
+  await t.test('exact decimal exponents preserve the unit scale on all three axes', async () => {
+    let equivalent = data
+    for (const [code,value] of [[41,'0.1e1'],[42,'10e-1'],[43,'1.00e+0']])
+      equivalent = editTag(equivalent,'INSERT',code,{value})
+    const reopened = await readPlanarContourFrame(equivalent,'DXF','meter')
+    assert.deepEqual(reopened,actual)
+    assert.deepEqual(await verifyPlanarContourFrame(request,reopened),frame)
   })
 
   for (const [name, ...edit] of cases) await t.test(name, async () => {

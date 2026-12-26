@@ -212,6 +212,15 @@ fn sign(a: &D, b: &D, delta: &D) -> i8 {
     a.sign * (&a.sq() - &(&b.sq() * delta)).sign
 }
 
+// Offset cuts have exact expansions through degree four. The squared
+// comparison can contain terms below the smallest binary64 subnormal.
+pub(super) fn offset_cut_sign(a: &[f64], b: &[f64], delta: &[f64]) -> i8 {
+    fn sum(parts: &[f64]) -> D {
+        parts.iter().fold(D::default(), |s, &x| &s + &d(x))
+    }
+    sign(&sum(a), &sum(b), &sum(delta))
+}
+
 // Exact comparison with both binary64 rounding boundaries validates every
 // candidate. Rationalize opposite signs to avoid cancellation in the seed.
 fn rounded(a: &D, b: &D, delta: &D, w: &D) -> Result<f64, String> {

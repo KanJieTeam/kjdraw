@@ -118,6 +118,10 @@ test('--recovery certifies neighboring embeddings without overwriting any refusa
   })
   assert.deepEqual(recovery.fixed,{certified:2,impossible:6,'no adjacent':0,unknown:0})
   assert.deepEqual(recovery.accepted,{moved:6,changedBulges:2,tangents:{preserved:8,changed:0}})
+  const selected=recovery.selectedPositionRepair
+  assert.deepEqual(selected.networks,{unchanged:8,adjacent:0,wider:0,unresolved:0,impossible:0})
+  assert.equal(selected.embedding.certified,8)
+  assert.match(selected.sha256,/^[0-9a-f]{64}$/)
   const alone=await replay(lines,names,{recovery:true})
   assert.deepEqual(alone.rounding.recovery,recovery)
   assert.equal(alone.rounding.repair,undefined)

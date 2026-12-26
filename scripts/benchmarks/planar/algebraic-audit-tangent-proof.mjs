@@ -77,10 +77,16 @@ function check(edges,nodes,carrier,labels,phase,rounded) {
 const sized=(a,n)=>Array.isArray(a) && a.length===n
 
 export function verifyTangentLabels(raw,graph,network,projection,labels) {
-  const {edges,points,exponent}=graph,base=network.gridExponent
+  const {edges}=graph
   ensure(sized(labels?.before,2*edges.length) && sized(labels?.after,2*edges.length) &&
     Object.keys(labels).length===2,'invalid tangent labels')
+  verifyOriginalLabels(raw,graph,network,labels.before)
+  return verifyProjectedLabels(graph,projection,labels.after)
+}
 
+export function verifyOriginalLabels(raw,graph,network,before) {
+  const {edges,points,exponent}=graph,base=network.gridExponent
+  ensure(sized(before,2*edges.length),'invalid original labels')
   const shift=BigInt(exponent-base),lift=x=>BigInt(x)<<shift
   ensure(shift>=0n && shift<=8192n,'invalid tangent proof grid')
   const nodes=points.map(({x,y,w,u,v,r})=>
@@ -91,8 +97,7 @@ export function verifyTangentLabels(raw,graph,network,projection,labels) {
   check(edges,nodes,({uses:[{source,reverse}]})=>{
     const {s,dir}=sources[source]??=original(raw[source],base)
     return {s,dir:reverse?-dir:dir}
-  },labels.before,'before')
-  return verifyProjectedLabels(graph,projection,labels.after)
+  },before,'before')
 }
 
 export function verifyProjectedLabels({edges,points},projection,after) {

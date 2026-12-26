@@ -213,3 +213,54 @@ for (const irrational of [false, true]) {
     t.diagnostic(total + ' checked')
   })
 }
+
+// Exercise the actual rounded contours from the first call. Replacing the
+// two calls by one offset at the total distance would hide the failure.
+test('a second inset merges the written cap fronts on either side of first contact', async t => {
+  const offsets = (contours, d) => computePlanarContours({
+    operation: 'offset', distance: -d, tolerance, contours,
+  })
+  const counts = [0, 0, 0]
+  for (const q of cases('all')) {
+    if (![0, 99000000].includes(q.X) || (!full && (q.h !== 10 || q.b !== .5 || q.g !== 1))) continue
+    if (q.d > step(q.g, 1)) continue
+    const first = await offsets(source(q), q.d)
+    check(q, first)
+    const written = first.contours.map(({ vertices }) => ({
+      closed: true, vertices: vertices.map(({ point, bulge }) => ({ point, bulge })),
+    }))
+    for (const extra of [.125, .5]) {
+      const { contours } = await offsets(written, extra)
+      const label = JSON.stringify({ ...q, extra })
+      assert.equal(contours.length, 2, label)
+      const holes = contours.filter(c => c.hole)
+      assert.equal(holes.length, 1, label)
+      assert.equal(holes[0].vertices.length, 10, label)
+      assert.ok(measuredArea(holes[0].vertices) < 0, label)
+      assert.ok(measuredArea(contours.find(c => !c.hole).vertices) > 0, label)
+      assert.ok(auditRingContacts(contours).ok, label)
+      counts[1 + Math.sign(q.d - q.g)]++
+    }
+  }
+  assert.deepEqual(counts, Array(3).fill(full ? 320 : 8))
+  t.diagnostic('gap / contact / overlap: ' + counts.join(' / '))
+})
+
+test('a shared arc tip cannot permit an overlapping hole or a zero-distance probe', async () => {
+  const first = await computePlanarContours({
+    operation: 'offset', distance: -1, tolerance,
+    contours: source({ X: 0, Y: 0, disk: false, h: 10, b: .5, g: 1, order: 0 }),
+  })
+  const written = first.contours.map(({ vertices }) => ({
+    closed: true, vertices: vertices.map(({ point, bulge }) => ({ point, bulge })),
+  }))
+  const refuse = async distance => assert.rejects(
+    computePlanarContours({ operation: 'offset', distance, tolerance, contours: written }),
+    distance === 0 ? /distance must be nonzero/ : error => error.details?.status === 'refused',
+  )
+  await refuse(0)
+  // Keep the common vertex but make both clockwise holes coincident.
+  const [one, two] = first.contours.flatMap((ring, i) => ring.hole ? [i] : [])
+  written[two] = structuredClone(written[one])
+  await refuse(-.125)
+})

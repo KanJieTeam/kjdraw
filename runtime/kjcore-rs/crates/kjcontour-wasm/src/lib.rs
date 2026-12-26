@@ -410,6 +410,7 @@ fn offset_regions(
     plines: &[Polyline],
     distance: f64,
     eps: f64,
+    source_eps: f64,
     local_orientation: bool,
     keep_frame: bool,
     level: &mut u8,
@@ -476,7 +477,35 @@ fn offset_regions(
             debug_assert!(plines.len() == 1 && distance > 0.);
             [0.; 2]
         } else if plines.len() == 1 {
-            offset_origin(origin, members[0].iter_vertexes().map(|v| [v.x, v.y]), eps)
+            let ring = &members[0];
+            let trial = offset_origin(origin, ring.iter_vertexes().map(|v| [v.x, v.y]), eps);
+            // The source frame is already validated. A second centring
+            // of a split face can lose the low bits of an arc endpoint.
+            // The retained frame must be no larger than the proposed
+            // one or fit the source budget for an isolated inset. In
+            // both cases cap each coordinate rounding at a quarter of
+            // the clipping tolerance. Comparing overall scales alone
+            // can hide a lost bit behind the span on the other axis.
+            let extent = |o: [f64; 2]| {
+                (0..2)
+                    .map(|i| (min[i] - o[i]).abs().max((max[i] - o[i]).abs()))
+                    .fold(0., f64::max)
+            };
+            let retained = extent([0.; 2]);
+            let exact_frame = 2. * f64::EPSILON * retained <= eps
+                && (retained <= extent(trial)
+                    || (local_orientation && 32. * f64::EPSILON * retained <= source_eps));
+            if distance < 0.
+                && exact_frame
+                && ring.iter_vertexes().any(|v| v.bulge < 0.)
+                && ring
+                    .iter_vertexes()
+                    .any(|v| checked_translation(v.x, v.y, -trial[0], -trial[1]).1 != [0.; 2])
+            {
+                [0.; 2]
+            } else {
+                trial
+            }
         } else {
             localization::group(origin, &members, eps)
         };
@@ -492,6 +521,13 @@ fn offset_regions(
             }
         }
         require_exact_source_translation(group_error)?;
+        if distance < 0.
+            && members
+                .iter()
+                .any(|p| offset_guard::rounded_wall_contact(p, -distance))
+        {
+            return Err("Region extent cannot preserve an offset wall near tangency".into());
+        }
         let isolated = local_orientation && plines.len() == 1 && distance < 0.;
         let mut local_output: Vec<_> = if isolated {
             // Shape discards a loop with negative shoelace area before
@@ -605,12 +641,45 @@ fn read_region_ring(
             let b = rows[0][2] + rows[1][2];
             b.abs() < 1e-8 && if multiple { b * d < 0. } else { d < 0. }
         });
+    // One side of an unequal lens can become shallow well before its
+    // inradius vanishes. Only contraction has an analytic two-disk
+    // construction. Zero distance and source reads stay strict.
+    let lens = rows.len() == 2
+        && rows[0][2] * rows[1][2] > 0.
+        && rows.iter().all(|v| v[2].abs() <= 1.)
+        && rows.iter().any(|v| v[2].abs() < 1e-8)
+        && moving.is_some_and(|d| {
+            if multiple {
+                rows[0][2] * d < 0.
+            } else {
+                d < 0.
+            }
+        });
+    // An isolated island can come back without its neighbouring faces.
+    // Admit an all-arc candidate only within the native corner solver's
+    // seam budget. The chord turns and winding are checked after reading
+    // the vertices. No shallow arc may reach the line-based clipper.
+    let vanishing = moving.is_some_and(|d| offset_guard::vanishing_arcs(rows, d));
+    let tiny_island = !vanishing
+        && !multiple
+        && !keep_major
+        && moving.is_some_and(|d| d < 0.)
+        && (3..=64).contains(&rows.len())
+        && rows.iter().zip(rows.iter().cycle().skip(1)).all(|(a, b)| {
+            a[2] != 0.
+                && a[2].abs() < 1e-8
+                && a[2].is_sign_negative() == rows[0][2].is_sign_negative()
+                && (b[0] - a[0]).hypot(b[1] - a[1]) * (0.5 * a[2].abs())
+                    <= eps * f64::EPSILON.sqrt()
+        });
     // A shrinking pocket may be isolated by decomposition or already
     // be the last line/arc corner of an eroded frame. Neither may go
     // through the upstream clipper's fixed bulge threshold.
     let native = moving.filter(|&d| {
         let corner = d < 0. && rows.iter().filter(|v| v[2] == 0.).count() >= 2;
-        cap || offset_guard::vanishing_arcs(rows, d)
+        cap || lens
+            || tiny_island
+            || vanishing
             || ((multiple || corner) && offset_guard::shallow_pocket(rows, d))
     });
     let mut pline = Polyline::new_closed();
@@ -657,6 +726,16 @@ fn read_region_ring(
         }
         // Cavalier Contours accepts arcs of at most PI radians. Split larger
         // CAD bulges into exact circular arcs rather than tessellating them.
+        if moving.is_some() {
+            let [px, py] = offset_guard::major_midpoint([x, y, bulge], [ex, ey, 0.]);
+            if !coordinate_valid(px) || !coordinate_valid(py) {
+                return Err("Arc extent exceeds supported coordinate bounds".into());
+            }
+            let half = offset_guard::half_bulge(bulge);
+            pline.add(x, y, half);
+            pline.add(px, py, half);
+            continue;
+        }
         let sweep = 4.0 * bulge.atan();
         let parts = (sweep.abs() / PI).ceil() as usize;
         let center_scale = (1.0 - bulge * bulge) / (4.0 * bulge);
@@ -704,7 +783,26 @@ fn read_region_ring(
     if !area.is_finite() || area.abs() <= eps * eps {
         return Err("Contour is degenerate or has no area at this tolerance".into());
     }
-    if !cap && native.is_some_and(|d| (area > 0.) != (d < 0.)) {
+    if tiny_island {
+        let n = pline.vertex_count();
+        let orientation = if area > 0. {
+            std::cmp::Ordering::Greater
+        } else {
+            std::cmp::Ordering::Less
+        };
+        if (area > 0.) != (rows[0][2] < 0.)
+            || !(0..n).all(|i| {
+                turn(
+                    pline.at(i),
+                    pline.at((i + 1) % n),
+                    pline.at((i + 2) % n),
+                    level,
+                ) == orientation
+            })
+        {
+            return Err("Shallow offset arcs must bound a shrinking face".into());
+        }
+    } else if !cap && native.is_some_and(|d| (area > 0.) != (d < 0.)) {
         return Err("Shallow offset arcs must bound a shrinking face".into());
     }
     Ok(pline)
@@ -733,6 +831,74 @@ fn offset_relation(a: &Polyline, b: &Polyline) -> Option<i8> {
         .or_else(|| offset_side::relation(a, b))
 }
 
+// Two simple holes with disjoint interiors can meet at exactly one common arc endpoint.
+// With no other contacts, each punctured cycle lies on a single side
+// of the other cycle. Test a vertex apart from the common vertex.
+fn isolated_hole_contact(a: &Polyline, b: &Polyline, level: &mut u8) -> bool {
+    if [a, b].iter().any(|p| {
+        !(3..=16).contains(&p.vertex_count())
+            || source_area(p, true) >= 0.0
+            || !p.iter_vertexes().all(|v| (-1.0..=0.0).contains(&v.bulge))
+    }) {
+        return false;
+    }
+    // Only consider a real shared tip. A close pair never qualifies.
+    if !a
+        .iter_vertexes()
+        .any(|v| b.iter_vertexes().any(|w| v.x == w.x && v.y == w.y))
+    {
+        return false;
+    }
+    let mut contact = None;
+    let mut count = 0;
+    for (p, q) in a.iter_segments() {
+        for (s, t) in b.iter_segments() {
+            let Ok((pts, kind)) = arrangement_events::contacts(p, q, s, t) else {
+                return false;
+            };
+            if pts.is_empty() {
+                continue;
+            }
+            if pts.len() != 1
+                || p.bulge == 0.0
+                || s.bulge == 0.0
+                || kind == arrangement_events::Support::Coincident
+            {
+                return false;
+            }
+            let point = pts[0];
+            if ![[p.x, p.y], [q.x, q.y]].contains(&point)
+                || ![[s.x, s.y], [t.x, t.y]].contains(&point)
+                || contact.is_some_and(|other| other != point)
+            {
+                return false;
+            }
+            contact = Some(point);
+            count += 1;
+        }
+    }
+    // Two incident edges on each simple ring give exactly four pairs.
+    if count != 4 {
+        return false;
+    }
+    for (cycle, other) in [(a, b), (b, a)] {
+        let Some(v) = cycle.iter_vertexes().find(|v| Some([v.x, v.y]) != contact) else {
+            return false;
+        };
+        if arrangement_span::inside_with_level([v.x, v.y], other, level) != Ok(false) {
+            return false;
+        }
+    }
+    *level = 4;
+    true
+}
+
+// Use the same exterior-contact evidence for validation and depth.
+// The first vertex alone can be exactly the shared tip.
+fn region_relation(a: &Polyline, b: &Polyline, size: usize, level: &mut u8) -> Option<i8> {
+    offset_relation(a, b).or_else(|| (size == 3 && isolated_hole_contact(a, b, level)).then_some(2))
+}
+
 fn validate_region(
     plines: &[Polyline],
     eps: f64,
@@ -752,7 +918,8 @@ fn validate_region(
         for j in (i + 1)..plines.len() {
             // Zero-distance probes stay strict.
             if moving {
-                if let Some(relation) = offset_relation(&plines[i], &plines[j]) {
+                if let Some(relation) = region_relation(&plines[i], &plines[j], plines.len(), level)
+                {
                     *level = (*level).max(3);
                     match relation {
                         1 | 2 => (),
@@ -864,7 +1031,7 @@ fn checked_output_contour(
     })
 }
 
-fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
+fn run_geometry(request: Request) -> Result<ResultGeometry, String> {
     if !request.tolerance.is_finite() || !(1e-9..=1e-2).contains(&request.tolerance) {
         return Err("Tolerance must be finite and between 1e-9 and 1e-2".into());
     }
@@ -874,12 +1041,22 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
     {
         return Err("Input exceeds the contour or vertex limit, or is empty".into());
     }
-    let eps = request.tolerance;
     // Only an actual displacement may refine proximity hits. Both signs
     // of zero are strict source probes, as is an ordinary contour read.
     let moving_offset = request
         .distance
         .filter(|d| request.operation == "offset" && moving_distance(d));
+    let origin = source_origin(&request, moving_offset)?;
+    if moving_offset.is_some_and(|d| d < 0.) && request.contours.len() > 1 {
+        if let Some(result) = offset_guard::separated_insets(&request, origin) {
+            return result;
+        }
+    }
+    local_geometry(request, moving_offset, origin, true)
+}
+
+fn source_origin(request: &Request, moving_offset: Option<f64>) -> Result<[f64; 2], String> {
+    let eps = request.tolerance;
     // Work near a common origin. The upstream orientation/area formula is a
     // world-space shoelace sum; a small part translated near 1e9 would otherwise
     // lose its area to cancellation. Translation preserves native arc bulges.
@@ -908,11 +1085,21 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
             eps,
         )
     } else {
-        localization::source(origin, &request)
+        localization::source(origin, request)
     };
     let origin = moving_offset.map_or(origin, |d| {
         offset_guard::arc_origin(origin, &request.contours, d, eps)
     });
+    Ok(origin)
+}
+
+fn local_geometry(
+    mut request: Request,
+    moving_offset: Option<f64>,
+    origin: [f64; 2],
+    allow_reverse: bool,
+) -> Result<ResultGeometry, String> {
+    let eps = request.tolerance;
     for vertices in &mut request.contours {
         let mut errors = Vec::with_capacity(vertices.len());
         for vertex in vertices.iter_mut() {
@@ -966,7 +1153,7 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
         // A single CAD outline has no hole ambiguity: clockwise input describes
         // the same filled region. Multiple boundaries use explicit outer/hole
         // winding and are checked against their actual nesting below.
-        if plines.len() == 1 {
+        if allow_reverse && plines.len() == 1 {
             let area = source_area(&plines[0], moving_offset.is_some());
             if area < 0. {
                 plines[0].invert_direction_mut();
@@ -1152,21 +1339,20 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
         eps,
         moving_offset.is_some(),
     )?;
-    if moving_offset.is_some() {
+    let mut area: f64 = if moving_offset.is_some() {
+        let mut total = disks::Expansion::default();
         for c in &mut contours {
-            if c.vertices.iter().all(|v| v[2] == 0.) {
-                let measured = offset_guard::linear_offset_area(&c.vertices);
-                if !measured.is_finite() || measured.abs() <= eps * eps || (measured < 0.) != c.hole
-                {
-                    return Err(
-                        "World writeback changed the area or winding of an offset ring".into(),
-                    );
-                }
-                c.area = measured;
+            let measured = offset_guard::written_area(&c.vertices);
+            if !measured.is_finite() || measured.abs() <= eps * eps || (measured < 0.) != c.hole {
+                return Err("World writeback changed the area or winding of an offset ring".into());
             }
+            c.area = measured;
+            total.add(measured);
         }
-    }
-    let mut area: f64 = contours.iter().map(|p| p.area).sum();
+        total.value()
+    } else {
+        contours.iter().map(|p| p.area).sum()
+    };
     if area == 0.0 {
         area = 0.0;
     }

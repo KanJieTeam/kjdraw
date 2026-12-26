@@ -6,6 +6,9 @@ function values(rings, k) {
 function relabel(r, k, at) {
     return {
         closed: r.closed,
+        ...'hole' in r ? {
+            hole: r.hole
+        } : {},
         vertices: r.vertices.map((v)=>{
             const to = at(v.point[k]);
             if (v.point[k] === to) return v;
@@ -133,12 +136,195 @@ function motion(sources, output, k, target, forward) {
             if (actual.size !== inverse.size || [
                 ...actual
             ].some((x)=>!inverse.has(x))) return;
-            return native.map((r)=>({
-                    ...relabel(r, k, (x)=>inverse.get(x)),
-                    hole: r.hole
-                }));
+            return native.map((r)=>relabel(r, k, (x)=>inverse.get(x)));
         }
     };
+}
+function compose(first, second) {
+    return {
+        ...second,
+        expected: first.expected,
+        undo (native) {
+            const intermediate = second.undo(native);
+            return intermediate && first.undo(intermediate);
+        }
+    };
+}
+function sameIncidences(before, after, grid) {
+    const rows = before.map((ring, i)=>ring.vertices.map(({ point }, j)=>{
+            const end = after[i].vertices[j].point;
+            return [
+                grid(point[0]),
+                grid(point[1]),
+                grid(end[0]),
+                grid(end[1])
+            ];
+        }));
+    const points = [
+        ...new Map(rows.flat().map((p)=>[
+                p.join(','),
+                p
+            ])).values()
+    ];
+    for (const row of rows)for (const [i, p] of row.entries()){
+        const q = row[(i + 1) % row.length];
+        const u = q[0] - p[0], v = q[1] - p[1], s = q[2] - p[2], z = q[3] - p[3];
+        for (const r of points){
+            const x = r[0] - p[0], y = r[1] - p[1], w = r[2] - p[2], h = r[3] - p[3];
+            const a = u * y - v * x, c = s * h - z * w;
+            const b = u * h - v * w + s * y - z * x;
+            if (!a) {
+                if (b || c) return false;
+            } else if (!c || a > 0n !== c > 0n || b && a > 0n !== b > 0n && 4n * a * c <= b * b) return false;
+        }
+    }
+    return true;
+}
+function adjustContacts(sources, levels, k, changes, grid, { shared, tolerance, bracket }) {
+    const near = (x)=>x !== 0 && Math.abs(x) <= tolerance;
+    if (new Set(shared.map((p)=>p[k]).filter(near)).size >= 2) {
+        const band = [
+            ...levels
+        ].filter(near);
+        const radius = grid(Math.max(...band.map(Math.abs)));
+        const factor = grid(tolerance) / (2n * radius);
+        if (factor > 1n) {
+            const shift = BigInt(factor.toString(2).length - 1);
+            for (const x of band){
+                const target = grid(x) << shift;
+                const y = bracket(target, 1n).find((v)=>grid(v) === target);
+                if (y === undefined) return false;
+                changes.set(x, y);
+            }
+        }
+    }
+    const other = k === 0 ? 1 : 0;
+    for (const r of sources)for (const [i, { point: a }] of r.vertices.entries()){
+        const b = r.vertices[(i + 1) % r.vertices.length].point;
+        if (a[k] === b[k] || a[other] === b[other] || !changes.has(a[k]) && !changes.has(b[k])) continue;
+        const [u, v] = a[k] < b[k] ? [
+            a,
+            b
+        ] : [
+            b,
+            a
+        ];
+        const d = grid(v[k]) - grid(u[k]);
+        const lo = grid(changes.get(u[k]) ?? u[k]), hi = grid(changes.get(v[k]) ?? v[k]);
+        for (const p of shared){
+            if (p[k] <= u[k] || p[k] >= v[k]) continue;
+            const t = grid(p[k]) - grid(u[k]);
+            if ((grid(p[other]) - grid(u[other])) * d !== (grid(v[other]) - grid(u[other])) * t) continue;
+            const n = lo * d + (hi - lo) * t;
+            const y = bracket(n, d).find((x)=>grid(x) * d === n);
+            if (y === undefined) return false;
+            changes.set(p[k], y);
+        }
+    }
+    return true;
+}
+export function contractOuterLevels(sources, output, limit, grid, clearance = 0, contacts) {
+    const all = [
+        ...sources,
+        ...output
+    ];
+    if (!(limit > 0)) return;
+    const count = (rings)=>rings.reduce((n, r)=>n + r.vertices.length, 0);
+    if (count(all) > 128 && (!contacts || count(sources) > 64 || count(output) > 128)) return;
+    const axes = [
+        values(all, 0),
+        values(all, 1)
+    ];
+    const extent = Math.max(...[
+        ...axes[0],
+        ...axes[1]
+    ].map(Math.abs));
+    if (extent <= limit && !clearance && !contacts) return;
+    let factor = 1;
+    while(extent / factor > limit)factor *= 2;
+    if (!Number.isFinite(factor)) return;
+    let result;
+    let widened = false;
+    for (const k of [
+        0,
+        1
+    ]){
+        const changes = new Map();
+        const near = [
+            ...axes[k]
+        ].filter((x)=>x && Math.abs(x) <= clearance).sort((a, b)=>Math.abs(a) - Math.abs(b));
+        const outer = near.length >= 2 ? near[near.length - 1] : undefined;
+        for (const x of axes[k]){
+            let y = x;
+            if (x === outer) {
+                y = Math.sign(x) * Math.max(8 * clearance, Math.abs(x) * factor);
+                widened = true;
+            } else if (Math.abs(x) > limit) {
+                y = x / factor;
+                if (y * factor !== x) return;
+            }
+            if (x !== y) changes.set(x, y);
+        }
+        if (contacts && !adjustContacts(sources, axes[k], k, changes, grid, contacts)) return;
+        if (!changes.size) continue;
+        let previous = -Infinity;
+        for (const x of [
+            ...axes[k]
+        ].sort((a, b)=>a - b)){
+            const y = changes.get(x) ?? x;
+            if (!(y > previous) || Math.abs(y) > limit) return;
+            previous = y;
+        }
+        const step = motion(result?.contours ?? sources, result?.mapped ?? output, k, values(output, k), changes);
+        result = result ? compose(result, step) : step;
+    }
+    if (clearance && !widened) return;
+    if (result && sameIncidences(all, [
+        ...result.contours,
+        ...result.mapped
+    ], grid)) return result;
+}
+function fitAxis(sources, output, k, limit, grid) {
+    const all = [
+        ...sources,
+        ...output
+    ];
+    const levels = [
+        ...values(all, k)
+    ].sort((a, b)=>a - b);
+    const extent = Math.max(...levels.map(Math.abs));
+    if (extent <= limit) return;
+    let factor = 1;
+    while(extent / factor > limit)factor *= 2;
+    const forward = new Map();
+    let previous = -Infinity;
+    for (const x of levels){
+        const next = x / factor;
+        const y = next * factor === x ? next : x;
+        if (!(y > previous)) return;
+        forward.set(x, y);
+        previous = y;
+    }
+    if (!motionLimit(all, k, grid, 1n, (x)=>grid(forward.get(x)) - grid(x))) return;
+    return motion(sources, output, k, values(output, k), forward);
+}
+export function fitOuterLevel(sources, output, limit, grid) {
+    if (!(limit > 0) || [
+        ...sources,
+        ...output
+    ].reduce((n, r)=>n + r.vertices.length, 0) > 128) return;
+    let fallback;
+    for (const k of [
+        0,
+        1
+    ]){
+        const first = fitAxis(sources, output, k, limit, grid);
+        if (!first) continue;
+        fallback ??= first;
+        const second = fitAxis(first.contours, first.mapped, k === 0 ? 1 : 0, limit, grid);
+        if (second) return compose(first, second);
+    }
+    return fallback;
 }
 function* dilations(all, levels, offsets, k, grid, bracket) {
     const speed = (x)=>offsets.get(x) ?? 0n;
@@ -333,10 +519,7 @@ export function* levelMappings(sources, output, tolerance, grid, bracket) {
                                 moved,
                                 hi
                             ]))) return;
-                        return native.map((r)=>({
-                                ...change(r, k, moved, m),
-                                hole: r.hole
-                            }));
+                        return native.map((r)=>change(r, k, moved, m));
                     }
                 };
             }
@@ -346,4 +529,7 @@ export function* levelMappings(sources, output, tolerance, grid, bracket) {
         0,
         1
     ])yield* adjacentLevels(sources, output, tolerance, k, grid, bracket);
+    const limit = Math.min(1e9, tolerance / (32 * Number.EPSILON));
+    const wider = contractOuterLevels(sources, output, limit, grid, tolerance);
+    if (wider) yield wider;
 }

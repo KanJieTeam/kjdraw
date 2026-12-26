@@ -18,12 +18,12 @@ import {recoveryDrift} from './algebraic-audit-recovery-drift.mjs'
 import {assignVertices} from './algebraic-audit-recovery-matching.mjs'
 import {verifyAssignment} from './algebraic-audit-recovery-matching-proof.mjs'
 import {contactGrid,verifyContactGrid,adjacentBulge} from './algebraic-audit-recovery-contact.mjs'
-import {findEmbedding,failure} from './algebraic-audit-recovery-search.mjs'
+import {findEmbedding,failure,preferTangents} from './algebraic-audit-recovery-search.mjs'
 
 const reasons=new Set(['rounded non-vertex contact','rounded vertex collision','bulge underflow'])
 export const supportsRecovery=witness=>reasons.has(witness.reason)
 
-function baseline(raw,graph,network) {
+export function baseline(raw,graph,network) {
   const points=graph.points.map(p=>roundPoint(p,graph.exponent))
   const bulges=graph.edges.map((_,i)=>{
     try {
@@ -36,6 +36,7 @@ function baseline(raw,graph,network) {
   return {points,bulges}
 }
 
+export {restoreBulges as saturate}
 export function restoreBulges(raw,graph,base) {
   return graph.edges.map(({uses:[{source,reverse}]},i)=>{
     const r=raw[source],turn=Array.isArray(r)?Math.sign(r[2]):r.clockwise?-1:1
@@ -130,7 +131,9 @@ export function inspectRecoveryImage(raw,graph,network,base,candidate,distance,i
 
 // Called by the offline replay after the exact network and the local
 // refusal have both been verified. No production geometry is imported.
-export function recoverVerified(raw,graph,network,witness) {
+// The span exchange baseline records the first topological witness.
+// Other studies may improve tangent labels before certifying the image.
+export function recoverVerified(raw,graph,network,witness,{preferTangents:refine=true}={}) {
   ensure(supportsRecovery(witness),'unsupported recovery refusal')
   const base=baseline(raw,graph,network)
   let block=obstruction(graph,base,witness)
@@ -146,7 +149,8 @@ export function recoverVerified(raw,graph,network,witness) {
       const rows=contactGrid(graph,base,edges)
       if (rows) block={kind:'adjacent contacts',edges,rows}
     }
-    const found=findEmbedding(graph,base,initial,assignment.points,block,inspectPair)
+    const first=findEmbedding(graph,base,initial,assignment.points,block,inspectPair)
+    const found=refine?preferTangents(raw,graph,network,base,initial,first,!block):first
     if (found) assignment={kind:'assigned',points:found.points}
     bulges=found?.bulges??initial
   }
@@ -156,7 +160,7 @@ export function recoverVerified(raw,graph,network,witness) {
 
 export function auditRecovery(raw,graph,options) {
   const witness=auditRoundingRefusal(raw,graph,options)
-  return recoverVerified(raw,graph,auditNetwork(raw,graph,options),witness)
+  return recoverVerified(raw,graph,auditNetwork(raw,graph,options),witness,options)
 }
 
 export function replayRecovery(raw,graph,proof,options) {

@@ -60,6 +60,15 @@ pub(super) fn verify(
     error: f64,
     level: &mut u8,
 ) -> Result<(), String> {
+    verify_frames(frames, error, level, false)
+}
+
+fn verify_frames(
+    frames: &[Frame],
+    error: f64,
+    level: &mut u8,
+    moving_offset: bool,
+) -> Result<(), String> {
     if frames.len() < 2 {
         return Ok(());
     }
@@ -130,7 +139,7 @@ pub(super) fn verify(
             }
         }
     }
-    mixed(frames, error, level)
+    mixed(frames, error, level, moving_offset)
 }
 
 // Emit a bound in each coordinate using the signed chord normal. All
@@ -283,6 +292,7 @@ fn check_side(
     a: &Frame,
     b: &Frame,
     touch: bool,
+    moving_offset: bool,
     budget: &mut usize,
     level: &mut u8,
 ) -> Result<(), String> {
@@ -313,13 +323,23 @@ fn check_side(
         }
     }
     if side.is_some() {
-        Ok(())
-    } else {
-        Err(SIDE.into())
+        return Ok(());
     }
+    // For a disk inscribed in a square all four ordinary probes
+    // (diameter ends and arc midpoints) can be on the boundary.
+    // The contact masks above must already agree. In a moving offset
+    // certify containment with all four exact wall distances as well.
+    if moving_offset
+        && touch
+        && offset_rect::relation(&a.0, &b.0) == Some(-5)
+        && offset_rect::relation(&a.1, &b.1) == Some(-5)
+    {
+        return Ok(());
+    }
+    Err(SIDE.into())
 }
 
-fn mixed(frames: &[Frame], error: f64, level: &mut u8) -> Result<(), String> {
+fn mixed(frames: &[Frame], error: f64, level: &mut u8, moving_offset: bool) -> Result<(), String> {
     if !frames
         .iter()
         .any(|(_, q)| q.iter_vertexes().any(|p| p.bulge != 0.))
@@ -374,8 +394,22 @@ fn mixed(frames: &[Frame], error: f64, level: &mut u8) -> Result<(), String> {
                 }
             }
             if touch || error > 0. {
-                check_side(&frames[i], &frames[j], touch, &mut budget, level)?;
-                check_side(&frames[j], &frames[i], touch, &mut budget, level)?;
+                check_side(
+                    &frames[i],
+                    &frames[j],
+                    touch,
+                    moving_offset,
+                    &mut budget,
+                    level,
+                )?;
+                check_side(
+                    &frames[j],
+                    &frames[i],
+                    touch,
+                    moving_offset,
+                    &mut budget,
+                    level,
+                )?;
             }
         }
     }
@@ -467,7 +501,7 @@ pub(super) fn finish(
     eps: f64,
     offset: bool,
 ) -> Result<(), String> {
-    let reason = match verify(frames, *error, level) {
+    let reason = match verify_frames(frames, *error, level, offset) {
         Ok(()) => return Ok(()),
         Err(e) => e,
     };
@@ -662,6 +696,22 @@ mod mixed_tests {
             verify(&[frame(a), frame(b)], 0., &mut 2).unwrap_err(),
             OVERLAP
         );
+    }
+
+    #[test]
+    fn inscribed_disk_requires_an_offset_and_unchanged_contact_on_every_wall() {
+        let square = ring(&[[-3., -3., 0.], [3., -3., 0.], [3., 3., 0.], [-3., 3., 0.]]);
+        let disk = ring(&[[-3., 0., -1.], [3., 0., -1.]]);
+        let mut frames = [frame(square), frame(disk)];
+        assert_eq!(verify(&frames, 0., &mut 2).unwrap_err(), SIDE);
+        verify_frames(&frames, 0., &mut 2, true).unwrap();
+        // Move the right side out by one unit, leaving the other
+        // three contacts intact. Containment alone is insufficient.
+        for i in [1, 2] {
+            let v = frames[0].1.at(i);
+            frames[0].1.set(i, v.x + 1., v.y, 0.);
+        }
+        assert!(verify_frames(&frames, 1., &mut 2, true).is_err());
     }
 
     #[test]

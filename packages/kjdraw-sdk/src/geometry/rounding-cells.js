@@ -18,14 +18,15 @@ const sub = (a, b)=>[
         a[1] - b[1]
     ];
 export function checkLinearCells(graph, original, lift) {
-    const used = new Set();
-    if (graph.loops.length !== graph.holes.length) return false;
+    const used = new Set(), starts = new Set();
+    if (original.length !== graph.points.length || graph.loops.length !== graph.holes.length) return false;
     for (const loop of graph.loops)for (const [index, id] of loop.entries()){
         const e = graph.edges[id], next = graph.edges[loop[(index + 1) % loop.length]];
-        if (!e || !next || used.has(id) || !original[e.from] || e.to !== next.from) return false;
+        if (!Number.isInteger(id) || !e || !next || used.has(id) || !Number.isInteger(e.from) || !original[e.from] || e.to !== next.from) return false;
         used.add(id);
+        starts.add(e.from);
     }
-    if (used.size !== graph.edges.length) return false;
+    if (used.size !== graph.edges.length || starts.size !== original.length) return false;
     const rings = graph.sources.map((r)=>r.vertices.map(({ point: [x, y] })=>[
                 lift(x),
                 lift(y)

@@ -154,6 +154,9 @@ pub(in crate::offset_guard) fn pair(
     origin: Point,
     level: &mut u8,
 ) -> Option<Result<Rings, String>> {
+    if let Some(result) = continued(input, distance, eps, origin, level) {
+        return Some(result);
+    }
     let holes = distance < 0.;
     if input.len() != 2 + usize::from(holes)
         || input
@@ -283,4 +286,166 @@ pub(in crate::offset_guard) fn pair(
     Some(Err(
         "Cannot preserve facing arc offset topology on writeback".into(),
     ))
+}
+
+// After an overlap the two nearby reflex vertices are not consecutive
+// vertices of the ring. Offsetting a near reversal can generate a pair
+// of almost coincident slices at each tip. Intersect the finite moving
+// arcs directly, leaving every other span intact.
+fn continued(
+    input: &[Polyline],
+    distance: f64,
+    eps: f64,
+    origin: Point,
+    level: &mut u8,
+) -> Option<Result<Rings, String>> {
+    use crate::offset_guard::circular_cut::{finite_cut, fraction_bits};
+    let holes = distance < 0.;
+    if input.len() != 1 + usize::from(holes) {
+        return None;
+    }
+    let mut p = input
+        .iter()
+        .find(|p| stable_area(*p) * distance > 0.)?
+        .clone();
+    if !holes {
+        p.invert_direction_mut();
+    }
+    let n = p.vertex_count();
+    let d = distance.abs();
+    if !(6..=64).contains(&n)
+        || d <= eps
+        || fraction_bits(d) > 120
+        || p.iter_vertexes().any(|v| {
+            !(-1. ..=0.).contains(&v.bulge)
+                || [v.x, v.y, v.bulge]
+                    .into_iter()
+                    .any(|x| fraction_bits(x) > 120)
+        })
+    {
+        return None;
+    }
+    let edges = p
+        .iter_segments()
+        .map(|v| Edge::new(v).ok())
+        .collect::<Option<Vec<_>>>()?;
+    let mut fronts = edges
+        .iter()
+        .map(|&e| Front::new(e, d))
+        .collect::<Option<Vec<_>>>()?;
+    let mut tips = Vec::new();
+    let mut cost = 0f64;
+    for j in 0..n {
+        let i = (j + n - 1) % n;
+        let (a, b) = (fronts[i].b, fronts[j].a);
+        let gap = length(a, b);
+        if gap <= eps / 8. {
+            // A nominally smooth join can pick up a small kink on
+            // writeback. Bound the adjustment on both incident spans.
+            cost = cost.max(2. * gap);
+            let mid = [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])];
+            fronts[i].b = mid;
+            fronts[j].a = mid;
+        } else if gap > 1.99 * d && edges[i].start.bulge < 0. && edges[j].start.bulge < 0. {
+            tips.push(j);
+        } else {
+            return None;
+        }
+    }
+    let &[u, v] = tips.as_slice() else {
+        return None;
+    };
+    if v - u < 3 || n - v + u < 3 {
+        return None;
+    }
+    let (a, b) = (p.at(u), p.at(v));
+    if (a.x - b.x).hypot(a.y - b.y) > (d / 8.).min(16. * eps) {
+        return None;
+    }
+    for j in tips {
+        let i = (j + n - 1) % n;
+        let (cut, error, rounding) = finite_cut(edges[i], edges[j], d)?;
+        let point = [cut.anchor.x + cut.dx, cut.anchor.y + cut.dy];
+        cost += 2. * (error + rounding);
+        fronts[i] = fronts[i].split(fronts[i].a, point)?;
+        fronts[j] = fronts[j].split(point, fronts[j].b)?;
+    }
+    if cost > eps / 2. {
+        return None;
+    }
+    let mut output = if holes {
+        let shell = input.iter().find(|p| stable_area(*p) > 0.)?;
+        let out = simple(std::slice::from_ref(shell), distance, eps, level, origin).ok()?;
+        if out.len() != 1 || out[0].1 || out[0].0.vertex_count() > 64 {
+            return None;
+        }
+        out
+    } else {
+        Vec::new()
+    };
+    let mut result = ring(&fronts);
+    if !checked(
+        std::slice::from_ref(&result),
+        output.first().map(|p| &p.0),
+        None,
+        origin,
+        level,
+    ) {
+        return None;
+    }
+    if !holes {
+        result.invert_direction_mut();
+    }
+    output.push((result, holes, cost));
+    verify(input, &output, distance, eps).ok()?;
+    *level = (*level).max(4);
+    Some(Ok(output))
+}
+
+#[cfg(test)]
+mod continuation_tests {
+    use crate::{run_geometry, Request};
+
+    #[test]
+    fn a_second_offset_moves_both_near_reversals_to_the_finite_cuts() {
+        let solve = |contours, distance| {
+            run_geometry(Request {
+                operation: "offset".into(),
+                distance: Some(distance),
+                tolerance: 1e-7,
+                contours,
+            })
+            .unwrap()
+        };
+        let first = 0.5f64.next_up();
+        for origin in [0., 99_000_000.] {
+            let v = |x: f64, y: f64, k| [origin + x, y - origin, k];
+            let source = vec![
+                vec![v(-128., 0., 1.), v(128., 0., 1.)],
+                vec![v(5.5, -10., -0.5), v(5.5, 10., 0.)],
+                vec![v(-5.5, 10., -0.5), v(-5.5, -10., 0.)],
+            ];
+            let initial = solve(source, -first);
+            assert_eq!(initial.contours.len(), 2);
+            let previous: Vec<_> = initial.contours.into_iter().map(|p| p.vertices).collect();
+            for step in [0.125, 0.5] {
+                let result = solve(previous.clone(), -step);
+                assert_eq!(result.contours.len(), 2);
+                let hole = result.contours.iter().find(|p| p.hole).unwrap();
+                assert!(hole.area < 0.);
+                assert_eq!(hole.vertices.len(), 10);
+                // The initially clipped arcs lie on radius 12.5 circles
+                // at (+/-13,0). Compare the analytic cumulative offset
+                // with the result after the intermediate world rounding.
+                let extra = (first - 0.5) + step;
+                let height = (extra * (26. + extra)).sqrt();
+                for y in [-height, height] {
+                    assert!(hole
+                        .vertices
+                        .iter()
+                        .any(|&[x, w, k]| { k < 0. && (x - origin).hypot(w + origin - y) < 1e-7 }));
+                }
+            }
+        }
+    }
 }

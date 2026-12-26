@@ -74,7 +74,18 @@ test('an unrepresentable slanted cut never becomes an approximate extra vertex',
     const request = sample(high)
     const initial = signs([...request.contours,...triangle(h)])
     const trials = [...linearFrameTrials(request.contours,triangle(h),tolerance,false)]
+    let horizontal = false
     for (const trial of trials) {
+      const [a,b] = trial.contours
+      if (a.vertices.length === 5) {
+        // The exact output event (0,0) may be inserted on A's horizontal
+        // edge. Every slanted segment must retain both original endpoints.
+        assert.deepEqual(a.vertices[1].point,[0,0,0])
+        assert.deepEqual(a.vertices.toSpliced(1,1),request.contours[0].vertices)
+        assert.deepEqual(b.vertices,request.contours[1].vertices)
+        horizontal = true
+        continue
+      }
       const x = trial.contours[1].vertices[1].point[0]
       const scale = 2*x
       const height = trial.contours[1].vertices[1].point[1]/scale
@@ -85,6 +96,7 @@ test('an unrepresentable slanted cut never becomes an approximate extra vertex',
         ...r,vertices:r.vertices.map(v => ({point:v.point.map(z => z*scale)})),
       }))]),initial)
     }
+    assert.ok(horizontal)
     const result = await computePlanarContourFrame(request)
     assert.equal(result.status,'verified_checked',result.reason)
     assert.equal(result.tolerance,tolerance)

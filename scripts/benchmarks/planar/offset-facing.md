@@ -63,8 +63,8 @@ segments with their common lens subtracted.
 | Integer-scale rotations, unequal radii, islands | 1,907 | 574 | 2,379 | 4,860 / 4,860 |
 | Irrational scales | 520 | 333 | 1,847 | 2,700 / 2,700 |
 
-Baseline commit `cb88aa62` used WASM `e85a7191`. The rebuilt module
-is `365ea745`. Families overlap and must be reported separately.
+Baseline commit `cb88aa62` used WASM `e85a7191`. The first fix used
+WASM `365ea745`. Families overlap and must be reported separately.
 All new runs have zero refusals and zero observed wrong answers in
 these families. A refusal is counted separately from a valid result.
 
@@ -81,9 +81,32 @@ require separate verification. Correctly rounding a support intersection
 does not certify the exact tangents or the full geometric distance of
 the written bulge arcs. These tests cover finite synthetic families.
 
-To reproduce a remaining limitation, continue the original example
-through a second erosion of 0.125 or 0.5. Each step receives all
-the rounded rings from the previous one. With the predecessor of 2,
-the second step refuses containment on writeback. With exactly 2,
-the second step refuses touching input. With the successor of 2,
-both second steps produce one hole. The four refusals remain open.
+## Feeding the written rings into a second inset
+
+The full run also checks 960 two-step sequences. The first inset stops
+one binary64 step before contact, at contact, or one step after it.
+The second inset consumes the returned vertices and bulges, including
+coordinate rounding. Each of the three groups contains 320 sequences
+across two origins, two shell shapes, eight cap shapes, five gaps and
+two further distances (0.125 and 0.5).
+
+| First inset | Returned by `19cf6303` | Returned after the fix |
+| --- | ---: | ---: |
+| Gap | 0 / 320 | 320 / 320 |
+| Shared vertex | 0 / 320 | 320 / 320 |
+| Overlap | 240 / 320 | 320 / 320 |
+
+In the gap case the offset may form two intersecting holes in one
+walk. The kernel joins them only when it can identify the two interior
+arcs and preserve all remaining directed edges. At a shared tip the
+kernel checks the incident edges and a separate containment witness
+on each cycle. It uses that same relation when building the nesting
+tree. After a merger the kernel trims the facing finite arcs at the
+two narrow corners.
+
+The regression checks contact topology and winding after each step.
+These counts describe the synthetic inputs above. They give no bound
+on cumulative drift. Near tangency a small change to the first written
+arc can move the next intersection farther than the tolerance of an
+individual step. A single inset at the sum of both distances can
+therefore produce different coordinates.

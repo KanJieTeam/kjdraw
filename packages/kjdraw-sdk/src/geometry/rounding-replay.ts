@@ -30,7 +30,7 @@ function radicalSign(x: bigint,y: bigint,r: bigint) {
   return sign(x)*sign(x*x-y*y*r)
 }
 
-// The search uses Bernstein subdivision. Replay instead checks the real
+// The search restricts a Bernstein quadratic. Replay checks the real
 // roots of the orientation polynomial on the closed motion interval.
 // At a root, contact requires (A-P) dot (B-P) <= 0 as well.
 function contact([a,b,c]: Polynomial, [d,e,f]: Polynomial) {
@@ -59,6 +59,11 @@ function contact([a,b,c]: Polynomial, [d,e,f]: Polynomial) {
  * correspondence. All coordinates are integers on the same grid. */
 export function checkReplayMotion(p: readonly Point[],q: readonly Point[],
   edges: readonly {from: number; to: number}[]) {
+  return motionConflict(p,q,edges) === undefined
+}
+
+function motionConflict(p: readonly Point[],q: readonly Point[],
+  edges: readonly {from: number; to: number}[]): number[] | undefined {
   const delta = q.map((x,i) => diff(x,p[i]!))
   function polynomial(i: number,j: number,k: number, product: typeof det): Polynomial {
     const u = diff(p[j]!,p[i]!), v = diff(p[k]!,p[i]!)
@@ -72,18 +77,17 @@ export function checkReplayMotion(p: readonly Point[],q: readonly Point[],
   }
   for (const [i,row] of incident.entries()) {
     // No two graph vertices may coincide, even momentarily.
-    for (let j=0; j<i; j++) if (contact([0n,0n,0n],polynomial(i,j,j,dot))) return false
+    for (let j=0; j<i; j++) if (contact([0n,0n,0n],polynomial(i,j,j,dot))) return [i,j]
     for (const [j,u] of row.entries()) for (let k=0; k<j; k++) {
       const turn = polynomial(i,u,row[k]!,det)
-      if (turn.some(Boolean) && contact(turn,[0n,0n,0n])) return false
+      if (turn.some(Boolean) && contact(turn,[0n,0n,0n])) return [i,u,row[k]!]
     }
     // A first contact between initially disjoint edges contains an endpoint.
     for (const {from,to} of edges) {
       if (from === i || to === i) continue
-      if (contact(polynomial(i,from,to,det),polynomial(i,from,to,dot))) return false
+      if (contact(polynomial(i,from,to,det),polynomial(i,from,to,dot))) return [i,from,to]
     }
   }
-  return true
 }
 
 // The four triangles obtained by omitting one corner at a time from
@@ -164,8 +168,7 @@ export function checkRoundingReplay(graph: KJAlgebraicBoundary, contours: readon
   }
   const unit = denominator << BigInt(exponent-power)
   const p = points.map(({x,y,w}): Point => [BigInt(x)*unit/BigInt(w),BigInt(y)*unit/BigInt(w)])
-  if (!checkLinearCells(graph,p,lift) || new Set(edges.map(e => e.from)).size !== points.length)
-    return refuse('source-cells')
+  if (!checkLinearCells(graph,p,lift)) return refuse('source-cells')
 
   const within = (x: number) => {
     const [lower,upper] = neighbors(x)
@@ -199,16 +202,113 @@ export function checkRoundingReplay(graph: KJAlgebraicBoundary, contours: readon
   }).sort((a,b) => a.options.length-b.options.length)
   if (rows.some(row => !row.options.length)) return refuse('no-oriented-bracket-match')
 
-  const used = new Set<number>()
   const limit = lift(tolerance)
+  // Every assignment visits the rows in the same order. Charge each
+  // graph vertex at its first occurrence, even when several rings meet.
+  // Later occurrences must still agree exactly with the assigned point.
+  const charged = new Map<number,{row: number; offset: number}>()
+  const priced = rows.map(({ids,options},row) => {
+    // An invalid motion within one simple cycle cannot be repaired by
+    // matching another ring. Check competing rotations before multiplying
+    // them across rings. Keep repeated vertex IDs for the joint check,
+    // which also rechecks every turn and all contacts between cycles.
+    const local = options.length > 1 && new Set(ids).size === ids.length
+      ? {source: ids.map(id => p[id]!), edges: ids.map((_,from) => ({from,to:(from+1)%ids.length}))}
+      : undefined
+    const first = ids.map((id,offset) => {
+      if (charged.has(id)) return false
+      charged.set(id,{row,offset})
+      return true
+    })
+    const choices = options.flatMap(({ring,target}) => {
+      let cost = 0n
+      for (const [j,id] of ids.entries()) {
+        if (!first[j]) continue
+        const [dx,dy] = diff(target[j]!,p[id]!)
+        const distance = abs(dx)+abs(dy)
+        if (distance > limit) return []
+        cost += distance
+      }
+      if (local && !checkReplayMotion(local.source,target,local.edges)) return []
+      return [{ring,target,cost}]
+    })
+    choices.sort((a,b) => a.cost < b.cost ? -1 : a.cost > b.cost ? 1 : 0)
+    return {ids,choices}
+  })
+  if (priced.some(row => !row.choices.length)) return refuse('unverified-replay')
+  // A bijection uses each source cycle and each file ring once. Subtract
+  // each row minimum, then each column minimum of the residual costs.
+  // The sum is a lower bound even when rows compete for a cheap ring.
+  // Every choice pays only its nonnegative residual during the search.
+  let minimum = 0n
+  const column = new Map<number,bigint>()
+  for (const {choices} of priced) {
+    const floor = choices[0]!.cost
+    minimum += floor
+    for (const {ring,cost} of choices) {
+      const prior = column.get(ring)
+      if (prior === undefined || cost-floor < prior) column.set(ring,cost-floor)
+    }
+  }
+  if (column.size !== priced.length) return refuse('unverified-replay')
+  for (const cost of column.values()) minimum += cost
+  function residual(row: typeof priced[number], choice: typeof row.choices[number]) {
+    return choice.cost-row.choices[0]!.cost-column.get(choice.ring)!
+  }
+  const used = new Set<number>()
   let result: ReturnType<typeof report> | undefined
   let steps = 8192, checks = 128, ambiguous = false
-  function visit(i: number, assigned: Map<number,Point>) {
+  // The initial graph never changes. A failed polynomial depends on at
+  // most three destinations, even for contact between different rings.
+  // To escape this contact at least one of those destinations must change.
+  // The first row charging that vertex must pay at least the cheapest
+  // residual for a different destination. Ignoring ring occupancy here
+  // can only underestimate that cost. Fixed vertices need no alternative.
+  function witness(id: number, xy: Point) {
+    const {row,offset} = charged.get(id)!
+    const source = priced[row]!
+    let alternate: bigint | undefined
+    for (const choice of source.choices) {
+      if (equal(choice.target[offset]!,xy)) continue
+      const price = residual(source,choice)
+      if (alternate === undefined || price < alternate) alternate = price
+    }
+    return {id,xy,alternate,mask:1n << BigInt(row)}
+  }
+  const blocked: ReturnType<typeof witness>[][] = []
+  function conflicts(assigned: Map<number,Point>, spent: bigint) {
+    // Add independent lower bounds only for disjoint sets of still-free
+    // rows. One rotation could otherwise resolve several contacts at once.
+    let reserved = 0n, floor = spent
+    return blocked.some(contact => {
+      let least: bigint | undefined, rows = 0n
+      for (const {id,xy,alternate,mask} of contact) {
+        const actual = assigned.get(id)
+        if (actual) {
+          if (!equal(actual,xy)) return false
+        } else if (alternate !== undefined) {
+          rows |= mask
+          if (least === undefined || alternate < least) least = alternate
+        }
+      }
+      if (least === undefined) return true
+      if (budget !== 'cumulative' || !least) return false
+      if (reserved & rows) return spent+least > limit
+      reserved |= rows
+      floor += least
+      return floor > limit
+    })
+  }
+  function visit(i: number, assigned: Map<number,Point>, spent: bigint) {
     if (ambiguous || --steps < 0 || checks < 0) return
-    const row = rows[i]
+    if (blocked.length && conflicts(assigned,spent)) return
+    const row = priced[i]
     if (row) {
-      for (const {ring,target} of row.options) {
+      for (const choice of row.choices) {
+        const {ring,target} = choice
         if (used.has(ring)) continue
+        const bound = spent+residual(row,choice)
+        if (budget === 'cumulative' && bound > limit) continue
         const next = new Map(assigned)
         let consistent = true
         for (const [j,id] of row.ids.entries()) {
@@ -218,8 +318,9 @@ export function checkRoundingReplay(graph: KJAlgebraicBoundary, contours: readon
         }
         if (!consistent) continue
         used.add(ring)
-        visit(i+1,next)
+        visit(i+1,next,bound)
         used.delete(ring)
+        if (ambiguous || steps < 0 || checks < 0) return
       }
       return
     }
@@ -232,11 +333,15 @@ export function checkRoundingReplay(graph: KJAlgebraicBoundary, contours: readon
       sum += cost
       if (cost > limit || (budget === 'cumulative' && sum > limit)) return
     }
-    if (!checkReplayMotion(p,q,edges)) return
+    const failure = motionConflict(p,q,edges)
+    if (failure) {
+      blocked.push(failure.map(id => witness(id,q[id]!)))
+      return
+    }
     if (result) ambiguous = true
     else result = report(graph,p,q,scale)
   }
-  visit(0,new Map())
+  visit(0,new Map(),minimum)
   if (steps < 0 || checks < 0) return refuse('replay-budget')
   if (ambiguous) return refuse('ambiguous-replay')
   return result ?? refuse('unverified-replay')

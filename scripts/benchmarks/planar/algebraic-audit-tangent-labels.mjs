@@ -64,6 +64,10 @@ export function projectedLabels(graph,projection) {
   return labels(fansOf(graph),roundedRays(graph.edges,projection))
 }
 
+export function originalLabels(raw,graph,network) {
+  return labels(fansOf(graph),rotationRays(raw,graph,network.gridExponent))
+}
+
 export function tangentData(raw,graph,network,projection) {
   const fans=fansOf(graph)
   const original=rotationRays(raw,graph,network.gridExponent)

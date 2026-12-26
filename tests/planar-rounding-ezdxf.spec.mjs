@@ -9,6 +9,33 @@ from fractions import Fraction as Q
 
 # Analytic intersections in the fixture's axes, independent of the SDK frame.
 def expected(label):
+    if label in ('clustered-tips','dense-tips'):
+        t, r = Q(1,2**1074), 4-Q(1,2**51)
+        k = 3 if label == 'clustered-tips' else 27
+        caps = [[(2*i*t,Q(7,4)),((2*i+1)*t,2),((2*i-1)*t,2)] for i in range(1,k)]
+        return [[(0,0),(4,0),(4,2),(r,2),(3,Q(1,2)),(t,Q(1,2)),(t,2),(0,2)],
+                *caps, [(1,Q(7,4)),(2,2),((2*k-1)*t,2)], [(3,Q(7,4)),(r,2),(2,2)]]
+    if label == 'oblique-midpoints':
+        t, r, x, y = Q(1,2**1074), 4-Q(1,2**51), Q(1,2**22), 2-Q(1,2**52)
+        u, v = (500000002,-499999999), (500000000,-499999999)
+        return [[(t,2),(x/2,y),(x,2)], [(x,2),(2+x/2,y),(r,2)],
+                [(10**9,-10**9),u,v], [(4,2),(r,2),u], [(0,2),v,(t,2)]]
+    if label in ('two-axes','two-ticks','narrow-width','narrow-height','narrow-square'):
+        t = Q(1,2**1074)
+        x = 4 if label in ('two-axes','narrow-height') else 2*t
+        y = 4 if label in ('two-axes','narrow-width') else 2*t
+        return [[(t,t), (x,t), (x,y), (t,y)]]
+    if label == 'paired-supports':
+        t = Q(1,2**1074)
+        a,b,c = (-10**9,-10**9), (4,4), (-10**9,4)
+        p,q,r = (t,t), (4-Q(1,2**16),4), (-10**9,4-Q(1,2**44))
+        return [[a,p,r], [p,b,q], [q,c,r]]
+    if label == 'four-contacts':
+        p, q = (Q(1,2**1074),2), (4-Q(1,2**51),2)
+        y = 2-Q(1,2**51)
+        return [[(0,0),(Q(1e-7),Q(1,2**52)),(2,-10**9),(10**9,-10**9),
+                 (4,0),(2,Q(1,2)),p,(0,2)], [(4,0),(4,2),q],
+                [p,(1,y),(2,2)], [(2,2),(3,y),q]]
     if label == 'subnormal-anchor':
         a = Q(1,2**1023)
         return [[(0,a), (1+Q(1,2**52),a), (Q(1,2),a+Q(3,2**1074))]]
@@ -26,10 +53,14 @@ def expected(label):
     if label.startswith('thin-output-'):
         n = int(label.split('-')[-1])
         return [[(0,0), (1+Q(1,2**52),0), (Q(1,2),Q(3,2**n))]]
-    if label == 'triple-contact':
+    if label in ('triple-contact','long-axis','long-axis-subnormal','two-long-axes'):
         p, q = (Q(1,2**1074),2), (4-Q(1,2**51),2)
         y = 2-Q(1,2**51)
-        return [[(0,0), (Q(1e-7),Q(1,2**52)), (4,0), (4,2), q, (2,Q(1,2)), p, (0,2)],
+        near = Q(1,2**1074) if label == 'long-axis-subnormal' else Q(1,2**52)
+        far = [(2,-10**9)] if label.startswith('long-axis') else []
+        if label == 'two-long-axes':
+            far = [(2,-10**9),(10**9,-10**9)]
+        return [[(0,0), (Q(1e-7),near), *far, (4,0), (4,2), q, (2,Q(1,2)), p, (0,2)],
                 [p, (1,y), (2,2)], [(2,2), (3,y), q]]
     if label == 'double-contact':
         p, q = (Q(1,2**1074),2), (4-Q(1,2**51),2)
@@ -122,6 +153,37 @@ test('ezdxf preserves all 18 world boundaries, native retries, shared contacts a
   const outer = [[0,0],[4,0],[4,2],[0,2]]
   const tiny = 3*Number.MIN_VALUE, w = 1+2**-52
   const step = Number.MIN_VALUE
+  for (const [label,count] of [['clustered-tips',5],['dense-tips',53]]) add(label,[outer,[
+    ...Array.from({length:count},(_,i) => [(i+1)*step,i%2 ? 1.75 : 2]),
+    [1,1.75],[2,2],[3,1.75],[4-2**-51,2],[3,.5],[step,.5],
+  ]],'difference')
+  add('oblique-midpoints',[
+    [[1e9,-1e9],[4,2],[0,2]],
+    [[step,2],[2**-23,2-2**-52],[2**-22,2],[2+2**-23,2-2**-52],[4-2**-51,2],
+     [500000002,-499999999],[500000000,-499999999]],
+  ],'difference')
+  for (const [label,x,y] of [
+    ['narrow-width',2*step,4],['narrow-height',4,2*step],['narrow-square',2*step,2*step],
+  ]) add(label,[
+    [[-16,-16],[x,-16],[x,y],[-16,y]],
+    [[step,step],[8,step],[8,8],[step,8]],
+  ])
+  for (const [label,s] of [['two-axes',4],['two-ticks',2*step]]) add(label,[
+    [[-1e9,-1e9],[s,-1e9],[s,s],[-1e9,s]],
+    [[step,step],[5e8,step],[5e8,5e8],[step,5e8]],
+  ])
+  add('paired-supports',[
+    [[-1e9,-1e9],[4,4],[-1e9,4]],
+    [[step,step],[4-2**-16,4],[-1e9,4-2**-44]],
+  ],'difference')
+  add('two-long-axes',[
+    [[0,0],[1e-7,2**-52],[2,-1e9],[1e9,-1e9],[4,0],[4,2],[2,2],[0,2]],
+    [[step,2],[1,2-2**-51],[2,2],[3,2-2**-51],[4-2**-51,2],[2,.5]],
+  ],'difference')
+  add('four-contacts',[
+    [[0,0],[1e-7,2**-52],[2,-1e9],[1e9,-1e9],[4,0],[4,2],[2,2],[0,2]],
+    [[step,2],[1,2-2**-51],[2,2],[3,2-2**-51],[4-2**-51,2],[4,0],[2,.5]],
+  ],'difference')
   const anchor = 2**-51, delta = 2**-103
   const base = 2**-1023
   add('subnormal-anchor',[
@@ -162,6 +224,10 @@ test('ezdxf preserves all 18 world boundaries, native retries, shared contacts a
     [outer[0],[1e-7,2**-52],...outer.slice(1)],
     [[Number.MIN_VALUE,2],[1,2-2**-51],[2,2],[3,2-2**-51],[4-2**-51,2],[2,.5]],
   ],'difference')
+  for (const [label,near] of [['long-axis',2**-52],['long-axis-subnormal',step]]) add(label,[
+    [[0,0],[1e-7,near],[2,-1e9],[4,0],[4,2],[2,2],[0,2]],
+    [[step,2],[1,2-2**-51],[2,2],[3,2-2**-51],[4-2**-51,2],[2,.5]],
+  ],'difference')
   add('double-contact',[
     [outer[0],[1e-7,2**-52],...outer.slice(1)],
     [[Number.MIN_VALUE,2],[2,1.5],[4-2**-51,2],[2,.5]],
@@ -194,7 +260,7 @@ test('ezdxf preserves all 18 world boundaries, native retries, shared contacts a
     assert.equal(result.status, 'verified_checked', `${label} ${result.reason}`)
     drawings.push([label, result.data])
   }
-  assert.equal(drawings.length, 44)
+  assert.equal(drawings.length, 57)
   const required = process.env.KJDRAW_BENCH_INTEGRATION_REQUIRED === '1'
   const child = spawnSync(process.env.KJDRAW_PYTHON || 'python', ['-B', '-c', oracle], {
     input: JSON.stringify(drawings), encoding: 'utf8', windowsHide: true, maxBuffer: 8 * 1024 * 1024,

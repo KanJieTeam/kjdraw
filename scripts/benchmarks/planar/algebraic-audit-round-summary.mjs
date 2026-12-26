@@ -4,10 +4,15 @@
 import {createHash} from 'node:crypto'
 import {roundVerified,explainRefusal} from './algebraic-audit-round.mjs'
 import {tangentTotals} from './algebraic-audit-tangent.mjs'
+import {tangentLabels} from './algebraic-audit-tangent-labels.mjs'
+import {verifyTangentLabels} from './algebraic-audit-tangent-proof.mjs'
 import {greaterDeflection} from './algebraic-audit-deflection.mjs'
 import {repairVerified} from './algebraic-audit-repair.mjs'
 import {recoverVerified,supportsRecovery} from './algebraic-audit-recovery.mjs'
 import {radiusVerified} from './algebraic-audit-recovery-wide.mjs'
+import {expandVerified} from './algebraic-audit-recovery-expand.mjs'
+import {layoutVerified} from './algebraic-audit-layout.mjs'
+import {sweepVerified} from './algebraic-audit-sweep.mjs'
 
 const reasons=new Set([
   'rounded vertex collision','rounded edge overlap','rounded non-vertex contact',
@@ -65,12 +70,46 @@ function radiusStudy() {
   return {add,summary:()=>({counts,minimumSteps,tangents,cases,sha256:digest.digest('hex')})}
 }
 
-function recoveryStudy(radii) {
+function layoutStudy() {
   const digest=createHash('sha256')
+  const statuses={preserved:0,alternative:0,wider:0,excluded:0,unresolved:0}
+  const kinds={},examples={}
+  let tuples=0,minimumGridRadius=null,minimumPairRadius=null,missingBasis=0
+  function add(suite,id,raw,graph,network,oneStep,expanded) {
+    if (!expanded && oneStep?.result.status!=='certified') {
+      missingBasis++
+      return
+    }
+    const report=layoutVerified(raw,graph,network,oneStep,expanded)
+    const {witness:{kind},result}=report
+    statuses[result.status]++
+    kinds[kind]=(kinds[kind]??0)+1
+    if (kind==='cycle') tuples+=result.tuples
+    if (kind==='grid') minimumGridRadius=Math.min(minimumGridRadius??Infinity,result.through)
+    if (kind==='pair') minimumPairRadius=Math.min(minimumPairRadius??Infinity,result.through)
+    examples[kind]??={suite,id,...result}
+    digest.update(JSON.stringify({suite,id,report})+'\n')
+  }
+  return {add,summary:()=>({statuses,kinds,tuples,minimumGridRadius,minimumPairRadius,missingBasis,examples,
+    sha256:digest.digest('hex')})}
+}
+
+function recoveryStudy(layout,radii) {
+  const layouts=layout?layoutStudy():null
+  const digest=createHash('sha256'),wideDigest=createHash('sha256')
+  const selected=repairStudy()
+  const wider={certified:0,unresolved:0,optimal:0,radii:{},tangents:{preserved:0,changed:0}}
   const byRefusal={},examples={},fixed={certified:0,impossible:0,'no adjacent':0,unknown:0}
   const counts={certified:0,crowded:0,unresolved:0,unsupported:0}
   const accepted={moved:0,changedBulges:0,tangents:{preserved:0,changed:0}}
   function add(suite,id,raw,graph,network,reason,witness) {
+    // This second feasibility study fixes the recovered coordinates.
+    // Never generalize an obstruction to other placements in the box.
+    function studyTangents(projection,distance) {
+      const labels=tangentLabels(raw,graph,network,projection)
+      verifyTangentLabels(raw,graph,network,projection,labels)
+      selected.add(suite,id,graph,{projection,distance,tangents:{labels}})
+    }
     const proof=supportsRecovery(witness)?recoverVerified(raw,graph,network,witness):null
     const result=proof?.result,status=result?.status??'unsupported'
     const group=byRefusal[reason]??={}
@@ -81,19 +120,59 @@ function recoveryStudy(radii) {
       if (result.moved) accepted.moved++
       if (result.changed) accepted.changedBulges++
       accepted.tangents[result.tangents]++
+      studyTangents({points:proof.assignment.points,bulges:proof.bulges},result.drift)
     }
+    let expanded=null
+    if (status==='crowded') {
+      radii?.add(suite,id,raw,graph,network,proof)
+      expanded=expandVerified(raw,graph,network,proof)
+      wideDigest.update(JSON.stringify({suite,id,expanded})+'\n')
+      if (!expanded) wider.unresolved++
+      else {
+        const {lower,upper,tangents}=expanded.result
+        wider.certified++
+        if (lower===upper) wider.optimal++
+        wider.radii[upper]=(wider.radii[upper]??0)+1
+        wider.tangents[tangents]++
+        studyTangents(expanded.candidate,expanded.result.drift)
+      }
+    }
+    layouts?.add(suite,id,raw,graph,network,proof,expanded)
     examples[status]??={suite,id,reason,...result}
     digest.update(JSON.stringify({suite,id,reason,proof})+'\n')
-    if (radii && status==='crowded') radii.add(suite,id,raw,graph,network,proof)
   }
-  return {add,summary:()=>({counts,byRefusal,fixed,accepted,examples,sha256:digest.digest('hex')})}
+  return {add,summary:()=>({counts,byRefusal,fixed,accepted,examples,sha256:digest.digest('hex'),
+    wider:{...wider,sha256:wideDigest.digest('hex')},selectedPositionRepair:selected.summary(),
+    ...(layouts?{layout:layouts.summary()}:{})})}
 }
 
-export function projectionStudy({repair=false,recovery=false,radius=false}={}) {
+function sweepStudy() {
+  const digest=createHash('sha256')
+  const bucket=()=>({none:0,impossible:0,constructed:0,preserved:0,unresolved:0})
+  const statuses={certified:bucket(),refused:bucket(),inconclusive:bucket()}
+  const bounds={arcs:0,allowLines:0},sizes={},examples={}
+  function add(suite,id,raw,graph,network,outcome) {
+    const phase=outcome.proof?'certified':reasons.has(outcome.reason)?'refused':'inconclusive'
+    const report=sweepVerified(raw,graph,network,outcome.proof)
+    const status=report?.result.status??'none'
+    statuses[phase][status]++
+    if (report) {
+      const {size,hausdorff}=report.result
+      sizes[size]=(sizes[size]??0)+1
+      for (const key of Object.keys(bounds)) if (hausdorff?.[key]) bounds[key]++
+      examples[status]??={suite,id,...report.result}
+    }
+    digest.update(JSON.stringify({suite,id,phase,report})+'\n')
+  }
+  return {add,summary:()=>({statuses,bounds,sizes,examples,sha256:digest.digest('hex')})}
+}
+
+export function projectionStudy({repair=false,recovery=false,radius=false,layout=false,sweep=false}={}) {
   const digest=createHash('sha256')
   const repairs=repair?repairStudy():null
   const radii=radius?radiusStudy():null
-  const recoveries=recovery || radius?recoveryStudy(radii):null
+  const recoveries=recovery || radius || layout?recoveryStudy(layout,radii):null
+  const sweeps=sweep?sweepStudy():null
   const totals={certified:0,refused:0,inconclusive:0,reasons:{},examples:{},
     localProofs:0,contacts:{tangent:0,crossing:0,fixed:0},
     tangents:{preserved:0,changed:0,...tangentTotals()},
@@ -155,10 +234,12 @@ export function projectionStudy({repair=false,recovery=false,radius=false}={}) {
     if (repairs && outcome.proof) repairs.add(suite,id,graph,outcome.proof)
     if (recoveries && !outcome.proof && reasons.has(outcome.reason))
       recoveries.add(suite,id,raw,graph,network,outcome.reason,outcome.witness)
+    sweeps?.add(suite,id,raw,graph,network,outcome)
     digest.update(JSON.stringify(outcome)+'\n')
   }
   return {add,summary:()=>({...totals,sha256:digest.digest('hex'),
     ...(repairs?{repair:repairs.summary()}:{}),
-    ...(recoveries?{recovery:recoveries.summary()}:{}),
-    ...(radii?{radius:radii.summary()}:{})})}
+    ...(radii?{radius:radii.summary()}:{}),
+    ...(sweeps?{sweep:sweeps.summary()}:{}),
+    ...(recoveries?{recovery:recoveries.summary()}:{})})}
 }

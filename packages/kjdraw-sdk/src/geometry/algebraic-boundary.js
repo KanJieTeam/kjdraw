@@ -113,7 +113,7 @@ function tipBox(p, r, owner) {
         high: -floorQuotient(-y - max(p.v, 0n), p.w) + pad
     };
 }
-function mayReachTip(box, d) {
+function mayReachBox(box, d) {
     const scale = trimUnit / 2n;
     const x0 = d.x0 * scale - box.right, x1 = d.x1 * scale - box.left;
     const y0 = d.y0 * scale - box.high, y1 = d.y1 * scale - box.low;
@@ -122,6 +122,60 @@ function mayReachTip(box, d) {
     if (dx * dx + dy * dy > large * large) return false;
     const ux = max(x1, -x0), uy = max(y1, -y0), small = d.small * scale;
     return ux * ux + uy * uy >= small * small;
+}
+function translationCluster(arcs, sorted) {
+    if (arcs.length <= 16) return arcs;
+    let large = 0n, small = abs(arcs[0].dx);
+    for (const e of arcs){
+        if (!e.trim) return arcs;
+        const d = abs(e.dx);
+        large = max(large, d);
+        small = min(small, d);
+    }
+    if (2n * small >= large) return arcs;
+    const order = sorted ?? arcs.slice().sort((a, b)=>sign(abs(a.dx) - abs(b.dx)));
+    let cutoff = large, num = 2n, den = 1n;
+    for(let i = 16; i < order.length; i++){
+        const prev = abs(order[i - 1].dx), next = abs(order[i].dx);
+        if (next * den > prev * num) {
+            num = next;
+            den = prev;
+            cutoff = 2n * next;
+        }
+    }
+    const core = arcs.filter((e)=>2n * abs(e.dx) < cutoff);
+    return core.length >= 16 ? core : arcs;
+}
+function supportStrip(arcs) {
+    if (arcs.length < 16) return;
+    const sources = translationCluster(arcs);
+    const { x, y } = offsetAxis(sources);
+    if (!x || !y) return;
+    const u = abs(y), v = y > 0n ? -x : x;
+    const column = (e)=>(u * (e.a.x + e.b.x) + 2n * v * e.a.y) * (trimUnit / 2n);
+    let lo = column(sources[0]), hi = lo, diameter = 0n;
+    for (const e of sources){
+        diameter = max(diameter, abs(e.dx));
+        const q = column(e);
+        lo = min(lo, q);
+        hi = max(hi, q);
+    }
+    const rr = (diameter * (trimUnit / 2n)) ** 2n * (x * x + y * y);
+    function band(box) {
+        const q = trimProjection(box, u, v), gap = max(lo - q.hi, q.lo - hi);
+        if (gap <= 0n) return;
+        const d = floorRoot(max(0n, rr - gap * gap)) + 1n, p = trimProjection(box, x, y);
+        return {
+            lo: -floorQuotient(-2n * (p.lo - d), trimUnit),
+            hi: floorQuotient(2n * (p.hi + d), trimUnit)
+        };
+    }
+    return {
+        x,
+        y,
+        band,
+        diameter
+    };
 }
 function checkTrimSupports(edges, retry, representatives = edges) {
     const halves = new Map();
@@ -144,6 +198,7 @@ function checkTrimSupports(edges, retry, representatives = edges) {
         ...halves.values()
     ];
     if (rows.length < 2 && !retry) return;
+    if (!rows.some((h)=>h.tips.length)) return;
     const lookup = new Map();
     for (const h of rows){
         if (h.tips.length > 1) h.tips = [
@@ -196,16 +251,22 @@ function checkTrimSupports(edges, retry, representatives = edges) {
     if (pencil) for (const { p, incident } of pencil.contacts)for (const e of incident)check(lookup.get(e), p);
     if (pencil && !pencil.other) return;
     const index = tree(sources);
-    function visit(node, h, box, visited) {
+    const strip = supportStrip(sources);
+    function visit(node, h, box, visited, band) {
         const a = h.source;
-        if (node.family === a.trim.owner || !mayReachTip(box, node.disks)) return;
+        if (node.family === a.trim.owner) return;
+        if (strip && band && node.disks.large <= strip.diameter) {
+            const { x, y } = strip, { x0, x1, y0, y1 } = node.disks;
+            if (x * x0 + min(y * y0, y * y1) > band.hi || x * x1 + max(y * y0, y * y1) < band.lo) return;
+        }
+        if (!mayReachBox(box, node.disks)) return;
         if ('leaf' in node) {
             const b = node.leaf, owner = b.trim.owner;
             if (visited.has(owner)) return;
             visited.add(owner);
             for (const p of intersections(a, b) ?? [])if (covers(a, p)) check(h, p);
         } else {
-            for (const child of node.children)visit(child, h, box, visited);
+            for (const child of node.children)visit(child, h, box, visited, band);
         }
     }
     for (const h of rows){
@@ -213,7 +274,10 @@ function checkTrimSupports(edges, retry, representatives = edges) {
         if (!search || !h.tips.length) continue;
         const owner = a.trim.owner, r = abs(a.dx) / 2n;
         const visited = new Set();
-        for (const tip of h.tips)visit(search, h, tipBox(tip, r, owner), visited);
+        for (const tip of h.tips){
+            const box = tipBox(tip, r, owner);
+            visit(search, h, box, visited, strip?.band(box));
+        }
     }
 }
 function boundTrims(edges) {
@@ -712,10 +776,37 @@ function lineJunction(edges, minimum = 512) {
     if (edges.length < minimum) return;
     const lines = edges.filter((e)=>!e.circle);
     if (lines.length < minimum) return;
-    const on = (e, p)=>{
-        const x = p.x - e.a.x * p.w, y = p.y - e.a.y * p.w;
-        return e.dx * y === e.dy * x && covers(e, p);
+    const hub = concurrentLines(lines);
+    if (!hub) return;
+    const { members, cuts, required } = hub;
+    const other = edges.filter((e)=>!members.has(e));
+    return {
+        members,
+        cuts,
+        required,
+        siblings: undefined,
+        other: other.length ? tree(other) : undefined
     };
+}
+function lineThrough(e, p) {
+    const x = p.x - e.a.x * p.w, y = p.y - e.a.y * p.w;
+    return e.dx * y === e.dy * x;
+}
+function directionDivisor(dx, dy) {
+    let u = abs(dx), v = abs(dy);
+    while(v)[u, v] = [
+        v,
+        u % v
+    ];
+    return (dx || dy) < 0n ? -u : u;
+}
+function directionKey(e) {
+    const d = directionDivisor(e.dx, e.dy);
+    return e.dx / d + ',' + e.dy / d;
+}
+function concurrentLines(lines, mixed = false) {
+    const on = (e, p)=>lineThrough(e, p) && covers(e, p);
+    let extended = false;
     function* proposals() {
         const sample = Array.from({
             length: 16
@@ -736,28 +827,47 @@ function lineJunction(edges, minimum = 512) {
             votes += cmp(candidate, p) ? -1 : 1;
         }
         if (candidate && votes) yield candidate;
+        if (!mixed) return;
+        extended = true;
+        const probes = Array.from({
+            length: 32
+        }, (_, i)=>lines[Math.floor(i * lines.length / 32)]);
+        const hits = [];
+        for (const [i, a] of probes.entries())for(let j = 0; j < i; j++){
+            const b = probes[j], p = intersections(a, b)?.[0];
+            if (p && covers(a, p) && covers(b, p)) hits.push(p);
+        }
+        hits.sort(cmp);
+        let best = 1, point;
+        for(let i = 0; i < hits.length;){
+            let j = i + 1;
+            while(j < hits.length && !cmp(hits[i], hits[j]))j++;
+            if (j - i > best) {
+                best = j - i;
+                point = hits[i];
+            }
+            i = j;
+        }
+        if (point) yield point;
     }
     for (const p of proposals()){
-        const members = new Set(), directions = new Set();
+        const members = new Set(), directions = new Map();
         const cuts = [];
         for (const e of lines){
             if (!on(e, p)) continue;
-            let u = abs(e.dx), v = abs(e.dy);
-            while(v)[u, v] = [
-                v,
-                u % v
-            ];
-            const d = (e.dx || e.dy) < 0n ? -u : u;
-            const key = e.dx / d + ',' + e.dy / d;
+            const key = directionKey(e);
             if (directions.has(key)) continue;
-            directions.add(key);
+            directions.set(key, e);
             members.add(e);
             if (!endpoint(e, p)) cuts.push(e);
         }
-        if (members.size < lines.length / 4) continue;
-        const other = edges.filter((e)=>!members.has(e));
+        if (members.size < (mixed ? Math.max(16, lines.length / 16) : lines.length / 4)) continue;
         const required = cuts.length;
-        if (required % 2) {
+        if (required && (extended || members.size < lines.length / 4)) {
+            const [first, second] = members;
+            if (cuts[0] === first && endpoint(second, p)) cuts.unshift(second);
+        }
+        if (cuts.length % 2) {
             for (const e of members)if (e !== cuts.at(-1)) {
                 cuts.push(e);
                 break;
@@ -767,8 +877,8 @@ function lineJunction(edges, minimum = 512) {
             members,
             cuts,
             required,
-            siblings: undefined,
-            other: other.length ? tree(other) : undefined
+            p,
+            directions
         };
     }
 }
@@ -931,25 +1041,86 @@ function radiusOrder(e, f) {
     const a = e.circle, b = f.circle;
     return sign(a.rr * b.w * b.w - b.rr * a.w * a.w);
 }
-function nestedSupports(arcs) {
-    function supportOrder(e, f) {
-        const a = e.circle, b = f.circle;
-        return radiusOrder(e, f) || sign(a.x * b.w - b.x * a.w) || sign(a.y * b.w - b.y * a.w);
+function supportOrder(e, f) {
+    const a = e.circle, b = f.circle;
+    return radiusOrder(e, f) || sign(a.x * b.w - b.x * a.w) || sign(a.y * b.w - b.y * a.w);
+}
+function diskPosition(e, f) {
+    const a = e.circle, b = f.circle;
+    const d = (a.x * b.w - b.x * a.w) ** 2n + (a.y * b.w - b.y * a.w) ** 2n;
+    const r = a.rr * b.w * b.w, s = b.rr * a.w * a.w;
+    const gap = d - r - s, disc = gap * gap - 4n * r * s;
+    if (gap < 0n && s >= r && disc >= 0n) return disc ? 1 : 0;
+    return disc > 0n ? -2 : -1;
+}
+function splitDiskChains(sorted) {
+    const left = [], right = [], pending = [];
+    for (const e of sorted){
+        if (pending.length && diskPosition(pending.at(-1), e) >= 0) {
+            pending.push(e);
+            continue;
+        }
+        const a = !left.length || diskPosition(left.at(-1), e) >= 0;
+        const b = !right.length || diskPosition(right.at(-1), e) >= 0;
+        if (!a && !b) return;
+        if (a && b && !pending.length) {
+            pending.push(e);
+            continue;
+        }
+        const other = a ? right : left;
+        for (const f of pending)other.push(f);
+        pending.length = 0;
+        if (a) left.push(e);
+        else right.push(e);
     }
-    const sorted = arcs.slice().sort(supportOrder);
+    if (right.length) return [
+        left.concat(pending),
+        right
+    ];
+}
+function greedyDiskChains(sorted, blockSize) {
+    const parts = [];
+    const extra = Math.min(sorted.length / 8, 2 * arrangementSpanLimit / blockSize);
+    const limit = Math.max(8, Math.ceil(Math.log2(sorted.length)), Math.floor(extra));
+    for (const e of sorted){
+        const part = parts.find((p)=>diskPosition(p.at(-1), e) >= 0);
+        if (part) part.push(e);
+        else if (parts.length < limit) parts.push([
+            e
+        ]);
+        else return;
+    }
+    return parts;
+}
+function betweenChains(left, right, add) {
+    let budget = arrangementSpanLimit;
+    for (const e of left){
+        let lo = 0, hi = right.length;
+        while(lo < hi){
+            const mid = lo + hi >>> 1;
+            if (diskPosition(e, right[mid]) === -2) lo = mid + 1;
+            else hi = mid;
+        }
+        for(let i = lo; i < right.length; i++){
+            const f = right[i];
+            if (diskPosition(e, f) === 1) break;
+            if (--budget < 0 || !add(e, f)) return false;
+        }
+    }
+    return true;
+}
+function nestedSupports(sorted) {
     const levels = [];
     for(let i = 0; i < sorted.length;){
-        const e = sorted[i], b = e.circle;
+        const e = sorted[i];
         let j = i + 1;
         while(j < sorted.length && !supportOrder(e, sorted[j]))j++;
         let weight = j - i, touch;
         while(weight && levels.length){
-            const top = levels.at(-1), f = top.group[0], a = f.circle;
-            const d = (a.x * b.w - b.x * a.w) ** 2n + (a.y * b.w - b.y * a.w) ** 2n;
-            const r = a.rr * b.w * b.w, s = b.rr * a.w * a.w;
-            const gap = s - r - d, disc = gap * gap - 4n * r * d;
-            if (gap > 0n && disc >= 0n) {
-                if (!disc) touch = intersections(f, e)[0];
+            const top = levels.at(-1), f = top.group[0];
+            const position = diskPosition(f, e);
+            if (position >= 0) {
+                if (!position) touch = intersections(f, e)[0];
                 break;
             }
             const cost = Math.min(weight, top.weight);
@@ -965,7 +1136,7 @@ function nestedSupports(arcs) {
         i = j;
     }
     const groups = levels.map((l)=>l.group), order = groups.flat();
-    if (8 * (arcs.length - order.length) > arcs.length) return;
+    if (8 * (sorted.length - order.length) > sorted.length) return;
     const contacts = [];
     for (const [i, { touch: p }] of levels.entries()){
         if (!p) continue;
@@ -983,6 +1154,49 @@ function nestedSupports(arcs) {
         contacts,
         ...supportIndex(groups, true)
     };
+}
+function commonTangency(chain) {
+    const contact = chain.contacts[0];
+    if (contact?.first === 0 && contact.last === chain.groups.length - 1) return contact.p;
+}
+function onlyCommonPoint(e, other, p) {
+    if (!covers(e, p)) return false;
+    try {
+        const contains = e.trim && active(e, p) ? active : covers;
+        const misses = (f)=>intersections(e, f)?.every((q)=>!cmp(q, p) || !contains(e, q));
+        return misses(other.order[0]) && misses(other.order.at(-1));
+    } catch (error) {
+        if (!(error instanceof RefineAngle)) throw error;
+        return false;
+    }
+}
+function chainPairs(left, right, budget, add) {
+    const [a, b] = left.order.length <= right.order.length ? [
+        left,
+        right
+    ] : [
+        right,
+        left
+    ];
+    const p = commonTangency(a), q = commonTangency(b);
+    if (a.order.length * b.order.length <= budget || !p || !q || cmp(p, q)) return betweenChains(a.order, b.order, add);
+    const excluded = new Set();
+    const retain = (chain, other)=>chain.order.filter((e)=>{
+            if (!onlyCommonPoint(e, other, p)) return true;
+            excluded.add(e);
+            return false;
+        });
+    const first = retain(a, b), second = retain(b, a);
+    if (excluded.size) {
+        const live = (chain)=>chain.order.filter((e)=>active(e, p)).sort((e, f)=>e.ring - f.ring || e.index - f.index);
+        const x = live(a), y = live(b);
+        if (x.length && y.length) {
+            const witness = (e, f)=>!excluded.has(e) && !excluded.has(f) || add(e, f, p);
+            for (const e of x)if (!witness(e, y[0])) return false;
+            for(let i = 1; i < y.length; i++)if (!witness(x[0], y[i])) return false;
+        }
+    }
+    return betweenChains(first, second, add);
 }
 function nestedRange(e, axis, order, norm) {
     function first(start, test) {
@@ -1103,32 +1317,811 @@ function transversePairs(a, b, add) {
             front: undefined
         }), add);
 }
+function arcProjection(e, axis, norm) {
+    const { back, front } = arcOffsets(e, axis, norm);
+    return back && front ? {
+        lo: min(back.lo, front.lo),
+        hi: max(back.hi, front.hi)
+    } : back ?? front;
+}
+function projectedLineArcs(lines, orders, budget) {
+    const normal = bundleNormal(lines, widerAxis(lines));
+    if (!normal) return;
+    const axis = {
+        dx: normal.y,
+        dy: -normal.x
+    };
+    const norm = axis.dx * axis.dx + axis.dy * axis.dy;
+    const offset = (p)=>normal.x * p.x + normal.y * p.y;
+    const queries = lines.map((source)=>({
+            source,
+            key: max(offset(source.a), offset(source.b))
+        })).sort((a, b)=>sign(a.key - b.key));
+    const last = queries.at(-1).key;
+    const rows = [];
+    let high;
+    for (const order of orders)for (const e of order){
+        const range = arcProjection(e, axis, norm);
+        if (!range) return;
+        const { lo, hi: k } = range;
+        if (lo > last) continue;
+        high = high === undefined ? k : max(high, k);
+        rows.push({
+            e,
+            k,
+            lo,
+            back: last,
+            front: undefined
+        });
+    }
+    const pairs = [];
+    if (high === undefined) return pairs;
+    const hi = high;
+    const bounds = (e)=>({
+            back: {
+                lo: min(offset(e.a), offset(e.b)),
+                hi
+            },
+            front: undefined
+        });
+    const ok = sweepPairs(rows, queries, bounds, (arc, line)=>{
+        if (--budget < 0) return false;
+        if (boxesMeet(arc.box, line.box)) pairs.push(line, arc);
+        return true;
+    });
+    if (ok) return pairs;
+}
+function orderedLinePairs(lines, orders, budget, concurrent = false) {
+    const x = slabAxis(lines);
+    const rows = slabRows(lines, x);
+    rows.sort((a, b)=>sign(a.left * b.d - b.left * a.d) || rightOrder(a, b));
+    const groups = [];
+    if (concurrent) groups.push(rows);
+    else for (const row of rows){
+        const group = groups.find((g)=>rightOrder(g.at(-1), row) <= 0);
+        if (group) group.push(row);
+        else if (groups.length < 8) groups.push([
+            row
+        ]);
+        else return;
+    }
+    const pairs = [];
+    for (const group of groups){
+        const sorted = group.map(({ source: e })=>{
+            const flip = x === 'y' ? e.dy > 0n : along(e.b, x) < along(e.a, x);
+            const dx = flip ? -e.dx : e.dx, dy = flip ? -e.dy : e.dy;
+            return {
+                e,
+                dx,
+                dy,
+                norm: dx * dx + dy * dy,
+                k: dx * e.a.y - dy * e.a.x
+            };
+        });
+        function side(query, i) {
+            const line = sorted[i];
+            if (!query.circle) {
+                const a = line.dx * query.a.y - line.dy * query.a.x - line.k;
+                const b = line.dx * query.b.y - line.dy * query.b.x - line.k;
+                return a > 0n && b > 0n ? -1 : a < 0n && b < 0n ? 1 : 0;
+            }
+            const range = arcProjection(query, line, line.norm);
+            if (!range) return 0;
+            return line.k < range.lo ? -1 : line.k > range.hi ? 1 : 0;
+        }
+        function visit(query, lo, hi) {
+            if (lo >= hi) return true;
+            const mid = lo + hi >>> 1, s = side(query, mid);
+            if (!s) {
+                if (--budget < 0) return false;
+                const line = sorted[mid].e;
+                if (boxesMeet(query.box, line.box)) pairs.push(line, query);
+            } else if (concurrent) {
+                return (lo === mid || side(query, lo) === s || visit(query, lo, mid)) && (mid + 1 === hi || side(query, hi - 1) === s || visit(query, mid + 1, hi));
+            } else if (s < 0) return visit(query, mid + 1, hi);
+            else return visit(query, lo, mid);
+            return visit(query, lo, mid) && visit(query, mid + 1, hi);
+        }
+        for (const order of orders)for (const e of order)if (!visit(e, 0, sorted.length)) return;
+    }
+    return pairs;
+}
+function otherLineArcs(lines, orders, budget, concurrent) {
+    const pairs = [];
+    let available = budget;
+    for (const order of orders)for (const e of lines){
+        const { lo, back, front } = nestedRange(e, e, order, e.dx * e.dx + e.dy * e.dy);
+        const start = Number(lo), end = Number(max(back ?? -1n, front ?? -1n));
+        if ((available -= Math.max(0, end - start + 1)) < 0) {
+            if (concurrent) return orderedLinePairs(lines, orders, budget, true) ?? projectedLineArcs(lines, orders, budget);
+            return projectedLineArcs(lines, orders, budget) ?? orderedLinePairs(lines, orders, budget);
+        }
+        for(let j = start; j <= end; j++)pairs.push(e, order[j]);
+    }
+    return pairs;
+}
+function diskChains(sorted, single, blockSize = sorted.length) {
+    if (single?.order.length === sorted.length) return [
+        single
+    ];
+    const split = splitDiskChains(sorted) ?? greedyDiskChains(sorted, blockSize);
+    if (!split) return single ? [
+        single
+    ] : [];
+    const chains = [];
+    for (const part of split){
+        const chain = nestedSupports(part);
+        if (!chain || chain.order.length !== part.length) return [];
+        chains.push(chain);
+    }
+    return chains;
+}
+function translationRange(e, axis, side, rr = axis.rr) {
+    const { x, y, cx } = axis;
+    const [a, b] = y * e.dx < x * e.dy ? [
+        e.b,
+        e.a
+    ] : [
+        e.a,
+        e.b
+    ];
+    const u = y * a.x - x * a.y - cx, v = y * b.x - x * b.y - cx;
+    if (u > 0n && u * u > rr || v < 0n && v * v > rr) return;
+    const leftY = side * (x * a.x + y * a.y), rightY = side * (x * b.x + y * b.y);
+    const dx = v - u, dy = rightY - leftY, q = leftY * dx - dy * u;
+    function end(x, y) {
+        if (x * x > rr) {
+            const t = x < 0n ? -dy : dy, d = t * t * rr, f = floorRoot(d), c = f * f === d ? f : f + 1n;
+            const ceil = q + (t < 0n ? -f : c), floor = q + (t < 0n ? -c : f);
+            return {
+                lo: -floorQuotient(-ceil, dx),
+                hi: floorQuotient(floor, dx)
+            };
+        }
+        const d = rr - x * x, k = floorRoot(d), lo = y - k;
+        return {
+            lo,
+            hi: k * k === d ? lo : lo - 1n
+        };
+    }
+    const left = end(u, leftY), right = end(v, rightY);
+    let lo = min(left.lo, right.lo);
+    if (dx) {
+        const norm = dx * dx + dy * dy, d = rr * norm;
+        if (radical(-u * norm, -dy, d) >= 0 && radical(-v * norm, -dy, d) <= 0) lo = -floorQuotient(floorRoot(d) - q, dx);
+    }
+    const hi = max(left.hi, right.hi);
+    return {
+        lo,
+        hi,
+        limit: u * u > rr || v * v > rr ? max(leftY, rightY) : hi
+    };
+}
+function expandingHalves(groups, axis, side) {
+    const levels = [
+        ...groups.keys()
+    ].sort((a, b)=>sign(a - b)), squares = [];
+    const norm = axis.x * axis.x + axis.y * axis.y;
+    for (const h of levels){
+        const group = groups.get(h), d = abs(group[0].dx), rr = (d / 2n) ** 2n * norm;
+        if (rr < (squares.at(-1) ?? 0n) || group.some((e)=>abs(e.dx) !== d)) return;
+        squares.push(rr);
+    }
+    function visit(lines, budget, add) {
+        for (const e of lines){
+            let i = 0, j = levels.length;
+            while(i < j){
+                const mid = i + j >>> 1, range = translationRange(e, axis, side, squares[mid]);
+                if (range && range.lo <= levels[mid]) j = mid;
+                else i = mid + 1;
+            }
+            for(; i < levels.length; i++){
+                const h = levels[i], range = translationRange(e, axis, side, squares[i]);
+                if (!range || range.limit < h) break;
+                const group = groups.get(h);
+                budget -= range.hi < h ? 1 : group.length;
+                if (budget < 0) return false;
+                if (range.hi >= h) {
+                    for (const arc of group)if (!add(e, arc)) return false;
+                }
+            }
+        }
+        return true;
+    }
+    return {
+        ...supportIndex([
+            ...groups.values()
+        ], true),
+        separated: true,
+        visit
+    };
+}
+function trimProjection(box, x, y) {
+    const { left, right, low, high } = box;
+    return {
+        lo: x * left + min(y * low, y * high),
+        hi: x * right + max(y * low, y * high)
+    };
+}
+function projectedTrim(e, x, y) {
+    const range = trimProjection(e.box, x, y);
+    if (!x || !y || !e.trim) return range;
+    const { start, end, owner } = e.trim, r = abs(e.dx) / 2n;
+    const a = trimProjection(tipBox(start, r, owner), x, y);
+    const b = trimProjection(tipBox(end, r, owner), x, y);
+    const upper = sign(e.m) !== sign(e.dx);
+    if (upper === y > 0n) range.lo = min(a.lo, b.lo);
+    else range.hi = max(a.hi, b.hi);
+    return range;
+}
+function halfRanges(groups, axis, side, unit) {
+    const { x, y } = axis, rows = [];
+    for (const [h, list] of groups)for (const e of list){
+        let lo, hi, x0, x1, minRR, maxRR;
+        let rise = 0n, reach;
+        if (e.disk) {
+            lo = hi = h * unit;
+            x0 = x1 = (y * ((e.a.x + e.b.x) / 2n) - x * e.a.y) * unit;
+            minRR = maxRR = (e.dx / 2n * unit) ** 2n;
+            if (e.trim) {
+                const p = projectedTrim(e, x, y);
+                reach = -floorQuotient(-unit * side * (side > 0n ? p.hi : p.lo), trimUnit) - lo;
+            }
+        } else {
+            const c = e.circle, w = c.w;
+            const height = side * (x * c.x + y * c.y) * unit, column = (y * c.x - x * c.y) * unit, rr = c.rr * unit * unit;
+            lo = floorQuotient(height, w);
+            hi = -floorQuotient(-height, w);
+            x0 = floorQuotient(column, w);
+            x1 = -floorQuotient(-column, w);
+            minRR = rr / (w * w);
+            maxRR = -floorQuotient(-rr, w * w);
+            if (abs(e.m) <= e.n) rise = max(0n, min(side * (x * e.a.x + y * e.a.y), side * (x * e.b.x + y * e.b.y)) * unit - hi);
+        }
+        rows.push({
+            lo,
+            hi,
+            x0,
+            x1,
+            minRR,
+            maxRR,
+            rise,
+            reach,
+            box: e.box,
+            leaf: e,
+            end: 0
+        });
+    }
+    function centerOrder(a, b) {
+        if (a.lo !== b.lo) return sign(a.lo - b.lo);
+        const u = a.leaf.circle, v = b.leaf.circle;
+        const dx = u.x * v.w - v.x * u.w, dy = u.y * v.w - v.y * u.w;
+        return sign(side * (x * dx + y * dy)) || sign(y * dx - x * dy);
+    }
+    rows.sort((a, b)=>centerOrder(a, b) || radiusOrder(a.leaf, b.leaf));
+    if (!rows.length) return;
+    for (const [i, row] of rows.entries())row.end = i + 1;
+    function join(a, b) {
+        const box = {
+            left: min(a.box.left, b.box.left),
+            right: max(a.box.right, b.box.right),
+            low: min(a.box.low, b.box.low),
+            high: max(a.box.high, b.box.high)
+        };
+        const reach = a.reach === undefined || b.reach === undefined ? undefined : max(a.reach, b.reach);
+        return {
+            lo: min(a.lo, b.lo),
+            hi: max(a.hi, b.hi),
+            x0: min(a.x0, b.x0),
+            x1: max(a.x1, b.x1),
+            reach,
+            rise: min(a.rise, b.rise),
+            end: Math.max(a.end, b.end),
+            minRR: min(a.minRR, b.minRR),
+            maxRR: max(a.maxRR, b.maxRR),
+            box,
+            children: [
+                a,
+                b
+            ]
+        };
+    }
+    function build(list, i = 0, j = list.length) {
+        if (j - i === 1) return list[i];
+        const mid = i + j >>> 1;
+        return join(build(list, i, mid), build(list, mid, j));
+    }
+    const bulges = rows.filter((row)=>!row.leaf.disk);
+    const root = bulges.length && bulges.length < rows.length ? join(build(rows.filter((row)=>row.leaf.disk)), build(bulges)) : build(rows);
+    return {
+        rows,
+        root,
+        centerOrder
+    };
+}
+function varyingHalves(upper, lower, axis, groups, unit, both) {
+    const supports = [];
+    for (const list of groups.values()){
+        if (list.length === 1) {
+            supports.push(list);
+            continue;
+        }
+        const sorted = list.slice().sort(supportOrder);
+        for(let i = 0, j = 0; i < sorted.length; i = j){
+            j = i + 1;
+            while(j < sorted.length && !supportOrder(sorted[i], sorted[j]))j++;
+            supports.push(sorted.slice(i, j));
+        }
+    }
+    const index = supportIndex(supports, true), norm = axis.x * axis.x + axis.y * axis.y;
+    const up = halfRanges(upper, axis, 1n, unit), down = halfRanges(lower, axis, -1n, unit);
+    const lineAxis = unit === 1n ? axis : {
+        ...axis,
+        x: axis.x * unit,
+        y: axis.y * unit,
+        cx: axis.cx * unit
+    };
+    function tipDistance(dy, dx, rr, ss, extra = 0n) {
+        return radical(dy * dy + extra + dx * dx + (rr - ss) * norm, -2n * dx, rr * norm);
+    }
+    function visit(lines, budget, add) {
+        const n = index.members.size;
+        let work = 4 * (n + lines.length) * (1 + Math.ceil(Math.log2(n))) + 4 * budget;
+        const visited = new Map();
+        function search(node, e, possible) {
+            if (--work < 0) return false;
+            if (!boxesMeet(node.box, e.box) || !possible(node)) return true;
+            if ('leaf' in node) {
+                const a = e.circle, b = node.leaf.circle;
+                if (a && a.x * b.w === b.x * a.w && a.y * b.w === b.y * a.w) return true;
+                if (--budget < 0) return false;
+                const f = node.leaf;
+                if (both.size && (both.has(e) || both.has(f))) {
+                    const first = e.ring < f.ring ? e : f, second = first === e ? f : e;
+                    const seen = visited.get(first);
+                    if (seen?.has(second)) return true;
+                    if (seen) seen.add(second);
+                    else visited.set(first, new Set([
+                        second
+                    ]));
+                }
+                return add(e, f);
+            }
+            return search(node.children[0], e, possible) && search(node.children[1], e, possible);
+        }
+        for (const side of [
+            1n,
+            -1n
+        ]){
+            const branch = side > 0n ? up : down;
+            if (!branch) continue;
+            let next = 0;
+            for (const row of branch.rows){
+                const { leaf: e, lo: h0, hi: h1, x0: c0, x1: c1, minRR: small, maxRR: rr, rise, reach } = row;
+                if (row.end > next) {
+                    next = row.end;
+                    while(next < branch.rows.length && !branch.centerOrder(row, branch.rows[next]))next++;
+                }
+                if (!search(branch.root, e, ({ lo, hi, x0, x1, minRR, maxRR, rise: otherRise, end })=>{
+                    if (end <= next) return false;
+                    const nearX = max(0n, max(x0 - c1, c0 - x1)), farX = max(c1 - x0, x1 - c0);
+                    const near = max(0n, lo - h1), far = hi - h0;
+                    if (near * near > rr * norm) return false;
+                    const extra = 2n * near * max(otherRise, rise - far);
+                    if (farX * farX < minRR * norm && tipDistance(near, farX, minRR, rr, extra) > 0) return false;
+                    if (nearX * nearX > maxRR * norm && tipDistance(near, nearX, maxRR, rr, extra) > 0) return false;
+                    return small <= maxRR || radical(far * far + farX * farX - (small + maxRR) * norm, 2n * norm, small * maxRR) >= 0;
+                })) return false;
+                if (side < 0n && up && !search(up.root, e, ({ lo, hi, x0, x1, minRR, maxRR, reach: otherReach })=>{
+                    const nearX = max(0n, max(x0 - c1, c0 - x1)), farX = max(c1 - x0, x1 - c0);
+                    if (lo > -h0 || lo === -h0 && !farX) return false;
+                    const near = max(0n, -h1 - hi), far = -h0 - lo;
+                    if (reach !== undefined && near > reach && radical(near * (near - 2n * reach) + nearX * nearX + (small - maxRR) * norm, -2n * farX, rr * norm) > 0) return false;
+                    if (otherReach !== undefined && near > otherReach && radical(near * (near - 2n * otherReach) + nearX * nearX + (minRR - rr) * norm, -2n * farX, maxRR * norm) > 0) return false;
+                    return radical(near * near + nearX * nearX - (rr + maxRR) * norm, -2n * norm, rr * maxRR) <= 0 && tipDistance(far, -farX, rr, minRR) >= 0 && tipDistance(far, -farX, maxRR, small) >= 0;
+                })) return false;
+            }
+            for (const e of lines){
+                const { x, y } = lineAxis;
+                const u = y * e.a.x - x * e.a.y, v = y * e.b.x - x * e.b.y;
+                const a = side * (x * e.a.x + y * e.a.y), b = side * (x * e.b.x + y * e.b.y);
+                if (!search(branch.root, e, ({ lo, hi, x0, x1, minRR, maxRR })=>{
+                    if (x0 !== x1) {
+                        const nearY = max(0n, min(a, b) - hi), farY = max(a, b) - lo;
+                        const nearX = max(0n, max(x0 - max(u, v), min(u, v) - x1));
+                        const farX = max(x1 - min(u, v), max(u, v) - x0);
+                        return farY >= 0n && nearX * nearX + nearY * nearY <= maxRR * norm && farX * farX + farY * farY >= minRR * norm;
+                    }
+                    const column = x0 === lineAxis.cx ? lineAxis : {
+                        ...lineAxis,
+                        cx: x0
+                    };
+                    const wide = translationRange(e, column, side, maxRR * norm);
+                    if (!wide || wide.lo > hi) return false;
+                    if (minRR === maxRR) return wide.hi >= lo;
+                    const narrow = translationRange(e, column, side, minRR * norm);
+                    return !narrow || narrow.limit >= lo;
+                })) return false;
+            }
+        }
+        return true;
+    }
+    return {
+        ...index,
+        separated: false,
+        visit
+    };
+}
+function centerAxis(arcs) {
+    let axis, votes = 0;
+    let prev;
+    for (const e of arcs){
+        if (!e.disk) continue;
+        if (prev) {
+            const u = (prev.a.x + prev.b.x) / 2n, v = prev.a.y;
+            const dx = (e.a.x + e.b.x) / 2n - u, dy = e.a.y - v;
+            if (!dx && !dy) continue;
+            if (!axis || !votes) {
+                const k = directionDivisor(dx, dy), x = dx / k, y = dy / k;
+                axis = {
+                    x,
+                    y,
+                    cx: y * u - x * v
+                };
+            }
+            votes += axis.y * u - axis.x * v === axis.cx && axis.y * dx === axis.x * dy ? 1 : -1;
+        }
+        prev = e;
+    }
+    return votes ? axis : undefined;
+}
+function halfBranch(e, x, y, h) {
+    if (!e.disk) {
+        const a = x * e.a.x + y * e.a.y - h, b = x * e.b.x + y * e.b.y - h;
+        if (!a && !b) return BigInt(sign(e.m * (x * e.dy - y * e.dx)));
+        if (a >= 0n && b >= 0n) return 1n;
+        if (a <= 0n && b <= 0n) return -1n;
+        return 0n;
+    }
+    if (!x) return sign(e.m) !== sign(e.dx) ? 1n : -1n;
+    if (!e.trim) return 0n;
+    const { left, right, low, high } = e.box, mid = h * trimUnit;
+    if (x * left + min(y * low, y * high) >= mid) return 1n;
+    if (x * right + max(y * low, y * high) <= mid) return -1n;
+    return 0n;
+}
+function offsetAxis(arcs) {
+    const vertical = {
+        x: 0n,
+        y: 1n,
+        cx: 0n
+    };
+    let x0, x1 = 0n, y0 = 0n, y1 = 0n, leftY = 0n, rightY = 0n;
+    for (const e of arcs){
+        if (!e.disk) continue;
+        if (!e.trim) return vertical;
+        const x = (e.a.x + e.b.x) / 2n, y = e.a.y;
+        if (x0 === undefined) {
+            x0 = x1 = x;
+            leftY = rightY = y0 = y1 = y;
+            continue;
+        }
+        if (x < x0) {
+            x0 = x;
+            leftY = y;
+        }
+        if (x > x1) {
+            x1 = x;
+            rightY = y;
+        }
+        y0 = min(y0, y);
+        y1 = max(y1, y);
+    }
+    if (x0 === undefined || x0 === x1) return vertical;
+    const dx = x1 - x0, dy = rightY - leftY;
+    if (dy) {
+        const k = directionDivisor(dx, dy), x = dx / k, y = dy / k;
+        if (2n * abs(dy) >= y1 - y0 || arcs.every((e)=>!e.disk || halfBranch(e, x, y, x * ((e.a.x + e.b.x) / 2n) + y * e.a.y))) return {
+            x,
+            y,
+            cx: 0n
+        };
+    }
+    return dx > y1 - y0 ? {
+        x: 1n,
+        y: 0n,
+        cx: 0n
+    } : vertical;
+}
+function translatedHalves(arcs, offsets = false) {
+    const direction = offsets ? offsetAxis(arcs) : centerAxis(arcs);
+    if (!direction) return;
+    const { x, y, cx } = direction;
+    const upper = new Map(), lower = new Map();
+    const native = arcs.some((e)=>e.trim);
+    const both = new Set();
+    function insert(map, h, e) {
+        const list = map.get(h) ?? [];
+        list.push(e);
+        map.set(h, list);
+    }
+    let mixed = false, varying = false, r = 0n, skipped = 0;
+    for (const e of arcs){
+        const c = e.circle, height = x * c.x + y * c.y;
+        const aligned = offsets || y * c.x - x * c.y === cx * c.w;
+        const side = aligned && (e.disk || native && abs(e.m) <= e.n) ? halfBranch(e, x * c.w, y * c.w, height) : 0n;
+        if (!aligned || !side && !native) {
+            skipped++;
+            if (4 * skipped > arcs.length || skipped * arcs.length > arrangementSpanLimit) return;
+            continue;
+        }
+        if (!e.disk) mixed = true;
+        else if (!r) r = abs(e.dx) / 2n;
+        else if (abs(e.dx) !== 2n * r) varying = true;
+        const h = floorQuotient(height, c.w);
+        if (side >= 0n) insert(upper, h, e);
+        if (side <= 0n) insert(lower, -h, e);
+        if (!side) both.add(e);
+    }
+    if (skipped && upper.size + lower.size < 16) return;
+    const rr = r * r * (x * x + y * y), axis = {
+        x,
+        y,
+        cx,
+        rr
+    };
+    const opposing = upper.size > 0 && lower.size > 0;
+    if (!offsets && !mixed && varying && !opposing) {
+        const expanding = upper.size ? expandingHalves(upper, axis, 1n) : expandingHalves(lower, axis, -1n);
+        if (expanding) return expanding;
+    }
+    const groups = new Map(upper);
+    for (const [h, list] of lower){
+        const unique = both.size ? list.filter((e)=>!both.has(e)) : list;
+        if (!unique.length) continue;
+        const same = groups.get(-h);
+        groups.set(-h, same ? same.concat(unique) : unique);
+    }
+    if (offsets || varying || mixed) return varyingHalves(upper, lower, axis, groups, mixed ? trimUnit : 1n, both);
+    const diameter = opposing ? floorRoot(4n * rr) : 0n;
+    function opposite(e, h, above) {
+        let lo = above ? h + 1n : h - diameter, hi = above ? h + diameter : h - 1n;
+        if (e.trim) {
+            const p = projectedTrim(e, x, y);
+            lo = max(lo, -floorQuotient(-2n * p.lo, trimUnit) - h);
+            hi = min(hi, floorQuotient(2n * p.hi, trimUnit) - h);
+        }
+        return {
+            lo,
+            hi
+        };
+    }
+    function visit(lines, budget, add) {
+        if (opposing) {
+            const rows = [], queries = [];
+            for (const [h, list] of upper)for (const e of list){
+                const { lo, hi } = opposite(e, h, true);
+                if (lo <= hi) rows.push({
+                    e,
+                    k: h,
+                    lo,
+                    back: hi,
+                    front: undefined
+                });
+            }
+            for (const [h, list] of lower)for (const source of list)queries.push({
+                source,
+                key: -h
+            });
+            queries.sort((a, b)=>sign(a.key - b.key));
+            if (rows.length && !sweepPairs(rows, queries, (e)=>{
+                const back = opposite(e, x * ((e.a.x + e.b.x) / 2n) + y * e.a.y, false);
+                return {
+                    back,
+                    front: undefined
+                };
+            }, (a, b)=>--budget >= 0 && add(a, b))) return false;
+        }
+        if (!lines.length) return true;
+        for (const side of [
+            1n,
+            -1n
+        ]){
+            const byHeight = side > 0n ? upper : lower;
+            if (!byHeight.size) continue;
+            const levels = [
+                ...byHeight.keys()
+            ].sort((a, b)=>sign(a - b));
+            function query(e, lo, hi, seen) {
+                let i = 0, j = levels.length;
+                while(i < j){
+                    const mid = i + j >>> 1;
+                    if (levels[mid] < lo) i = mid + 1;
+                    else j = mid;
+                }
+                for(; i < levels.length && levels[i] <= hi; i++){
+                    const h = levels[i];
+                    for (const arc of byHeight.get(h)){
+                        if (seen && seen.lo <= -h && -h <= seen.hi && both.has(arc)) continue;
+                        if (--budget < 0 || !add(e, arc)) return false;
+                    }
+                }
+                return true;
+            }
+            for (const e of lines){
+                const range = translationRange(e, axis, side);
+                if (!range || range.lo > range.hi) continue;
+                const seen = side < 0n && both.size ? translationRange(e, axis, 1n) : undefined;
+                if (!query(e, range.lo, range.hi, seen)) return false;
+            }
+        }
+        return true;
+    }
+    return {
+        ...supportIndex([
+            ...groups.values()
+        ], true),
+        separated: !opposing,
+        visit
+    };
+}
+function diameterBands(sorted, split) {
+    const groups = [];
+    const limit = Math.ceil(Math.log2(sorted.length));
+    let first = 0;
+    for(let i = 1; i <= sorted.length; i++){
+        if (i !== sorted.length && i !== split && 2n * abs(sorted[i - 1].dx) >= abs(sorted[i].dx)) continue;
+        if (groups.length >= limit) return;
+        groups.push(sorted.slice(first, i));
+        first = i;
+    }
+    return translationBands(sorted, groups);
+}
+function centerBands(arcs) {
+    if (arcs.length < 32 || arcs.some((e)=>!e.trim)) return;
+    let best = 0n, cut = 0, order;
+    const n = BigInt(arcs.length);
+    for (const horizontal of [
+        true,
+        false
+    ]){
+        const center = (e)=>horizontal ? e.a.x + e.b.x : 2n * e.a.y;
+        const rows = arcs.slice().sort((a, b)=>sign(center(a) - center(b)));
+        const width = center(rows[rows.length - 1]) - center(rows[0]);
+        for(let i = 16; i <= rows.length - 16; i++){
+            const gap = center(rows[i]) - center(rows[i - 1]);
+            if (gap > best && gap * n >= 16n * width) {
+                best = gap;
+                cut = i;
+                order = rows;
+            }
+        }
+    }
+    if (order) return translationBands(arcs, [
+        order.slice(0, cut),
+        order.slice(cut)
+    ]);
+}
+function translationBands(arcs, groups) {
+    const bands = [];
+    const roots = [];
+    for (const rows of groups){
+        const direct = translatedHalves(rows);
+        const part = direct?.members.size === rows.length ? direct : translatedHalves(rows, true);
+        if (!part || part.members.size !== rows.length) return;
+        bands.push(part);
+        roots.push(tree(rows));
+    }
+    function visit(lines, budget, add) {
+        for (const part of bands)if (!part.visit(lines, budget, add)) return false;
+        let work = 8 * arcs.length * (1 + Math.ceil(Math.log2(arcs.length))) + 4 * arrangementSpanLimit;
+        function walk(a, b) {
+            if (--work < 0) return false;
+            if (!boxesMeet(a, b)) return true;
+            const u = a.disks, v = b.disks;
+            const gap = max(u.small - v.large, v.small - u.large);
+            if (gap > 0n) {
+                const x = max(u.x1 - v.x0, v.x1 - u.x0), y = max(u.y1 - v.y0, v.y1 - u.y0);
+                if (x * x + y * y < gap * gap) return true;
+            }
+            const x = max(0n, max(u.x0 - v.x1, v.x0 - u.x1)), y = max(0n, max(u.y0 - v.y1, v.y0 - u.y1));
+            const sum = u.large + v.large;
+            if (x * x + y * y > sum * sum) return true;
+            const box = {
+                left: max(a.left, b.left),
+                right: min(a.right, b.right),
+                low: max(a.low, b.low),
+                high: min(a.high, b.high)
+            };
+            if (!mayReachBox(box, u) || !mayReachBox(box, v)) return true;
+            if ('children' in a) return walk(b, a.children[0]) && walk(b, a.children[1]);
+            if ('children' in b) return walk(a, b.children[0]) && walk(a, b.children[1]);
+            return add(a.leaf, b.leaf);
+        }
+        for (const [i, root] of roots.entries())for(let j = 0; j < i; j++)if (!walk(root, roots[j])) return false;
+        return true;
+    }
+    const siblings = {
+        get (e) {
+            return bands.find((part)=>part.members.has(e)).siblings.get(e);
+        }
+    };
+    return {
+        members: new Set(arcs),
+        siblings,
+        separated: false,
+        visit
+    };
+}
 function parallelArcs(edges) {
     const arcs = edges.filter((e)=>e.circle);
     if (arcs.length < 16) return;
     const straight = edges.filter((e)=>!e.circle), families = parallelFamilies(straight);
     const c = arcs[0].circle;
     const concentric = arcs.every(({ circle: d })=>c.x * d.w === d.x * c.w && c.y * d.w === d.y * c.w);
-    const nested = !concentric && nestedSupports(arcs);
-    if (!nested && straight.length < 16) return;
-    const circles = nested || supportGroups(arcs, true);
-    if (!circles) return;
+    const sorted = concentric ? [] : arcs.slice().sort(supportOrder);
+    const single = sorted.length ? nestedSupports(sorted) : undefined;
+    let chains = sorted.length ? diskChains(sorted, single, edges.length) : [];
+    let translated;
+    const partial = chains.length === 1 && chains[0].order.length < arcs.length;
+    if (!concentric && (!chains.length || partial)) {
+        const core = translationCluster(arcs, sorted), extra = arcs.length - core.length;
+        if (extra > 1) {
+            const large = sorted.slice(core.length);
+            const tail = diskChains(large, nestedSupports(large), edges.length);
+            if (tail.reduce((n, c)=>n + c.order.length, 0) === extra) {
+                translated = translatedHalves(core, true);
+                if (translated) chains = tail;
+            } else if (!chains.length && extra >= 16) translated = diameterBands(sorted, core.length);
+        }
+        if (!chains.length && !translated) {
+            const subset = 4 * extra <= arcs.length && extra * edges.length <= arrangementSpanLimit ? core : arcs;
+            translated = translatedHalves(arcs) ?? (!extra ? centerBands(arcs) : undefined) ?? translatedHalves(subset, true);
+        }
+    }
+    if (!chains.length && !translated && straight.length < 16) return;
+    const common = chains.length || translated ? undefined : supportGroups(arcs, true);
+    const supports = translated ? [
+        translated,
+        ...chains
+    ] : common ? [
+        common
+    ] : chains;
+    if (!supports.length) return;
     const pairs = new Map();
     let budget = Math.min(arrangementSpanLimit, 16 * edges.length);
-    let lineBudget = arrangementSpanLimit;
-    function add(a, b) {
+    let lineBudget = arrangementSpanLimit, circleBudget = arrangementSpanLimit;
+    function add(a, b, only) {
         if (!boxesMeet(a.box, b.box)) return true;
-        if ((a.circle || b.circle ? --budget : --lineBudget) < 0) return false;
+        if (only && tip(a, only) && tip(b, only)) return true;
+        const remaining = a.circle && b.circle ? --circleBudget : a.circle || b.circle ? --budget : --lineBudget;
+        if (remaining < 0) return false;
         const later = a.ring > b.ring ? a : b;
         const row = pairs.get(later) ?? [];
         row.push(later === a ? b : a);
         pairs.set(later, row);
         return true;
     }
-    const contact = nested && nested.order.length === arcs.length && nested.contacts.length === 1 && nested.contacts[0];
-    const pencil = contact && contact.first === 0 && contact.last === nested.groups.length - 1 ? circleJunction(arcs, active, tip) : undefined;
-    const cuts = pencil?.members.size === arcs.length ? pencil.cuts : undefined;
-    if (!cuts && 'contacts' in circles) for (const { p, first, last } of circles.contacts){
+    if (translated && !translated.visit(straight, budget, add)) {
+        if (!translated.separated) return;
+        const { members, siblings } = translated;
+        return {
+            members,
+            siblings,
+            cuts: [],
+            required: 0,
+            other: tree(edges.filter((e)=>!members.has(e)))
+        };
+    }
+    const complete = single?.order.length === arcs.length && commonTangency(single);
+    const pencil = complete || !translated && !single && chains.length > 1 ? circleJunction(arcs, active, tip) : undefined;
+    const full = pencil?.members.size === arcs.length;
+    const cuts = full || pencil && (straight.length < 16 || !supportGroups(arcs, true)) ? pencil.cuts : [];
+    if (!full) for (const [i, chain] of chains.entries()){
+        if (translated && !betweenChains(translated.members, chain.order, add)) return;
+        for(let j = 0; j < i; j++)if (!chainPairs(chain, chains[j], Math.min(budget, circleBudget), add)) return;
+    }
+    if (!full) for (const circles of chains)for (const { p, first, last } of circles.contacts){
         const live = circles.groups.slice(first, last + 1).flatMap((group, id)=>group.filter((e)=>active(e, p)).map((e)=>({
                     e,
                     id
@@ -1140,58 +2133,77 @@ function parallelArcs(edges) {
         if (!second) continue;
         for(let i = 1; i < live.length; i++){
             const { e, id } = live[i];
-            if (!add(e, id === head.id ? second.e : head.e)) return;
+            if (!add(e, id === head.id ? second.e : head.e, p)) return;
         }
     }
-    const members = circles.members;
     const owners = new Map();
-    for (const [i, family] of families.entries()){
+    for (const family of families){
         const axis = family.anchor, norm = axis.dx * axis.dx + axis.dy * axis.dy;
-        for(let j = 0; j < i; j++)if (!transversePairs(families[j], family, add)) return;
-        let rows, queries;
-        if ('order' in circles) {
-            const order = circles.order;
-            rows = Array.from(family.members, (e)=>nestedRange(e, axis, order, norm));
-            queries = order.map((source, i)=>({
+        for (const { order } of chains){
+            const rows = Array.from(family.members, (e)=>nestedRange(e, axis, order, norm));
+            const queries = order.map((source, i)=>({
                     source,
                     key: BigInt(i)
                 }));
-        } else {
-            const d = circles.anchor.circle;
-            rows = Array.from(family.members, (e)=>segmentRadii(e, axis, d, norm));
-            queries = Array.from(circles.members, (source)=>{
+            if (!sweepPairs(rows, queries, (e)=>arcOffsets(e, axis, norm), add)) return;
+        }
+        if (common) {
+            const d = common.anchor.circle;
+            const rows = Array.from(family.members, (e)=>segmentRadii(e, axis, d, norm));
+            const queries = Array.from(common.members, (source)=>{
                 const x = source.a.x * d.w - d.x, y = source.a.y * d.w - d.y;
                 return {
                     source,
                     key: (x * x + y * y) * norm
                 };
             }).sort((u, v)=>sign(u.key - v.key));
+            if (!sweepPairs(rows, queries, (e)=>arcOffsets(e, axis, norm), add)) return;
         }
-        if (!sweepPairs(rows, queries, (e)=>arcOffsets(e, axis, norm), add)) return;
         for (const e of family.members)owners.set(e, family.siblings);
     }
-    const otherLines = straight.filter((e)=>!owners.has(e));
+    function record(pending) {
+        for(let i = 0; i < pending.length; i += 2)if (!add(pending[i], pending[i + 1])) return false;
+        return true;
+    }
+    let otherLines = straight.filter((e)=>!owners.has(e));
+    const orders = !otherLines.length ? [] : common ? [
+        [
+            ...common.members
+        ].sort(radiusOrder)
+    ] : chains.map((c)=>c.order);
+    const junctions = [], junctionCuts = [];
+    let required = 0;
+    if (straight.length * (straight.length - 1) > 2 * lineBudget) while(otherLines.length >= bundleSize){
+        const hub = concurrentLines(otherLines, true);
+        if (!hub) break;
+        const lines = [
+            ...hub.members
+        ], pending = otherLineArcs(lines, orders, budget, true);
+        if (!pending) break;
+        if (!record(pending)) return;
+        junctions.push({
+            lines,
+            p: hub.p,
+            directions: hub.directions
+        });
+        for (const e of hub.cuts)junctionCuts.push(e);
+        required += hub.required;
+        otherLines = otherLines.filter((e)=>!hub.members.has(e));
+    }
+    let allOrdered = false;
     if (otherLines.length) {
-        const order = 'order' in circles ? circles.order : [
-            ...circles.members
-        ].sort(radiusOrder);
-        const ranges = [];
-        let available = budget;
-        for (const e of otherLines){
-            const { lo, back, front } = nestedRange(e, e, order, e.dx * e.dx + e.dy * e.dy);
-            const start = Number(lo), end = Number(max(back ?? -1n, front ?? -1n));
-            if ((available -= Math.max(0, end - start + 1)) < 0) break;
-            ranges.push({
-                e,
-                start,
-                end
-            });
-        }
-        if (available >= 0) {
-            const axis = straight.every((e)=>e.dx) ? 'x' : straight.every((e)=>e.dy) ? 'y' : undefined;
-            const slab = !families.length && axis && orderedLines(straight, straight, axis);
-            if (!slab) {
-                const index = tree(straight);
+        const pending = otherLineArcs(otherLines, orders, budget, false);
+        if (pending) {
+            const rest = junctions.length ? [
+                ...owners.keys(),
+                ...otherLines
+            ] : straight;
+            const slab = (!families.length || otherLines.length * rest.length > lineBudget) && orderedLines(rest, rest, slabAxis(rest));
+            if (slab) {
+                for (const e of rest)owners.set(e, slab.siblings);
+                allOrdered = true;
+            } else {
+                const index = tree(rest);
                 for (const e of otherLines){
                     const near = [];
                     candidates(index, e, near);
@@ -1200,18 +2212,41 @@ function parallelArcs(edges) {
                         if (!add(e, f)) return;
                     }
                 }
+                const empty = new Map();
+                for (const e of otherLines)owners.set(e, empty);
             }
-            const same = slab ? slab.siblings : new Map();
-            for (const { e, start, end } of ranges){
-                for(let j = start; j <= end; j++)if (!add(e, order[j])) return;
-                owners.set(e, same);
-            }
-        } else if (owners.size < straight.length / 4) return;
+            if (!record(pending)) return;
+        } else if (!junctions.length && owners.size < straight.length / 4) return;
     }
+    if (!allOrdered) for (const [i, family] of families.entries()){
+        for(let j = 0; j < i; j++)if (!transversePairs(families[j], family, add)) return;
+    }
+    const empty = new Map();
+    for (const { lines, p, directions } of junctions.reverse()){
+        const queries = [];
+        for (const e of owners.keys()){
+            if (!lineThrough(e, p)) {
+                queries.push(e);
+                continue;
+            }
+            const same = directions.get(directionKey(e));
+            if (same && !add(e, same)) return;
+            if (covers(e, p) && !endpoint(e, p) && !add(e, lines[0] === same ? lines[1] : lines[0])) return;
+        }
+        if (queries.length) {
+            const pending = orderedLinePairs(lines, [
+                queries
+            ], lineBudget, true);
+            if (!pending || !record(pending)) return;
+        }
+        for (const e of lines)owners.set(e, empty);
+    }
+    const primary = supports[0], members = primary.members;
+    for (const group of supports.slice(1))for (const e of group.members)owners.set(e, group.siblings);
     for (const e of owners.keys())members.add(e);
     const siblings = {
         get (e) {
-            const same = (owners.get(e) ?? circles.siblings).get(e) ?? [];
+            const same = (owners.get(e) ?? primary.siblings).get(e) ?? [];
             const cross = pairs.get(e);
             return cross ? same.concat(cross) : same;
         }
@@ -1220,8 +2255,8 @@ function parallelArcs(edges) {
     return {
         members,
         siblings,
-        cuts: cuts ?? [],
-        required: 0,
+        cuts: junctions.length ? junctionCuts.concat(cuts) : cuts,
+        required,
         other: rest.length ? tree(rest) : undefined
     };
 }
@@ -1231,29 +2266,43 @@ function lineBundle(edges) {
     if (lines.length < bundleSize || lines.length < edges.length / 4) return;
     const first = lines[0];
     if (lines.every((e)=>first.dx * e.dy === first.dy * e.dx)) return;
+    return {
+        lines,
+        x: widerAxis(lines)
+    };
+}
+function widerAxis(lines) {
     let width = 0n, height = 0n;
     for (const e of lines){
         width += abs(e.dx);
         height += abs(e.dy);
     }
-    const x = width >= height ? 'x' : 'y';
-    return {
-        lines,
-        x
-    };
+    return width >= height ? 'x' : 'y';
+}
+function slabAxis(lines) {
+    if (lines.every((e)=>e.dx)) return 'x';
+    if (lines.every((e)=>e.dy)) return 'y';
+    const excluded = new Set();
+    for (const { dx, dy } of lines)if (dy && dx % dy === 0n) excluded.add(-dx / dy);
+    let k = 1n;
+    while(excluded.has(k))k++;
+    return k;
+}
+function along(p, x) {
+    return typeof x === 'bigint' ? p.x + x * p.y : p[x];
 }
 function lineRuns(sources, x) {
-    const y = x === 'x' ? 'y' : 'x';
+    const y = x === 'y' ? 'x' : 'y';
     const rows = sources.map((source)=>{
-        const { a, b } = source;
-        const d = abs(b[x] - a[x]), rise = b[x] > a[x] ? b[y] - a[y] : a[y] - b[y];
+        const { a, b } = source, u = along(a, x), v = along(b, x);
+        const d = abs(v - u), rise = v > u ? b[y] - a[y] : a[y] - b[y];
         return {
             source,
             d,
             rise,
-            offset: a[y] * d - a[x] * rise,
-            lo: min(a[x], b[x]),
-            hi: max(a[x], b[x]),
+            offset: a[y] * d - u * rise,
+            lo: min(u, v),
+            hi: max(u, v),
             run: -1
         };
     });
@@ -1355,23 +2404,27 @@ function sparseLinePairs(rows) {
     }
     return sparse;
 }
-function orderedLines(edges, lines, x) {
-    const y = x === 'x' ? 'y' : 'x';
-    let lo = lines[0].a[x], hi = lo;
+function slabRows(lines, x) {
+    const y = x === 'y' ? 'x' : 'y';
+    let lo = along(lines[0].a, x), hi = lo;
     for (const { a, b } of lines){
-        lo = min(lo, min(a[x], b[x]));
-        hi = max(hi, max(a[x], b[x]));
+        const u = along(a, x), v = along(b, x);
+        lo = min(lo, min(u, v));
+        hi = max(hi, max(u, v));
     }
-    const rows = lines.map((source)=>{
-        const { a, b } = source;
-        const d = abs(b[x] - a[x]), rise = b[x] > a[x] ? b[y] - a[y] : a[y] - b[y];
+    return lines.map((source)=>{
+        const { a, b } = source, u = along(a, x), v = along(b, x);
+        const d = abs(v - u), rise = v > u ? b[y] - a[y] : a[y] - b[y];
         return {
             source,
             d,
-            left: a[y] * d + (lo - a[x]) * rise,
-            right: a[y] * d + (hi - a[x]) * rise
+            left: a[y] * d + (lo - u) * rise,
+            right: a[y] * d + (hi - u) * rise
         };
     });
+}
+function orderedLines(edges, lines, x) {
+    const rows = slabRows(lines, x);
     rows.sort((a, b)=>sign(a.left * b.d - b.left * a.d) || rightOrder(b, a));
     const siblings = sparseLinePairs(rows) ?? lineRuns(rows.map((r)=>r.source), x);
     if (!siblings) return;
@@ -1815,13 +2868,13 @@ function networkBlocks(edges, bridges) {
     const ordered = [], blocks = [];
     function classify(block, allowProjection) {
         const mixed = parallelArcs(block);
-        if (mixed) {
+        if (mixed && (!mixed.required || !allowProjection)) {
             ordered.push(mixed);
             return;
         }
         const bundle = lineBundle(block);
         if (bundle) {
-            const order = obliqueStrips(block) ?? orderedLines(block, bundle.lines, bundle.x);
+            const order = !mixed && (obliqueStrips(block) ?? orderedLines(block, bundle.lines, bundle.x));
             if (order) {
                 ordered.push(order);
                 return;
@@ -1835,7 +2888,8 @@ function networkBlocks(edges, bridges) {
                 }
             }
         }
-        blocks.push(block);
+        if (mixed) ordered.push(mixed);
+        else blocks.push(block);
     }
     for (const slab of split(edges, 'x'))for (const block of split(slab, 'y'))classify(block, true);
     return {

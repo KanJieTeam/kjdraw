@@ -19,7 +19,7 @@ function choose(raw,graph,network) {
     nearest=roundVerified(raw,graph,network)
   } catch (error) {
     const witness=explainRefusal(raw,graph,network,error)
-    const proof=recoverVerified(raw,graph,network,witness)
+    const proof=recoverVerified(raw,graph,network,witness,{preferTangents:false})
     const refusal=witness.reason
     if (proof.result.status==='crowded') {
       const wide=radiusVerified(raw,graph,network,proof)

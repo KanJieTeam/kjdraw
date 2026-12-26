@@ -4,6 +4,7 @@
 import {axis,binary,point,surd} from './algebraic-audit-geometry.mjs'
 import {choices,neighbor} from './algebraic-audit-recovery-contact.mjs'
 import {auditRoundedEmbedding} from './algebraic-audit-round-embedding.mjs'
+import {tangentLabels,projectedLabels} from './algebraic-audit-tangent-labels.mjs'
 
 const errors=new Set(['rounded edge overlap','rounded non-vertex contact',
   'invalid left turn','indistinguishable rays','incorrect face ownership',
@@ -108,11 +109,11 @@ function* clusters(points,exact) {
     }
     return [...maps.values()]
   })
-  const home=points.map(p=>groups.get(key(p)).length===1)
+  const home=points.map(p=>groups.get(key(p)).length===1),clustered=crowded.flat()
   for (const xs of coordinates[0]) for (const ys of coordinates[1]) {
     const next=points.map(([x,y],i)=>[xs[i]?neighbor(x,xs[i]):x,ys[i]?neighbor(y,ys[i]):y])
-    const used=new Set(crowded.flat().map(i=>key(next[i])))
-    if (used.size<ranks.length-home.filter(Boolean).length) continue
+    const used=new Set(clustered.map(i=>key(next[i])))
+    if (used.size<clustered.length) continue
     yield next
     for (const mask of [1,2,3]) {
       yield next.map((p,i)=>!home[i] || !used.has(key(p))?p:p.map((x,j)=>{
@@ -245,4 +246,50 @@ export function findEmbedding(graph,base,saturated,assigned,obstruction,inspectP
     if (trials>=limit) break
   }
   return expand(false,limit)
+}
+
+// Try a different single bulge at fixed coordinates, or reassign one
+// vertex if the original placement was ruled out. Keep the certified
+// embedding if this short search fails to preserve the tangent labels.
+export function preferTangents(raw,graph,network,base,initial,found,fixed) {
+  if (!found || graph.points.length>12) return found
+  const {before,after}=tangentLabels(raw,graph,network,found)
+  const same=labels=>before.every((label,i)=>label===labels[i])
+  if (same(after)) return found
+  function* candidates() {
+    const first={points:found.points,bulges:initial}
+    yield first
+    if (fixed) {
+      // Restart at the original magnitudes. Undoing a change to the
+      // outer arc alone can reinstate a spurious contact with an inner arc.
+      yield* moves(graph,base,first,graph.edges.keys(),true)
+      return
+    }
+    for (const template of [base.points,found.points]) {
+      for (const [i,[x,y]] of base.points.entries()) {
+        for (const a of [x,neighbor(x,-1),neighbor(x,1)]) {
+          for (const b of [y,neighbor(y,-1),neighbor(y,1)]) {
+            if (!Number.isFinite(a) || !Number.isFinite(b)) continue
+            const next=template.slice()
+            next[i]=[a,b]
+            if (distinct(next)) yield {points:next,bulges:initial}
+          }
+        }
+      }
+    }
+  }
+  const seen=new Set()
+  for (const candidate of candidates()) {
+    const key=JSON.stringify(candidate)
+    if (seen.has(key)) continue
+    seen.add(key)
+    if (!same(projectedLabels(graph,candidate))) continue
+    try {
+      auditRoundedEmbedding(graph,candidate)
+      return candidate
+    } catch (error) {
+      failure(error)
+    }
+  }
+  return found
 }

@@ -70,7 +70,7 @@ function* straight(raw,graph,network,base,bulges,before) {
 }
 
 async function solve(raw,graph,network) {
-  const original=auditRecovery(raw,graph)
+  const original=auditRecovery(raw,graph,{preferTangents:false})
   const wide=original.result.status==='crowded'?radiusVerified(raw,graph,network,original):null
   const old=wide?.image??{points:original.assignment.points,bulges:original.bulges}
   const labels=tangentLabels(raw,graph,network,old)

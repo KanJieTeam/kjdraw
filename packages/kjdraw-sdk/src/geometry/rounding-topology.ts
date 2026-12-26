@@ -13,12 +13,6 @@ function controls([u, v]: Ray, [w, z]: Ray, product: typeof cross): Controls {
   return [2n * product(u, w), product(u, z) + product(v, w), 2n * product(v, z)]
 }
 
-// Midpoint de Casteljau, scaled by four on both children to stay integral.
-function split([a, b, c]: Controls): [Controls, Controls] {
-  const mid = a + 2n * b + c
-  return [[4n * a, 2n * (a + b), mid], [mid, 2n * (b + c), 4n * c]]
-}
-
 // On the unit interval u = 1 - t and v = t are nonnegative. For
 // a,c > 0 and b < 0, a*u² + 2*b*u*v + c*v² stays strictly positive
 // exactly when a*c > b². Complete the square after multiplying by a:
@@ -28,13 +22,46 @@ function positive(a: bigint, b: bigint, c: bigint): boolean {
   return a > 0n && c > 0n && (b >= 0n || a * c > b * b)
 }
 
+function nonzero(a: bigint, b: bigint, c: bigint) {
+  return positive(a,b,c) || positive(-a,-b,-c)
+}
+
+// Contact requires both F = det(A-P,B-P) = 0 and G = (A-P)·(B-P) <= 0.
+// Eliminate the v² term on F = 0. The remaining linear factor selects a
+// closed subinterval on which to test F, even for arbitrarily close roots.
+function separated([a,b,c]: Controls, [d,e,f]: Controls) {
+  if (nonzero(a,b,c) || positive(d,e,f)) return true
+  if ((!a && d <= 0n) || (!c && f <= 0n)) return false
+  // With both endpoints on the line, F = 2buv. If it vanishes
+  // identically, G already failed strict positivity above.
+  if (!a && !c) return b !== 0n
+  if (!c) [a,c,d,f] = [c,a,f,d]
+  if (c < 0n) { a = -a; b = -b; c = -c }
+
+  // cG - fF = u(pu + qv) with c positive. The endpoint u = 0
+  // cannot be a root of F. At least one other root exists.
+  const p = c*d - f*a, q = 2n*(c*e - f*b)
+  if (p <= 0n && q <= 0n) return false
+  if (p >= 0n && q >= 0n) return true
+
+  // The cut has homogeneous coordinates (|q|,|p|). Restrict F to
+  // the side where pu + qv <= 0 by using that pair as one endpoint.
+  // No division or rounding is needed, including at a double root.
+  const u = q < 0n ? -q : q, v = p < 0n ? -p : p
+  const left = a*u+b*v, right = b*u+c*v
+  const cut = u*left+v*right
+  return p < 0n ? nonzero(a,left,cut) : nonzero(cut,right,c)
+}
+
 /** Check straight-line interpolation on one common integer grid.
  * The caller has already validated the source embedding. Only a proof
- * on the entire closed time interval returns undefined. */
+ * on the entire closed time interval returns undefined. A conflict
+ * lists all vertex IDs needed to reproduce a failed geometric predicate. */
 export function checkRoundingTopology(
   source: readonly Point[],
   target: readonly Point[],
   edges: readonly { from: number; to: number }[],
+  conflict?: (vertices: readonly number[]) => void,
 ): string | undefined {
   if (!Array.isArray(source) || !Array.isArray(target) || !Array.isArray(edges))
     return 'invalid-input'
@@ -67,27 +94,11 @@ export function checkRoundingTopology(
   for (let i = 0; i < count; i++) {
     for (let j = 0; j < i; j++) {
       const [u, v] = ray(i, j)
-      if (cross(u, v) === 0n && dot(u, v) <= 0n) return 'vertex-collision'
+      if (cross(u, v) === 0n && dot(u, v) <= 0n) {
+        conflict?.([i,j])
+        return 'vertex-collision'
+      }
     }
-  }
-
-  let splits = 16384
-  // A turn needs strict orientation. For a point P and segment AB we
-  // can also exclude contact by proving (A-P) dot (B-P) strictly positive.
-  // Each child may use a different proof, including opposite orientations.
-  function checkInterval(area: Controls, outside?: Controls, depth = 0): string | undefined {
-    const [a, b, c] = area
-    if (positive(a, b, c) || positive(-a, -b, -c)) return
-    // Neither strict sign holds, so the continuous determinant has
-    // at least one zero. A nonincident vertex may still miss the edge.
-    if (!outside) return 'turn'
-    if (positive(outside[0], outside[1], outside[2])) return
-    if ((a === 0n && outside[0] <= 0n) || (c === 0n && outside[2] <= 0n) ||
-        outside.every(x => x <= 0n)) return 'separation-unproved'
-    if (depth >= 96 || splits-- <= 0) return 'topology-budget'
-    const [left, right] = split(area)
-    const gap = outside && split(outside)
-    return checkInterval(left, gap?.[0], depth + 1) ?? checkInterval(right, gap?.[1], depth + 1)
   }
 
   for (let i = 0; i < count; i++) {
@@ -96,11 +107,9 @@ export function checkRoundingTopology(
       for (let k = 0; k < j; k++) {
         const area = controls(incident[j]!, incident[k]!, cross)
         // Initial collinearity must hold identically, even between endpoints.
-        if (area[0] === 0n) {
-          if (area[1] !== 0n || area[2] !== 0n) return 'turn'
-        } else {
-          const failure = checkInterval(area)
-          if (failure) return failure
+        if (area[0] === 0n ? area[1] !== 0n || area[2] !== 0n : !nonzero(...area)) {
+          conflict?.([i,neighbors[i]![j]!,neighbors[i]![k]!])
+          return 'turn'
         }
       }
     }
@@ -114,8 +123,10 @@ export function checkRoundingTopology(
     for (const { from, to } of edges) {
       if (from === i || to === i) continue
       const u = rays[from]!, v = rays[to]!
-      const failure = checkInterval(controls(u, v, cross), controls(u, v, dot))
-      if (failure) return failure
+      if (!separated(controls(u, v, cross), controls(u, v, dot))) {
+        conflict?.([i,from,to])
+        return 'separation-unproved'
+      }
     }
   }
   return undefined

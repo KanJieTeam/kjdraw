@@ -45,6 +45,21 @@ test('independent real-root and Bernstein checks agree on seeded moving quadrila
   assert.equal(safe, 1946)
 })
 
+test('all directed segment motions on a small grid agree with independent root replay', () => {
+  // Fix the tested vertex at the origin. Include collinearity at either
+  // endpoint, persistent collinearity and a second interior root.
+  const origin = point(0, 0), rays = [], segment = [edge(1, 2)]
+  for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++)
+    if (x || y) rays.push(point(x, y))
+  const positions = rays.flatMap(a => rays.filter(b => b !== a).map(b => [origin, a, b]))
+  assert.equal(positions.length, 56)
+  for (const start of positions) for (const end of positions) {
+    const result = check(start, end, segment)
+    assert.notEqual(result, 'topology-budget')
+    assert.equal(result === undefined, checkReplayMotion(start, end, segment))
+  }
+})
+
 // For U = (x, 1) and V = (c - 2x, x - 2), det(U,V) = x² - c.
 // As x runs from -2 to 2, both endpoint signs are positive for c = 0, 1.
 const rays = (x, c) => [point(x, 1), point(c - 2n * x, x - 2n)]
@@ -72,7 +87,7 @@ test('initially collinear rays must stay collinear throughout the motion', () =>
   checkMotion(start, [end[0], end[1], point(0, 3)], fork, 'turn')
 })
 
-test('subdivision permits crossing the supporting line beyond the segment', () => {
+test('a vertex may cross the supporting line beyond the segment', () => {
   // At t = 1/2 the two collinear segments occupy [0, 2] and [3, 4].
   // Their projections overlap initially, so a single axis gap cannot suffice.
   const start = [point(0, 0), point(2, 0), point(0, 1), point(1, 1)]
@@ -107,23 +122,25 @@ test('a moving polygon with strictly positive determinants needs no subdivision'
   }
 })
 
-test('mixed separation proofs still obey the depth limit', () => {
+test('near misses and contacts are distinguished beyond the former depth limit', () => {
   // The moving segment crosses y = 0 to the left of the fixed one.
   // For its right tip the outside polynomial 2s² - 18s + 17 is
   // negative at s = 2. At depth 96, s = 2^96 (3t - 1) still has
   // a cell [-1, 2] requiring two different separation proofs.
-  const segments = s => [point(0, 0), point(16, 0), point(s - 1n, s), point(s - 2n, s)]
-  for (const exponent of [95n, 96n]) {
+  const segments = (s, offset) => [
+    point(0, 0), point(16, 0), point(s + offset, s), point(s + offset - 1n, s),
+  ]
+  for (const exponent of [95n, 96n, 1074n, 4096n, 8188n]) {
     const k = 1n << exponent
-    const start = segments(-k), end = segments(2n * k)
-    for (const [a, b] of [[start, end], [end, start]]) {
-      assert.equal(checkReplayMotion(a, b, disjoint), true)
-      assert.equal(check(a, b, disjoint), exponent === 95n ? undefined : 'topology-budget')
+    for (const [offset, expected] of [
+      [-1n, undefined], [0n, 'vertex-collision'], [2n, 'separation-unproved'], [18n, undefined],
+    ]) {
+      checkMotion(segments(-k, offset), segments(2n * k, offset), disjoint, expected)
     }
   }
 })
 
-test('mixed proofs still share a single subdivision budget across the graph', () => {
+test('512 simultaneous near misses are certified without exhausting a subdivision budget', () => {
   // Each of the 32 moving tips crosses the line of each fixed segment
   // outside its left end. The 512 close calls require over 32 splits
   // each at scale 2^48, exceeding the shared budget before the depth cap.
@@ -131,13 +148,10 @@ test('mixed proofs still share a single subdivision budget across the graph', ()
   const segments = s => edges.flatMap((_, i) => i < 16
     ? [point(-i, -i), point(256 - i, -i)]
     : [point(s - BigInt(2 * i - 31), s), point(s - BigInt(2 * i - 30), s)])
-  for (const exponent of [12n, 48n]) {
+  for (const exponent of [12n, 48n, 1074n]) {
     const k = 1n << exponent
     const start = segments(-k), end = segments(2n * k)
-    for (const [a, b] of [[start, end], [end, start]]) {
-      assert.equal(checkReplayMotion(a, b, edges), true)
-      assert.equal(check(a, b, edges), exponent === 12n ? undefined : 'topology-budget')
-    }
+    checkMotion(start, end, edges, undefined)
   }
 })
 

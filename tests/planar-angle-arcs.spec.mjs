@@ -345,6 +345,46 @@ for(const path of ['one short arc','two arc starts']){
   })
 }
 
+test('an adjacent-float sweep keeps its line cut and local precision across nested chains',async()=>{
+  const t=2**-740, u=t+2**-792, stable=arc(.9,1.2)
+  const control=await verify([stable])
+  const rows=[stable,arc(t,u),arc(u,.55)]
+  // Both families touch (1,0). The first three large circles and the
+  // first small circle also cross above it. The remaining halves omit
+  // those crossings, even though their supporting circles intersect.
+  for(let i=1;i<=61;i++){
+    if(i>1) rows.push({...arc(0,Math.PI,i>3),center:[1-i,0,0],radius:i})
+    if(i<=3) rows.push({
+      ...(i===1?arc(0,Math.PI):arc(Math.PI,0)),center:[1,i*t,0],radius:i*t,
+    })
+  }
+  const lower=rows.length
+  rows.push(ring(.875,t,1.125,t),ring(.875,u,1.125,u))
+  const g=await verify(rows)
+  assert.deepEqual([g.points.length,g.edges.length,g.walks.length,g.faces.length],[94,108,18,17])
+  const [other,short,next]=g.angleBounds
+  assert.equal(short.end,next.start)
+  assert.deepEqual([short.bits,next.startBits,next.endBits],[1536,1536,96])
+  assert.deepEqual([other.startBits??other.bits,other.endBits??other.bits],[96,96])
+  for(const key of ['start','end']){
+    const p=control.points[control.angleBounds[0][key]],q=g.points[other[key]]
+    for(const c of ['x','y']){
+      assert.equal(BigInt(p[c])*BigInt(q.w)<<BigInt(-g.exponent),
+        BigInt(q[c])*BigInt(p.w)<<BigInt(-control.exponent))
+    }
+  }
+  // sin(2π*t/TAU) is just above t but below u, and sin(2π*u/TAU)
+  // exceeds u. Only the higher horizontal line crosses the tiny arc.
+  const incident=g.points.map(()=>[])
+  for(const {from,to,uses} of g.edges) for(const {source} of uses){
+    incident[from].push(source)
+    incident[to].push(source)
+  }
+  const cuts=incident.filter(ids=>ids.filter(id=>id===1).length===2)
+  assert.equal(cuts.length,1)
+  assert.deepEqual(cuts[0].sort((a,b)=>a-b),[1,1,lower+1,lower+1])
+})
+
 test('a compressed semicircular ARC still certifies endpoint order on another circle',async()=>{
   const t=2**-48
   const small={center:[1,t,0],radius:t}

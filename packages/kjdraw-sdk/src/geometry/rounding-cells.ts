@@ -19,14 +19,18 @@ const sub = (a: Point,b: Point): Point => [a[0]-b[0],a[1]-b[1]]
 export function checkLinearCells(graph: KJAlgebraicBoundary, original: readonly Point[], lift: (x: number) => bigint) {
   // Winding uses successive loop starts while motion checks the explicit
   // edges. Require the two descriptions to agree, including multiplicity.
-  const used = new Set<number>()
-  if (graph.loops.length !== graph.holes.length) return false
+  const used = new Set<number>(), starts = new Set<number>()
+  if (original.length !== graph.points.length || graph.loops.length !== graph.holes.length) return false
   for (const loop of graph.loops) for (const [index,id] of loop.entries()) {
     const e = graph.edges[id], next = graph.edges[loop[(index+1)%loop.length]!]
-    if (!e || !next || used.has(id) || !original[e.from] || e.to !== next.from) return false
+    if (!Number.isInteger(id) || !e || !next || used.has(id) || !Number.isInteger(e.from) ||
+        !original[e.from] || e.to !== next.from) return false
     used.add(id)
+    starts.add(e.from)
   }
-  if (used.size !== graph.edges.length) return false
+  // A shared junction may start several edges. A point absent from all
+  // cycles has no correspondence in the serialized boundary.
+  if (used.size !== graph.edges.length || starts.size !== original.length) return false
   const rings = graph.sources.map(r => r.vertices.map(({point: [x,y]}): Point => [lift(x),lift(y)]))
   for (const loop of graph.loops) rings.push(loop.map(i => original[graph.edges[i]!.from]!))
   const edges: { a: Point; b: Point; dir: Point; ring: number }[] = []

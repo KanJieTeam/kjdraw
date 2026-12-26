@@ -23,6 +23,9 @@ pub(super) fn decompose(
     let isolate = mixed || input.iter().any(|ring| {
         (super::offset_guard::polygon_face(ring)
             || super::offset_guard::capsule_face(ring)
+            // Two minor arcs often remain after a rounded disk
+            // inset. Their last positive lens has its own inradius.
+            || super::offset_guard::minor_lens(ring)
             // A straight back can support several outward circular
             // segments. They may become separate faces in one step.
             || (ring.iter_vertexes().any(|v| v.bulge == 0.)
@@ -50,7 +53,7 @@ pub(super) fn decompose(
             if i == j {
                 continue;
             }
-            let inside = if let Some(relation) = super::offset_relation(a, b) {
+            let inside = if let Some(relation) = super::region_relation(a, b, input.len(), level) {
                 contact |= matches!(relation, 2 | -5 | 5);
                 matches!(relation, -4 | -5)
             } else {

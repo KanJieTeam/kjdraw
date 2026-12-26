@@ -4,11 +4,14 @@ import { computeAlgebraicBoolean, computePlanarContourApproximation } from '../p
 import { checkCells } from '../scripts/benchmarks/planar/algebraic-graph-check.mjs'
 import { roundingCases } from './planar-rounding-cases.mjs'
 
-// Work in ticks of u = 2^-28. Exclude every simple straight-edge embedding
-// with the same vertex correspondence and total L1 displacement below 27u.
-// In particular, y may move continuously and no turn signs are prescribed.
+// In units u = 2^-28, sum L1 once per distinct vertex. Keep the original
+// straight edges, cyclic correspondence and simple rings. Only the large
+// world axis must be binary64 here. The other axis can move continuously,
+// with no bracket or turn-sign restriction. These bounds do not apply to
+// a boundary-only budget, changed vertex sets or translated local frames.
 const H = 1n << 28n
 const cutoff = 27n
+const radius = 32n // Any larger total displacement already clears all three bounds.
 const step = (H * H) >> 52n
 const abs = x => x < 0n ? -x : x
 
@@ -32,9 +35,9 @@ async function worldLoops(request, origin, rotated) {
     }
     const x = ticks(rotated ? p.y : p.x)
     const y = rotated ? -ticks(p.x) : ticks(p.y)
-    // Every candidate within the cutoff stays in the same world binade
+    // Every candidate within the radius stays in the same world binade
     // 2^28 <= |X| < 2^29. Its translated x must be a multiple of 16 ticks.
-    assert.ok(abs(x) - cutoff >= H * H && abs(x) + cutoff < 2n * H * H)
+    assert.ok(abs(x) - radius >= H * H && abs(x) + radius < 2n * H * H)
     return [x - shift, y]
   })
   assert.equal(points.length, 8)
@@ -54,10 +57,11 @@ function proveCross(loops) {
   assert.deepEqual(loops.map(r => r.length), [4, 4])
   const costs = loops.flat().map(([x]) => gridDistance(x))
   assert.deepEqual(costs.sort(), [0n, 0n, 0n, 0n, 8n, 8n, 8n, 8n])
-  assert.ok(costs.reduce((sum, c) => sum + c, 0n) >= cutoff)
+  assert.equal(costs.reduce((sum, c) => sum + c, 0n), 32n)
+  assert.ok(cutoff < 32n && 32n <= radius)
 }
 
-function proveTurn(loops, k) {
+function proveTurn(loops, k, origin) {
   assert.equal(loops.length, 1)
   const [ring] = loops
   const start = ring.findIndex(([x, y]) => x === -5n * H && y === -6n * H)
@@ -69,12 +73,15 @@ function proveTurn(loops, k) {
   const minimum = costs.reduce((sum, c) => sum + c, 0n)
   // Leaving the two enclosing grid values costs at least one extra step
   // over the nearest value. For an on-grid x even one move costs that much.
-  assert.ok(minimum + step >= cutoff)
+  assert.ok(minimum + step > radius)
   assert.ok(0n < k && 2n * k < step)
   assert.equal(costs[3] + costs[4], 0n)
   const other = minimum - costs[2] - costs[5]
   const q = H + 8n
+  const bound = k === 5n ? 30n * q : 28n * q - 64n
+  assert.ok(cutoff * q < bound && bound < radius * q)
   const D = (32n - 4n * k) * H  // Dk = D/q
+  let tight = 0
   for (const [x2, x5, expectedX, expectedYq] of [
     [0n, 0n, 5n * k, k * q],
     [0n, step, 16n + k, D],
@@ -84,7 +91,7 @@ function proveTurn(loops, k) {
     const X = other + abs(x2 - p[2][0]) + abs(x5 - p[5][0])
     assert.equal(X, expectedX)
     if (x2 > x5) {
-      assert.ok(X >= cutoff)
+      assert.ok(X * q > bound)
       continue
     }
 
@@ -97,9 +104,9 @@ function proveTurn(loops, k) {
     const x4 = p[4][0], xj = j === 3 ? p[3][0] : x5
     assert.ok(i < j && i < 4)
     assert.equal(i === 2 ? x2 : p[3][0], 0n)
-    assert.ok(x4 < x1 - cutoff && x1 + cutoff < 0n)
+    assert.ok(x4 < x1 - radius && x1 + radius < 0n)
     assert.ok(0n <= x2 && x2 <= xj)
-    for (const end of [4, j]) assert.ok(y1 + cutoff < p[end][1] - cutoff)
+    for (const end of [4, j]) assert.ok(y1 + radius < p[end][1] - radius)
 
     // P1 starts strictly below the edge and the entire path stays in
     // its x span. By continuity Pi must finish strictly below it too.
@@ -110,7 +117,53 @@ function proveTurn(loops, k) {
     assert.ok(x4 < 0n && xj >= 0n)
     const gap = width * p[i][1] - xj * p[4][1] + x4 * p[j][1]
     assert.equal(gap * q, expectedYq * width)
-    assert.ok(gap > 0n && X * width + gap >= cutoff * width)
+    // Equality still puts Pi on the disjoint edge, so Y > gap/width.
+    assert.ok(gap > 0n && (X * width + gap) * q >= bound * width)
+    if (X * q + expectedYq === bound) {
+      ++tight
+      // At the limiting cost P2 meets P3 (k=5), or P3 hits P4--P5 (k=6).
+      assert.deepEqual([i, j], k === 5n ? [2, 3] : [3, 5])
+      assert.equal(width * (p[i][1] * q - expectedYq), (xj * p[4][1] - x4 * p[j][1]) * q)
+    }
+  }
+  assert.equal(tight, 1)
+  checkNearLimit(p, k, origin, bound, q)
+}
+
+// Moving an already representable y lies outside the SDK bracket search.
+// Simple binary64 rings can cost (30 + 2^-23)u and (28 - 2^-23)u.
+// In particular, rounding the k=6 lower bound up to 28u would be false.
+function checkNearLimit(p, k, origin, bound, q) {
+  const f = 1n << 23n
+  const points = p.map(([x, y]) => [((x + step / 2n) >> 4n) * step * f, y * f])
+  if (k === 5n) {
+    points[2] = [0n, -5n * f - 1n]
+    points[5][0] = 0n
+  } else {
+    points[2][0] = step * f
+    points[3][1] = -8n * f + 1n
+  }
+  let cost = 0n
+  for (const [i, [x, y]] of points.entries()) {
+    // The common scale H*f is a power of two. Check the world numerators.
+    for (const v of [origin * H * f + x, y]) assert.equal(BigInt(Number(v)), v)
+    cost += abs(x - p[i][0] * f) + abs(y - p[i][1] * f)
+  }
+  assert.equal(cost, k === 5n ? 30n * f + 1n : 28n * f - 1n)
+  assert.ok(cost * q > bound * f)
+
+  // Strict turns exclude overlapping adjacent edges. Each nonadjacent
+  // pair is separated by at least one of its two supporting lines.
+  const side = ([x, y], [a, b], [s, t]) => (a - x) * (t - y) - (b - y) * (s - x)
+  const at = i => points[i % points.length]
+  for (let i = 0; i < points.length; i++) {
+    const a = at(i), b = at(i + 1)
+    assert.notEqual(side(a, b, at(i + 2)), 0n)
+    for (let j = i + 2; j < points.length; j++) {
+      if (i === 0 && j === points.length - 1) continue
+      const c = at(j), d = at(j + 1)
+      assert.ok(side(a, b, c) * side(a, b, d) > 0n || side(c, d, a) * side(c, d, b) > 0n)
+    }
   }
 }
 
@@ -133,7 +186,7 @@ test('8 of 18 world binary64 graphs cannot meet the cumulative L1 limit of 1e-7'
         proveCross(loops)
         ++cross
       } else {
-        proveTurn(loops, BigInt(k))
+        proveTurn(loops, BigInt(k), BigInt(shift))
         ++turn
       }
     }

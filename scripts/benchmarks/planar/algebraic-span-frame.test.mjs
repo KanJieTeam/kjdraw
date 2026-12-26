@@ -76,7 +76,7 @@ test('the original six frames and eight new one-step proofs stay distinct',async
       continue
     const graph=await computeAlgebraicNetwork(structuredClone(raw))
     const network=auditNetwork(raw,graph)
-    const proof=auditRecovery(raw,graph),copy=structuredClone(proof)
+    const proof=auditRecovery(raw,graph,{preferTangents:false}),copy=structuredClone(proof)
     const updated=reframeRecovery(raw,graph,network,proof)
     assert.deepEqual(proof,copy)
     if (exactFrame(proof.assignment.points)) {

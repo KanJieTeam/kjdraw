@@ -223,6 +223,66 @@ function check(out, hole, ref, frameRadius) {
   near(out.area, total, 8 * ref.radius * tolerance, 'filled area')
 }
 
+function sqrtFloor(n) {
+  assert.ok(n > 0n)
+  let x = 1n << BigInt(Math.ceil(n.toString(2).length / 2))
+  for (;;) {
+    const next = (x + n / x) / 2n
+    if (next >= x) return x
+    x = next
+  }
+}
+
+// Both neighbours of 2^-51 fall off the 2^-100 grid. Lift the actual
+// vertices, bulge and step before projecting onto either nearly tangent flank.
+function tinyReference(part, hole, d) {
+  const arc = readArc(part, hole)
+  const { gap, radius } = clearance(arc, 0)
+  assert.ok(gap - 2 * d > 10 * tolerance, 'wide open after the tiny inset')
+  const scale = 1n << 160n
+  const fixed = (x) => BigInt(x * Number(scale))
+  const real = (x) => Number(x) / Number(scale)
+  const step = fixed(d)
+  const [a, b, u, v] = arc.points.map(([x, y]) => [fixed(x), fixed(y)])
+  const k = fixed(arc.bulge)
+  const chord = sub(b, a)
+  assert.notEqual(cross(chord, sub(v, u)), 0n, 'nonparallel chord and wall')
+  const center = perp(chord).map(
+    (n, i) => (a[i] + b[i]) / 2n + (n * (scale ** 2n - k ** 2n)) / (4n * k * scale),
+  )
+  const wall = shifted(arc.points[2], arc.points[3], d)
+
+  // From the original endpoint P, point t toward the wall and n inward.
+  // With C-P = x*t + h*n, P+d*n+s*t lies on the expanded circle when
+  // s²-2xs = 2d(R+h). Only the positive root reaches the surviving flank.
+  function intersect(p, corner, sign) {
+    const edge = sub(corner, p)
+    const size = sqrtFloor(dot(edge, edge))
+    const normal = perp(edge).map((z) => sign * z)
+    const radial = sub(center, p)
+    const x = dot(radial, edge) / size
+    const h = dot(radial, normal) / size
+    const radiusFixed = sqrtFloor(dot(radial, radial))
+    const s = x + sqrtFloor(x * x + 2n * step * (radiusFixed + h))
+    assert.ok(h > 0n && real(s) > 10 * tolerance && s < size, 'resolvable arc endpoint shift')
+    const end = p.map((z, i) => real(z + (step * normal[i] + s * edge[i]) / size))
+    const direction = edge.map(real)
+    const t = cross(sub(wall.p, end), wall.t) / cross(direction, wall.t)
+    assert.ok(t > 0, 'positive remaining flank')
+    return [end, move(end, direction, t)]
+  }
+  const [lower, bottom] = intersect(a, v, -1n)
+  const [upper, top] = intersect(b, u, 1n)
+  return {
+    open: true,
+    gap: gap - 2 * d,
+    center: center.map(real),
+    radius: radius + d,
+    wall,
+    rings: [[lower, upper, top, bottom]],
+  }
+}
+
 for (const hole of [false, true]) {
   const offset = (contours, d) =>
     computePlanarContours({
@@ -256,4 +316,100 @@ for (const hole of [false, true]) {
       check(await offset(feed, d2), hole, target, 4 * scale + d1 + d2)
     })
   }
+
+  const d1 = 2 ** -51
+  for (const slope of [2 ** -13, -(2 ** -13)]) {
+    for (const [name, d2] of [
+      ['nextDown', d1 - 2 ** -104],
+      ['exact', d1],
+      ['nextUp', d1 + 2 ** -103],
+    ]) {
+      const direction = hole ? 'dilate complement' : 'erode'
+      test(`channel readback tiny ${direction} slope=${slope} ${name}(2^-51)`, async () => {
+        const input = source(1, hole)
+        const channel = input.at(-1)
+        for (const { point } of channel.vertices) {
+          if (point[0] !== -1) continue
+          point[1] = Math.sign(point[1])
+          point[0] = -1 + slope * point[1]
+        }
+        const initial = tinyReference(channel, hole, d1)
+        const out = await offset(input, d1)
+        check(out, hole, initial, 4 + d1)
+
+        const actual = out.contours.find((c) => c.hole === hole)
+        const target = tinyReference(actual, hole, d2)
+        const feed = out.contours.map(({ closed, vertices }) => ({ closed, vertices }))
+        check(await offset(feed, d2), hole, target, 4 + d1 + d2)
+      })
+    }
+  }
+}
+
+// At the rotated contact (near -3,-4), a coordinate ULP is at most 2^-50.
+// Allow four ULPs for writing both tips. The request tolerance exceeds the
+// entire split, so it cannot distinguish contact from these two outcomes.
+const contactSlack = 4 * 2 ** -50
+const fixedPoint = ([x, y]) => [lift(x), lift(y)]
+
+function checkWallSplit(holes, input, cut) {
+  const [, , u, v] = readArc(input, true).points.map(fixedPoint)
+  const wall = sub(v, u)
+  const lobes = holes.map((hole) => {
+    const { points, bulge } = readArc(hole, true)
+    const vertices = points.map(fixedPoint)
+    const chord = sub(vertices[1], vertices[0])
+    const k = lift(bulge)
+    // Both endpoint tangents project strictly against the wall. The minor
+    // arc turns through less than pi, so its projection decreases throughout.
+    const along = (unit ** 2n - k ** 2n) * dot(chord, wall)
+    const turn = 2n * k * unit * cross(chord, wall)
+    assert.ok(along + turn < 0n && along - turn < 0n, 'monotone native arc')
+    return vertices
+  })
+  const [lower, upper] = lobes.sort((p, q) => Number(dot(wall, sub(q[2], p[2]))))
+  assert.ok(dot(wall, sub(lower[2], lower[1])) > 0n, 'lower corner beyond its tip')
+  assert.ok(dot(wall, sub(upper[0], upper[2])) > 0n, 'upper corner beyond its tip')
+  const span = sub(lower[1], upper[0])
+  const projection = dot(span, wall)
+  assert.ok(projection > 0n, 'strictly disjoint projected holes')
+
+  // Bound the true separation below by the projection gap and above by
+  // the tip distance. Square only after proving the projection positive.
+  const expected = lift(2 * cut)
+  const slack = lift(contactSlack)
+  assert.ok(expected > slack, 'resolvable split')
+  assert.ok(projection ** 2n >= (expected - slack) ** 2n * dot(wall, wall), 'wall gap too small')
+  assert.ok(dot(span, span) <= (expected + slack) ** 2n, 'tips too far apart')
+}
+
+for (const [d2, open] of [
+  [1.1377922083822796e-12, true],
+  [1.1377922083822798e-12, false],
+]) {
+  test(`channel readback rotated wall ${open ? 'open' : 'split'} d=${d2}`, async () => {
+    const offset = (contours, distance) =>
+      computePlanarContours({ operation: 'offset', contours, distance, tolerance })
+    const input = source(5, true)
+    const d1 = 5 * (half - delta)
+    const first = await offset(input, d1)
+    check(first, true, reference(input.at(-1), true, d1), 20 + d1)
+
+    // These adjacent binary64 distances bracket tangency of the written
+    // supports. Determine the sign with the exact squared comparison first.
+    const channel = first.contours.find((c) => c.hole)
+    const target = reference(channel, true, d2)
+    assert.equal(target.touch, false, 'strict side of contact')
+    assert.equal(target.open, open, `signed readback gap ${target.gap}`)
+    const feed = first.contours.map(({ closed, vertices }) => ({ closed, vertices }))
+    const result = await offset(feed, d2)
+    check(result, true, target, 20 + d1 + d2)
+
+    const holes = result.contours.filter((c) => c.hole)
+    if (!open) return checkWallSplit(holes, channel, target.cut)
+    // check() proves the written gap positive. A further half-slack inset
+    // must close it, ruling out an unchanged first-step wall or circle.
+    const written = readArc(holes[0], true)
+    assert.ok(!clearance(written, contactSlack / 2).open, 'written opening exceeds rounding bound')
+  })
 }

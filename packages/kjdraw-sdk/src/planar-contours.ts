@@ -21,6 +21,7 @@ import { clone, deepFreeze, stableHash } from './utils.js'
 import { KJ_CONTOUR_WASM_ABI, runContourWasm, type KJContourBackendOptions } from './geometry/contour-wasm.js'
 import { checkDiskBoolean } from './geometry/disk-validation.js'
 import { exactLinearFrames, linearFrameTrials, roundLinearBoundary, type KJPlanarApproximation } from './geometry/rounding.js'
+import { checkFrameCoverage } from './geometry/rounding-coverage.js'
 import { checkRoundingReplay } from './geometry/rounding-replay.js'
 import { checkFrameDXF, checkWorldDXF } from './geometry/rounding-dxf.js'
 import { checkRoundingKJD, parseRoundingJSON } from './geometry/rounding-json.js'
@@ -281,11 +282,22 @@ async function checkedApproximation(input: KJPlanarContourRequest, options: KJPl
   if (request.contours.reduce((count, c) => count + c.vertices.length, 0) > 64)
     return { status: 'refused', reason: 'input-budget' }
   const graph = await constructBoundary(request, backend)
-  const result = roundLinearBoundary(graph, request.tolerance, budget)
+  let result = roundLinearBoundary(graph, request.tolerance, budget)
   if (result.status === 'refused') return result
+  // Select from the original graph alone. A file being verified cannot
+  // nominate its own geometry or resolve an ambiguous correspondence.
+  let direct = checkRoundingReplay(graph,result.contours,request.tolerance,budget)
+  if (direct.status === 'refused' && direct.reason === 'ambiguous-replay') {
+    const other = roundLinearBoundary(graph,request.tolerance,budget,result)
+    if (other.status === 'verified_checked') {
+      result = other
+      direct = checkRoundingReplay(graph,result.contours,request.tolerance,budget)
+    }
+  }
   if (reopened !== undefined && !matchesRounding(result.contours,reopened))
     return { status: 'refused', reason: 'readback-mismatch' }
-  const replay = checkRoundingReplay(graph,reopened ?? result.contours,request.tolerance,budget)
+  if (direct.status === 'refused') return direct
+  const replay = reopened === undefined ? direct : checkRoundingReplay(graph,reopened,request.tolerance,budget)
   if (replay.status === 'refused') return replay
   for (const key of ['maxDistanceUpper','cumulativeDistanceUpper','symmetricDifferenceUpper'] as const) {
     if (replay[key].n !== result[key].n || replay[key].d !== result[key].d)
@@ -340,6 +352,15 @@ export type KJPlanarFrameResult =
     readonly symmetricDifferenceUpper: 0
   })
 
+// A dense contact graph can fit the frame limits but exceed the general
+// certificate's combined input and output edge budget. Only that specific
+// refusal is eligible for the separate straight-line coverage proof.
+function certifiedFrame(input: KJPlanarContourRequest, contours: readonly KJPlanarContour[]) {
+  const proof = certifyPlanarBoolean(input,contours)
+  return proof.status === 'verified_exact' ||
+    (proof.reason === 'edge-budget' && checkFrameCoverage(input,contours))
+}
+
 /** Keep a separate exact translation when world binary64 vertices lose
  * topology. Only emit a frame if all input differences are exact, native
  * local output matches the unrounded graph with zero displacement and the
@@ -368,7 +389,7 @@ export async function computePlanarContourFrame(input: KJPlanarContourRequest,
         const tolerance = trial.tolerance ?? local.tolerance
         const construction = {...local,contours:trial.contours,tolerance}
         const native = (await computePlanarContours(construction,options)).contours
-        if (trial.undo && certifyPlanarBoolean(construction,native).status !== 'verified_exact') continue
+        if (trial.undo && !certifiedFrame(construction,native)) continue
         const original = trial.undo ? trial.undo(native) : native
         if (!original) continue
         contours = original
@@ -380,9 +401,9 @@ export async function computePlanarContourFrame(input: KJPlanarContourRequest,
         throw error
       }
       const restored = trial.restore(contours)
-      if (!matchesRounding(trial.expected,restored) || certifyPlanarBoolean(local,contours).status !== 'verified_exact' ||
+      if (!matchesRounding(trial.expected,restored) || !certifiedFrame(local,contours) ||
           ((trial.expected !== localContours || restored !== contours) &&
-            certifyPlanarBoolean(local,localContours).status !== 'verified_exact')) {
+            !certifiedFrame(local,localContours))) {
         reason = 'local-certificate'
         continue
       }
@@ -416,10 +437,10 @@ async function planarAdapter(format: 'DXF' | 'KJD') {
   throw new KJValidationError('Expected DXF or KJD output')
 }
 
-function straightPolyline(entity: KJReadonlyObjectRecord): KJPlanarContour {
+function straightPolyline(entity: KJReadonlyObjectRecord, maximum: number): KJPlanarContour {
   if (entity.type !== 'LWPOLYLINE') throw new KJValidationError('Expected a planar LWPOLYLINE')
   validatePlanarAttributes(entity.payload)
-  const ring = polylineContour(entity.payload,64)
+  const ring = polylineContour(entity.payload,maximum)
   if (ring.vertices.some(v => v.bulge)) throw new KJValidationError('Expected straight planar geometry')
   return ring
 }
@@ -476,13 +497,13 @@ function checkPlanarFormat(format: KJPlanarContourFileFormat, units: string) {
   if (typeof units !== 'string' || !units.trim()) throw new KJValidationError('Expected explicit drawing units')
 }
 
-function jsonRings(contours: unknown): KJPlanarContour[] {
+function jsonRings(contours: unknown, maximum: number): KJPlanarContour[] {
   if (!Array.isArray(contours) || contours.length > 64) throw new KJValidationError('Expected up to 64 planar contours')
   return contours.map((ring: unknown) => {
     keys(ring,['closed','vertices','hole'],'Planar contour')
     if (ring.closed !== true || ('hole' in ring && typeof ring.hole !== 'boolean'))
       throw new KJValidationError('Expected closed planar contours')
-    const vertices = normalizeVertices(ring.vertices,64)
+    const vertices = normalizeVertices(ring.vertices,maximum)
     return {closed: true,vertices,...('hole' in ring ? {hole: ring.hole} : {})}
   })
 }
@@ -494,13 +515,13 @@ async function readWorldContours(data: string, format: KJPlanarApproximationForm
     keys(file,['schema','units','contours'],'World contour file')
     if (file.schema !== worldSchema || file.units !== units)
       throw new KJValidationError('Expected standalone world contours with matching units')
-    return jsonRings(file.contours)
+    return jsonRings(file.contours,64)
   }
   const doc = await readPlanarDocument(data,format,units,false)
   const entities = doc.listEntities()
   if (entities.some(e => e.ownerId !== doc.spaces.modelSpaceId))
     throw new KJValidationError('Expected standalone model space geometry')
-  return entities.map(straightPolyline)
+  return entities.map(entity => straightPolyline(entity,64))
 }
 
 /** Rebuild the source graph and replay actual world coordinates from the
@@ -556,7 +577,7 @@ export async function readPlanarContourFrame(data: string, format: KJPlanarConto
     if (file.schema !== localSchema || file.units !== units)
       throw new KJValidationError('Expected standalone local contours with matching units')
     const [x,y] = algebraicXY(file.origin)
-    const localContours = jsonRings(file.localContours)
+    const localContours = jsonRings(file.localContours,128)
     if (localContours.some(c => c.vertices.length < 3 || c.vertices.some(v => v.bulge)))
       throw new KJValidationError('Expected straight local rings')
     return {origin:[x,y,0],localContours}
@@ -578,7 +599,7 @@ export async function readPlanarContourFrame(data: string, format: KJPlanarConto
   const contents = document.listEntities({ownerId: block.id})
   if (contents.length > 64 || document.listEntities().length !== contents.length+1)
     throw new KJValidationError('Unexpected planar frame entities')
-  const localContours = contents.map(straightPolyline)
+  const localContours = contents.map(entity => straightPolyline(entity,128))
   return { origin: [x,y,0],localContours }
 }
 

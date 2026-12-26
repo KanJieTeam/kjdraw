@@ -61,5 +61,7 @@ export declare function exactLinearFrames(graph: KJAlgebraicBoundary, tolerance?
 };
 /** Internal only. The caller constructs the graph from validated inputs.
  * Refusals describe this bounded bracket search, not global impossibility. */
-export declare function roundLinearBoundary(graph: KJAlgebraicBoundary, tolerance: number, budget: Budget): KJPlanarApproximation;
+export declare function roundLinearBoundary(graph: KJAlgebraicBoundary, tolerance: number, budget: Budget, retry?: Extract<KJPlanarApproximation, {
+    status: 'verified_checked';
+}>): KJPlanarApproximation;
 export {};

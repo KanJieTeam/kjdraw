@@ -39,6 +39,27 @@
 // --radius includes --recovery. Only for a proved one-step Hall
 // deficit, allow more finite coordinate steps with the same bulge rules.
 // Equal lower and upper bounds certify the minimum in this model.
+// recovery.wider checks new placements only on the crowded subset.
+// Radii count binary64 steps per coordinate, including across binades.
+// The bulge domain is unchanged. 'optimal' counts matching lower and
+// upper bounds on this radius for embedding, regardless of tangency.
+// recovery.selectedPositionRepair tests original signed tangent relations
+// at the chosen certified positions from both searches. As in --repair,
+// the bulge neighborhood is relative to this candidate. Even a complete
+// obstruction here says nothing about a different vertex placement.
+// --layout includes --recovery. At radius one (or the chosen expansion
+// radius if crowded), require all signed tangent labels and embedding.
+// Cycle obstructions apply even at unrestricted coordinates. Grid and
+// pair obstructions cover all positions through the specified radius.
+// All retain the one-neighbor bulge rule. 'wider' exhibits a sharp
+// larger radius for tangency. 'unresolved' makes no exclusion claim.
+// --sweep includes --rounding and separately checks smooth same-turn
+// circuits. 'impossible' allows arbitrary coordinates and same-sign
+// binary64 bulges. For such a circuit, 'arcs' is a strict lower bound
+// if signs may change and 'allowLines' permits straight replacements
+// too. The metric is maximum corresponding-atom Hausdorff distance.
+// 'none' means no selected path, 'unresolved' leaves feasibility open.
+// Neither of these last two statuses is a negative geometric result.
 import {createHash} from 'node:crypto'
 import {checkManifest} from './algebraic-audit-manifest.mjs'
 import {createInterface} from 'node:readline'
@@ -126,7 +147,7 @@ function verifyRecord(record,fixture,counts) {
 }
 
 export async function replay(lines,names=Object.keys(suites),
-  {coverage=false,rounding=false,repair=false,recovery=false,radius=false}={}) {
+  {coverage=false,rounding=false,repair=false,recovery=false,radius=false,layout=false,sweep=false}={}) {
   requireMatch(names.length>0 && new Set(names).size===names.length,'invalid suite list')
   const stream=lines[Symbol.asyncIterator]?.()??lines[Symbol.iterator]()
   async function next() {
@@ -140,7 +161,8 @@ export async function replay(lines,names=Object.keys(suites),
     return parsed
   }
   const verified={}
-  const study=rounding || repair || recovery || radius?projectionStudy({repair,recovery,radius}):null
+  const study=rounding || repair || recovery || radius || layout || sweep?
+    projectionStudy({repair,recovery,radius,layout,sweep}):null
   const counts=coverage && {vertices:0,halfEdges:0,maxDegree:0,adjacent:0,againstCuts:0,
     exactTips:0,proxyTips:0,refinedTips:0,sections:0,sectionEvents:0,
     routes:0,steps:0,mobileVertices:0,mobileEdges:0}
@@ -177,10 +199,11 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   const input=createInterface({input:process.stdin,crlfDelay:Infinity})
   try {
     const args=process.argv.slice(2)
-    const names=args.filter(a=>!['--coverage','--rounding','--repair','--recovery','--radius'].includes(a))
+    const names=args.filter(a=>!['--coverage','--rounding','--repair','--recovery','--radius','--layout','--sweep'].includes(a))
     const report=await replay(input,names.length?names:undefined,
       {coverage:args.includes('--coverage'),rounding:args.includes('--rounding'),
-        repair:args.includes('--repair'),recovery:args.includes('--recovery'),radius:args.includes('--radius')})
+        repair:args.includes('--repair'),recovery:args.includes('--recovery'),radius:args.includes('--radius'),
+        layout:args.includes('--layout'),sweep:args.includes('--sweep')})
     console.log(JSON.stringify(report))
   } finally {
     input.close()

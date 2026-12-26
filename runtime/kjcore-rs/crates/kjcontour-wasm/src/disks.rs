@@ -59,6 +59,10 @@ impl Expansion {
         self.0.iter().sum()
     }
 
+    pub(super) fn terms(&self) -> &[f64] {
+        &self.0
+    }
+
     // One residual correction keeps a second significand through the
     // construction. Only take roots and divide after exact classification
     // establishes a positive discriminant and a nonzero centre distance.
@@ -152,7 +156,26 @@ fn supported(p: &Polyline) -> bool {
         .all(|x| x == 0.0 || x.abs() >= 2.0_f64.powi(-180))
 }
 
-type Front = ([Expansion; 2], Expansion);
+pub(super) type Front = ([Expansion; 2], Expansion);
+
+// A shifted circle need not have any binary64 diameter with the
+// requested centre and radius. Intersect its actual supports first.
+// The two roots are left and right of the directed line of centres.
+pub(super) fn front_chord(a: &Front, b: &Front) -> Option<Option<[Point; 2]>> {
+    let disk = |(center, r): &Front| Disk {
+        center: center.clone(),
+        radius2: r.product(r),
+    };
+    let pair = Pair::from_disks(disk(a), disk(b));
+    match pair.relation {
+        1 => Some(None),
+        3 => {
+            let c = pair.refined_chord();
+            Some(Some([c.p, c.m]))
+        }
+        _ => None,
+    }
+}
 
 struct Triple {
     common: bool,

@@ -8,6 +8,7 @@ import { clone, deepFreeze, stableHash } from './utils.js';
 import { KJ_CONTOUR_WASM_ABI, runContourWasm } from './geometry/contour-wasm.js';
 import { checkDiskBoolean } from './geometry/disk-validation.js';
 import { exactLinearFrames, linearFrameTrials, roundLinearBoundary } from './geometry/rounding.js';
+import { checkFrameCoverage } from './geometry/rounding-coverage.js';
 import { checkRoundingReplay } from './geometry/rounding-replay.js';
 import { checkFrameDXF, checkWorldDXF } from './geometry/rounding-dxf.js';
 import { checkRoundingKJD, parseRoundingJSON } from './geometry/rounding-json.js';
@@ -201,13 +202,22 @@ async function checkedApproximation(input, options, reopened) {
         reason: 'input-budget'
     };
     const graph = await constructBoundary(request, backend);
-    const result = roundLinearBoundary(graph, request.tolerance, budget);
+    let result = roundLinearBoundary(graph, request.tolerance, budget);
     if (result.status === 'refused') return result;
+    let direct = checkRoundingReplay(graph, result.contours, request.tolerance, budget);
+    if (direct.status === 'refused' && direct.reason === 'ambiguous-replay') {
+        const other = roundLinearBoundary(graph, request.tolerance, budget, result);
+        if (other.status === 'verified_checked') {
+            result = other;
+            direct = checkRoundingReplay(graph, result.contours, request.tolerance, budget);
+        }
+    }
     if (reopened !== undefined && !matchesRounding(result.contours, reopened)) return {
         status: 'refused',
         reason: 'readback-mismatch'
     };
-    const replay = checkRoundingReplay(graph, reopened ?? result.contours, request.tolerance, budget);
+    if (direct.status === 'refused') return direct;
+    const replay = reopened === undefined ? direct : checkRoundingReplay(graph, reopened, request.tolerance, budget);
     if (replay.status === 'refused') return replay;
     for (const key of [
         'maxDistanceUpper',
@@ -243,6 +253,10 @@ function matchesRounding(expected, actual) {
                 return v.point[0] === a.point[0] && v.point[1] === a.point[1] && w.point[0] === b.point[0] && w.point[1] === b.point[1];
             }));
     });
+}
+function certifiedFrame(input, contours) {
+    const proof = certifyPlanarBoolean(input, contours);
+    return proof.status === 'verified_exact' || proof.reason === 'edge-budget' && checkFrameCoverage(input, contours);
 }
 export async function computePlanarContourFrame(input, options = {}) {
     const request = normalizeRequest(input);
@@ -287,7 +301,7 @@ export async function computePlanarContourFrame(input, options = {}) {
                     tolerance
                 };
                 const native = (await computePlanarContours(construction, options)).contours;
-                if (trial.undo && certifyPlanarBoolean(construction, native).status !== 'verified_exact') continue;
+                if (trial.undo && !certifiedFrame(construction, native)) continue;
                 const original = trial.undo ? trial.undo(native) : native;
                 if (!original) continue;
                 contours = original;
@@ -297,7 +311,7 @@ export async function computePlanarContourFrame(input, options = {}) {
                 throw error;
             }
             const restored = trial.restore(contours);
-            if (!matchesRounding(trial.expected, restored) || certifyPlanarBoolean(local, contours).status !== 'verified_exact' || (trial.expected !== localContours || restored !== contours) && certifyPlanarBoolean(local, localContours).status !== 'verified_exact') {
+            if (!matchesRounding(trial.expected, restored) || !certifiedFrame(local, contours) || (trial.expected !== localContours || restored !== contours) && !certifiedFrame(local, localContours)) {
                 reason = 'local-certificate';
                 continue;
             }
@@ -333,10 +347,10 @@ async function planarAdapter(format) {
     if (format === 'KJD') return (await import('./kjd-adapter.js')).createKJDFileAdapter();
     throw new KJValidationError('Expected DXF or KJD output');
 }
-function straightPolyline(entity) {
+function straightPolyline(entity, maximum) {
     if (entity.type !== 'LWPOLYLINE') throw new KJValidationError('Expected a planar LWPOLYLINE');
     validatePlanarAttributes(entity.payload);
-    const ring = polylineContour(entity.payload, 64);
+    const ring = polylineContour(entity.payload, maximum);
     if (ring.vertices.some((v)=>v.bulge)) throw new KJValidationError('Expected straight planar geometry');
     return ring;
 }
@@ -390,7 +404,7 @@ function checkPlanarFormat(format, units) {
     if (format !== 'JSON' && format !== 'KJD' && format !== 'DXF') throw new KJValidationError('Expected JSON, KJD or DXF');
     if (typeof units !== 'string' || !units.trim()) throw new KJValidationError('Expected explicit drawing units');
 }
-function jsonRings(contours) {
+function jsonRings(contours, maximum) {
     if (!Array.isArray(contours) || contours.length > 64) throw new KJValidationError('Expected up to 64 planar contours');
     return contours.map((ring)=>{
         keys(ring, [
@@ -399,7 +413,7 @@ function jsonRings(contours) {
             'hole'
         ], 'Planar contour');
         if (ring.closed !== true || 'hole' in ring && typeof ring.hole !== 'boolean') throw new KJValidationError('Expected closed planar contours');
-        const vertices = normalizeVertices(ring.vertices, 64);
+        const vertices = normalizeVertices(ring.vertices, maximum);
         return {
             closed: true,
             vertices,
@@ -419,12 +433,12 @@ async function readWorldContours(data, format, units) {
             'contours'
         ], 'World contour file');
         if (file.schema !== worldSchema || file.units !== units) throw new KJValidationError('Expected standalone world contours with matching units');
-        return jsonRings(file.contours);
+        return jsonRings(file.contours, 64);
     }
     const doc = await readPlanarDocument(data, format, units, false);
     const entities = doc.listEntities();
     if (entities.some((e)=>e.ownerId !== doc.spaces.modelSpaceId)) throw new KJValidationError('Expected standalone model space geometry');
-    return entities.map(straightPolyline);
+    return entities.map((entity)=>straightPolyline(entity, 64));
 }
 export async function verifyPlanarContourApproximationFile(input, data, format, units, options = {}) {
     checkPlanarFormat(format, units);
@@ -498,7 +512,7 @@ export async function readPlanarContourFrame(data, format, units) {
         ], 'Local contour file');
         if (file.schema !== localSchema || file.units !== units) throw new KJValidationError('Expected standalone local contours with matching units');
         const [x, y] = algebraicXY(file.origin);
-        const localContours = jsonRings(file.localContours);
+        const localContours = jsonRings(file.localContours, 128);
         if (localContours.some((c)=>c.vertices.length < 3 || c.vertices.some((v)=>v.bulge))) throw new KJValidationError('Expected straight local rings');
         return {
             origin: [
@@ -525,7 +539,7 @@ export async function readPlanarContourFrame(data, format, units) {
         ownerId: block.id
     });
     if (contents.length > 64 || document.listEntities().length !== contents.length + 1) throw new KJValidationError('Unexpected planar frame entities');
-    const localContours = contents.map(straightPolyline);
+    const localContours = contents.map((entity)=>straightPolyline(entity, 128));
     return {
         origin: [
             x,
