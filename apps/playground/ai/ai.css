@@ -442,3 +442,25 @@ details[open]>summary>.disclosure-icon{transform:rotate(180deg)}
   .drawing-drop-overlay{inset:57px 0 0}
 }
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
+
+/* Open Drawing and Attach Drawing already provide visible keyboard triggers. */
+#drawing-file.sr-only { display: none; }
+
+/* A translated drawer is still a Tab destination until hidden. */
+@media (max-width: 800px) {
+  .sidebar:not(.open) { visibility: hidden; }
+  .sidebar.open ~ .main-panel { interactivity: inert; }
+  .lang-button { flex: none; min-width: 32px; min-height: 32px; white-space: nowrap; }
+}
+@media (max-width: 420px) {
+  .topbar { padding-inline: 8px; gap: 4px; }
+  .topbar-actions { gap: 4px; }
+  #open-drawing { width: 32px; height: 32px; flex: none; justify-content: center; }
+  #open-drawing > span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  #settings-open { padding-inline: 6px; }
+}
+@media (max-height: 600px) {
+  .chat-empty .chat-panel { padding-bottom: 6px; }
+  .chat-empty .conversation { flex: 0 1 auto; }
+  .chat-empty .empty-state { padding-block: 12px; }
+}

@@ -342,3 +342,37 @@ summary { cursor: pointer; color: var(--kj-muted); }
   .hotkey-row-error { grid-column: 1; }
   .hotkey-settings-dialog footer { padding-inline: 16px; }
 }
+
+/* Let the current sample keep its label in narrow portrait windows. */
+@media (max-width: 480px) and (min-height: 501px) {
+  body:not(.ai-surface):not(.proposal-review) .site-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 86px;
+    grid-template-rows: 36px 34px;
+    gap: 2px 8px;
+    height: 82px;
+    padding: 3px 8px 6px;
+  }
+  .site-header .brand { grid-area: 1 / 1; justify-self: start; }
+  .site-header nav { grid-area: 1 / 1 / 2 / -1; justify-self: end; }
+  .site-header .sample-ribbon { grid-area: 2 / 1; }
+  .site-header #layout-select { grid-area: 2 / 2; width: 100%; }
+  body:not(.ai-surface):not(.proposal-review) main { height: calc(100dvh - 82px); }
+}
+@media (max-width: 480px) and (max-height: 500px) {
+  .site-header .brand { font-size: 0; gap: 0; }
+  .site-header nav { gap: 3px; }
+  .site-header .sample-ribbon select { padding-inline: 4px; }
+}
+@media (max-height: 580px) {
+  body:not(.proposal-review) .canvas-navigator {
+    flex-direction: row;
+    top: 6px;
+    right: 8px;
+    transform: none;
+  }
+  .stage-hint { display: none; }
+}
+@media (max-height: 580px) and (max-width: 440px), (max-height: 360px) {
+  .stage-label { display: none; }
+}

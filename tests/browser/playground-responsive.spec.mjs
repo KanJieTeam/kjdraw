@@ -1,0 +1,81 @@
+import { expect, test } from '@playwright/test'
+
+// Check the visible position before Playwright can scroll the control into view.
+async function reachable(control) {
+  await expect.poll(() => control.evaluate(element => {
+    const { left, top, width, height, bottom, right } = element.getBoundingClientRect()
+    return width > 0 && height > 0 && top >= 0 && left >= 0 && bottom <= innerHeight && right <= innerWidth
+      && element.contains(document.elementFromPoint(left + width / 2, top + height / 2))
+  })).toBe(true)
+}
+
+test('the editor keeps sample selection usable on narrow phones in both languages', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto('/')
+  await expect(page.locator('.workbench')).toHaveAttribute('data-demo-state', 'ready')
+  const sample = page.locator('#sample-select')
+  for (const lang of ['en', 'zh-CN']) {
+    await expect(page.locator('html')).toHaveAttribute('lang', lang)
+    await reachable(sample)
+    expect((await sample.boundingBox()).width).toBeGreaterThan(150)
+    await reachable(page.locator('#layout-select'))
+    await reachable(page.locator('#language'))
+    await page.locator('#language').press('Enter')
+  }
+  await page.setViewportSize({ width: 320, height: 531 })
+  await reachable(page.locator('#run-command'))
+  await sample.selectOption('sample-architecture')
+  await expect(sample).toHaveValue('sample-architecture')
+})
+
+test('short editor windows expose commands, chat input and connection settings', async ({ page }) => {
+  await page.setViewportSize({ width: 683, height: 384 })
+  await page.goto('/')
+  await expect(page.locator('.workbench')).toHaveAttribute('data-demo-state', 'ready')
+  await reachable(page.locator('#run-command'))
+  await reachable(page.locator('.canvas-navigator button').first())
+  const launcher = page.locator('#ai-assistant-launcher')
+  await reachable(launcher)
+  await launcher.press('Enter')
+  await reachable(page.locator('#chat-input'))
+  await reachable(page.locator('.chat-send'))
+  await reachable(page.locator('.chat-connection'))
+  await page.locator('.chat-connection').press('Enter')
+  await expect(page.locator('#chat-endpoint')).toBeFocused()
+  await reachable(page.locator('#chat-endpoint'))
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.chat-settings')).toBeHidden()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#ai-chat-window')).toBeHidden()
+  await expect(launcher).toBeFocused()
+  await page.setViewportSize({ width: 568, height: 320 })
+  await launcher.press('Enter')
+  await reachable(page.locator('.chat-send'))
+})
+
+test('the AI page excludes closed navigation from keyboard access and keeps the draft on language change', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto('/ai/')
+  const menu = page.locator('#menu-button')
+  const drawer = page.locator('#sidebar')
+  await reachable(menu)
+  await expect(drawer).toBeHidden()
+  await page.keyboard.press('Tab')
+  expect(await drawer.evaluate(sidebar => sidebar.contains(document.activeElement))).toBe(false)
+  await menu.press('Enter')
+  await reachable(page.locator('#sidebar-close'))
+  await page.locator('#sidebar-close').press('Enter')
+  await expect(drawer).toBeHidden()
+  await expect(page.locator('#drawing-file')).toBeHidden()
+  const picker = page.waitForEvent('filechooser')
+  await page.locator('#attach-drawing').press('Enter')
+  await (await picker).setFiles([])
+  const language = page.locator('#language-button')
+  await reachable(language)
+  expect((await language.boundingBox()).width).toBeGreaterThanOrEqual(32)
+  await page.locator('#chat-input').fill('draft')
+  await language.press('Enter')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN')
+  await expect(page.locator('#chat-input')).toHaveValue('draft')
+  await reachable(page.locator('#chat-send'))
+})
