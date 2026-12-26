@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 
 import { createHash, randomUUID } from 'node:crypto'
-import { link, lstat, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { lstat, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { publishAgentOutput, verifyAgentOutput } from './agent-output.mjs'
 import { createKJDrawSDK } from '../src/sdk.js'
 import { KJAgentToolSession } from '../src/agent-tools.js'
 import { KJDRAW_VERSION } from '../src/version.js'
@@ -187,32 +188,33 @@ function fingerprint(document) {
   return createHash('sha256').update(JSON.stringify(document.serialize())).digest('hex')
 }
 
-async function atomicJsonWrite(path, value) {
+async function publishLedger(host, proposals) {
+  const path = host.proposals
+  const value = { ...host.ledger, proposals }
   const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`
   try {
-    await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' })
+    const bytes = `${JSON.stringify(value, null, 2)}\n`
+    await writeFile(temporary, bytes, { encoding: 'utf8', flag: 'wx' })
+    await verifyAgentOutput(temporary, bytes)
+    await verifyAgentOutput(path, `${JSON.stringify(host.ledger, null, 2)}\n`)
     await rename(temporary, path)
+    await verifyAgentOutput(path, bytes)
+    host.ledger = value
   } catch (error) {
     await unlink(temporary).catch(() => {})
     throw error
   }
 }
 
-async function exclusiveAtomicJsonCreate(path, value) {
-  const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`
-  try {
-    await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' })
-    await link(temporary, path)
-  } finally {
-    await unlink(temporary).catch(() => {})
-  }
+function exclusiveAtomicJsonCreate(path, value) {
+  return exclusiveAtomicFileCreate(path, `${JSON.stringify(value, null, 2)}\n`)
 }
 
 async function exclusiveAtomicFileCreate(path, value) {
   const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`
   try {
     await writeFile(temporary, value, { flag: 'wx' })
-    await link(temporary, path)
+    await publishAgentOutput(temporary, path, value)
   } finally {
     await unlink(temporary).catch(() => {})
   }
@@ -618,12 +620,10 @@ export async function callAgentHost(host, name, input = {}) {
       sourceFingerprint: beforeFingerprint,
       result: result.value
     }
-    host.ledger.proposals.push(proposal)
-    await atomicJsonWrite(host.proposals, host.ledger)
+    await publishLedger(host, [...host.ledger.proposals, proposal])
     const delivery = host.candidateDir ? await deliverCandidate(host, proposal) : null
     if (delivery) {
-      proposal.delivery = delivery
-      await atomicJsonWrite(host.proposals, host.ledger)
+      await publishLedger(host, [...host.ledger.proposals.slice(0, -1), { ...proposal, delivery }])
     }
     return { output: modelVisibleProposal(name, result, host, delivery), isError: false }
   }

@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 
 import { createHash, randomUUID } from 'node:crypto'
-import { link, lstat, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises'
+import { lstat, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises'
 import { extname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
+import { publishAgentOutput } from './agent-output.mjs'
 import { createKJDrawSDK } from '../src/sdk.js'
 import { KJAgentToolSession } from '../src/agent-tools.js'
 import { agentPreviewMatchesDocument, createAgentGeometryPreview } from '../src/agent-preview.js'
@@ -99,11 +100,11 @@ function exactProposal(ledger, sequence) {
   if (value.command === 'CREATEBATCH' && !Array.isArray(value.arguments.entities)) fail('CREATEBATCH requires native entities')
   return { source, item, value }
 }
-async function stagedLink(path, bytes, created, stages) {
+async function publishStaged(path, bytes, created, stages) {
   const stage = `${path}.kjdraw-stage-${randomUUID()}`
   await writeFile(stage, bytes, { flag: 'wx', mode: 0o600 })
   stages.push(stage)
-  await link(stage, path)
+  await publishAgentOutput(stage, path, bytes)
   created.push({ path, sha256: sha(bytes) })
 }
 async function cleanupOwn(created, stages) {
@@ -250,9 +251,9 @@ export async function reviewLedger(options, confirm) {
   try {
     await sourceState(sourcePath, source)
     if (sha(await readFile(ledgerPath)) !== sha(ledgerBytes)) fail('Proposal ledger changed before candidate creation')
-    await stagedLink(candidatePath, kjdBytes, created, stages)
-    await stagedLink(dxfPath, dxfBytes, created, stages)
-    await stagedLink(receiptPath, receiptBytes, created, stages)
+    await publishStaged(candidatePath, kjdBytes, created, stages)
+    await publishStaged(dxfPath, dxfBytes, created, stages)
+    await publishStaged(receiptPath, receiptBytes, created, stages)
     await sourceState(sourcePath, source)
     if (sha(await readFile(ledgerPath)) !== sha(ledgerBytes)) fail('Proposal ledger changed after candidate creation')
     return receipt
