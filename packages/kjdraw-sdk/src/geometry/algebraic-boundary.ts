@@ -946,7 +946,7 @@ function separatedSupports(edges:Source[]) {
 // admit the same root. A tangent belongs to both closed half-circles.
 const backRoot=1,frontRoot=2
 type Offsets={lo:bigint;hi:bigint}
-function arcOffsets(e:Source,axis:Source,norm:bigint) {
+function arcOffsets(e:Source,axis:Pick<Source,'dx'|'dy'>,norm:bigint) {
   const {dx,dy}=axis,c=e.circle!,t=e.trim
   let back:Offsets|undefined,front:Offsets|undefined
   const extend=(a:Offsets|undefined,b:Offsets)=>a ? {lo:min(a.lo,b.lo),hi:max(a.hi,b.hi)} : b
@@ -1527,6 +1527,59 @@ function projectedRange(e:Source,normal:{x:bigint;y:bigint}) {
   return {source:e,lo:min(u,v),hi:max(u,v)}
 }
 
+// A shallow arc can cross thousands of axis-aligned boxes while staying
+// strictly inside one narrow oblique strip. Estimate a direction from
+// the median slope of the chords. The choice only affects work: certify
+// separation using the complete trimmed arcs, including interior extrema.
+function obliqueStrips(edges:Source[]) {
+  if (edges.length<bundleSize || !edges.some(e=>e.circle)) return
+  const axes:{dx:bigint;dy:bigint}[]=[]
+  for (let i=0;i<33;i++) {
+    const e=edges[Math.floor(i*edges.length/33)]!, t=e.trim
+    let dx=e.dx*trimUnit, dy=e.dy*trimUnit
+    if (t) {
+      const a=tipBox(t.start,abs(e.dx)/2n,t.owner)
+      const b=tipBox(t.end,abs(e.dx)/2n,t.owner)
+      dx=b.left+b.right-a.left-a.right
+      dy=b.low+b.high-a.low-a.high
+    }
+    if (dx && dy) axes.push(dx>0n ? {dx,dy} : {dx:-dx,dy:-dy})
+  }
+  if (axes.length<8) return
+  axes.sort((a,b)=>sign(a.dy*b.dx-b.dy*a.dx))
+  const axis=axes[axes.length>>1]!,{dx,dy}=axis,norm=dx*dx+dy*dy
+  const rows=edges.map(e=>{
+    if (!e.circle) {
+      const a=dx*e.a.y-dy*e.a.x, b=dx*e.b.y-dy*e.b.x
+      return {e,lo:min(a,b),hi:max(a,b)}
+    }
+    // arcOffsets rounds inward to the integer offsets of candidate
+    // lines. Widen by one integer on each side to enclose *all* real
+    // offsets, even a sub-grid interval containing no integer at all.
+    const {back,front}=arcOffsets(e,axis,norm)
+    const a=back??front!, b=front??back!
+    return {e,lo:min(a.lo,b.lo)-1n,hi:max(a.hi,b.hi)+1n}
+  })
+  rows.sort((a,b)=>sign(a.lo-b.lo))
+  // Preserve equality for tangencies. A dense projection falls back to
+  // the ordinary index before scheduling any event or changing any cut.
+  let budget=Math.min(arrangementSpanLimit,16*edges.length)
+  const siblings=new Map<Source,Source[]>()
+  for (let i=0;i<rows.length;i++) {
+    const {e,hi}=rows[i]!
+    for (let j=i+1;j<rows.length && rows[j]!.lo<=hi;j++) {
+      if (--budget<0) return
+      const f=rows[j]!.e
+      if (!boxesMeet(e.box,f.box) || (e.trim && e.trim.owner===f.trim?.owner)) continue
+      const later=e.ring>f.ring || (e.ring===f.ring && e.index>f.index) ? e : f
+      const near=siblings.get(later)??[]
+      near.push(later===e ? f : e)
+      siblings.set(later,near)
+    }
+  }
+  return {members:new Set(edges),siblings,cuts:[],required:0,other:undefined}
+}
+
 // Detect large bundles independently across strict gaps in the source
 // boxes. Put the few sources spanning a gap in a separate index queried
 // by every optimized member. Small blocks and nonmembers use the full tree.
@@ -1582,7 +1635,7 @@ function networkBlocks(edges:Source[],bridges:Source[]) {
     if (mixed) { ordered.push(mixed); return }
     const bundle=lineBundle(block)
     if (bundle) {
-      const order=orderedLines(block,bundle.lines,bundle.x)
+      const order=obliqueStrips(block) ?? orderedLines(block,bundle.lines,bundle.x)
       if (order) { ordered.push(order); return }
       // Dense inversions can come from separate fans. Try one extra
       // axis before looking for a common junction in each part.
@@ -1637,7 +1690,7 @@ function partition(edges: Source[],index: Tree,exponent: number,run: (request: u
   const bridges:Source[]=[]
   const {blocks,ordered}=open && !simple ? networkBlocks(edges,bridges) : {blocks:simple?[]:[edges],ordered:[]}
   const hubs=[...blocks.map(block=>lineJunction(block,open ? bundleSize : 512)
-    ?? circleJunction(block,active,tip) ?? separatedSupports(block)).filter(h=>h!==undefined),...ordered]
+    ?? circleJunction(block,active,tip) ?? (open ? obliqueStrips(block) : undefined) ?? separatedSupports(block)).filter(h=>h!==undefined),...ordered]
   const local=new Map<Source,typeof hubs[number]>()
   const bridgeIndex=bridges.length && hubs.length ? tree(bridges) : undefined
   if (hubs.length>1) for (const hub of hubs) for (const e of hub.members) local.set(e,hub)

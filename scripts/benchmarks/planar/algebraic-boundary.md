@@ -532,6 +532,37 @@ or reversed contours test signed winding beyond 16-bit range. These
 oracles rely on the fixture constructions. The small exhaustive
 network checker retains its separate work limits.
 
+## Oblique line and arc bundles
+
+Run the standalone benchmark with Node 22 or newer and a fresh output path.
+
+```sh
+node --expose-gc scripts/benchmarks/planar/algebraic-oblique-strips.mjs strips.json
+node --test scripts/benchmarks/planar/algebraic-oblique-*.test.mjs scripts/benchmarks/planar/algebraic-tangent-ulp.test.mjs
+```
+
+The benchmark times network construction on prepared curves, including
+the first WASM call. It checks graph structure after timing. The mixed
+case contains 100,000 chords along (3,4). Consecutive supporting lines
+are five units apart, and each circular segment has sagitta below 0.08.
+The angle case uses 16,384 short native arcs near 135 degrees. The
+normal spacing exceeds five units and the radial variation is below
+0.126. In both cases each input contributes one isolated wire.
+
+The search samples chord slopes only to choose an axis. It encloses
+each arc's projection using its endpoints and the two possible
+interior extrema. The integer line-offset bounds are widened by one
+unit on each side to cover fractional offsets. Disjoint intervals
+cannot meet. Equal endpoints, reversed uses and potential contacts
+remain eligible for native checks. A dense projection falls back to
+the existing search. Worst-case pair work can still be quadratic.
+
+The small cases check a tangent and its two neighboring translations,
+a transversal meeting a major arc twice, and 108 mixed arrangements
+at adjacent circle separations. Analytic counts and a separate network
+audit check different properties. These fixtures do not establish
+accuracy for arbitrary curves or measure browser rendering.
+
 ## Cross-loop projection
 
 For the comparison with a floating drawing, keep one vertex-ID map

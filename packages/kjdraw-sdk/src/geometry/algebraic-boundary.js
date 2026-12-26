@@ -1488,6 +1488,69 @@ function projectedRange(e, normal) {
         hi: max(u, v)
     };
 }
+function obliqueStrips(edges) {
+    if (edges.length < bundleSize || !edges.some((e)=>e.circle)) return;
+    const axes = [];
+    for(let i = 0; i < 33; i++){
+        const e = edges[Math.floor(i * edges.length / 33)], t = e.trim;
+        let dx = e.dx * trimUnit, dy = e.dy * trimUnit;
+        if (t) {
+            const a = tipBox(t.start, abs(e.dx) / 2n, t.owner);
+            const b = tipBox(t.end, abs(e.dx) / 2n, t.owner);
+            dx = b.left + b.right - a.left - a.right;
+            dy = b.low + b.high - a.low - a.high;
+        }
+        if (dx && dy) axes.push(dx > 0n ? {
+            dx,
+            dy
+        } : {
+            dx: -dx,
+            dy: -dy
+        });
+    }
+    if (axes.length < 8) return;
+    axes.sort((a, b)=>sign(a.dy * b.dx - b.dy * a.dx));
+    const axis = axes[axes.length >> 1], { dx, dy } = axis, norm = dx * dx + dy * dy;
+    const rows = edges.map((e)=>{
+        if (!e.circle) {
+            const a = dx * e.a.y - dy * e.a.x, b = dx * e.b.y - dy * e.b.x;
+            return {
+                e,
+                lo: min(a, b),
+                hi: max(a, b)
+            };
+        }
+        const { back, front } = arcOffsets(e, axis, norm);
+        const a = back ?? front, b = front ?? back;
+        return {
+            e,
+            lo: min(a.lo, b.lo) - 1n,
+            hi: max(a.hi, b.hi) + 1n
+        };
+    });
+    rows.sort((a, b)=>sign(a.lo - b.lo));
+    let budget = Math.min(arrangementSpanLimit, 16 * edges.length);
+    const siblings = new Map();
+    for(let i = 0; i < rows.length; i++){
+        const { e, hi } = rows[i];
+        for(let j = i + 1; j < rows.length && rows[j].lo <= hi; j++){
+            if (--budget < 0) return;
+            const f = rows[j].e;
+            if (!boxesMeet(e.box, f.box) || e.trim && e.trim.owner === f.trim?.owner) continue;
+            const later = e.ring > f.ring || e.ring === f.ring && e.index > f.index ? e : f;
+            const near = siblings.get(later) ?? [];
+            near.push(later === e ? f : e);
+            siblings.set(later, near);
+        }
+    }
+    return {
+        members: new Set(edges),
+        siblings,
+        cuts: [],
+        required: 0,
+        other: undefined
+    };
+}
 function networkBlocks(edges, bridges) {
     function split(block, axis) {
         if (block.length < bundleSize) return [];
@@ -1547,7 +1610,7 @@ function networkBlocks(edges, bridges) {
         }
         const bundle = lineBundle(block);
         if (bundle) {
-            const order = orderedLines(block, bundle.lines, bundle.x);
+            const order = obliqueStrips(block) ?? orderedLines(block, bundle.lines, bundle.x);
             if (order) {
                 ordered.push(order);
                 return;
@@ -1610,7 +1673,7 @@ function partition(edges, index, exponent, run, simple, open = false, copies) {
         ordered: []
     };
     const hubs = [
-        ...blocks.map((block)=>lineJunction(block, open ? bundleSize : 512) ?? circleJunction(block, active, tip) ?? separatedSupports(block)).filter((h)=>h !== undefined),
+        ...blocks.map((block)=>lineJunction(block, open ? bundleSize : 512) ?? circleJunction(block, active, tip) ?? (open ? obliqueStrips(block) : undefined) ?? separatedSupports(block)).filter((h)=>h !== undefined),
         ...ordered
     ];
     const local = new Map();
