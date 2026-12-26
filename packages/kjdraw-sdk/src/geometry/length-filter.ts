@@ -78,7 +78,7 @@ function factor(b: number, out: Pair) {
 // Renormalized addition of positive terms costs <2^10 u² per step.
 // With at most 2^20 terms, reserve 2^-65 of the total for all errors,
 // including rounding the final two interval endpoints.
-export function filteredLength(points: readonly Point2[], bulges: readonly number[], closed: boolean): number | undefined {
+export function filteredLength(points: readonly Point2[], bulges: readonly number[] | undefined, closed: boolean): number | undefined {
   const count = closed ? points.length : points.length - 1
   if (count > 2 ** 20) return undefined
   const ratio = { high: 1, low: 0 }
@@ -87,7 +87,7 @@ export function filteredLength(points: readonly Point2[], bulges: readonly numbe
   if (Math.abs(x) > 2 ** 90 || Math.abs(y) > 2 ** 90) return undefined
   for (let i = 0; i < count; i++) {
     const end = points[(i + 1) % points.length]!
-    const u = end[0], v = end[1], b = Math.abs(bulges[i]!)
+    const u = end[0], v = end[1], b = bulges ? Math.abs(bulges[i]!) : 0
     if (Math.abs(u) > 2 ** 90 || Math.abs(v) > 2 ** 90 ||
         !(b === 0 || (b >= 2 ** -48 && b <= 4096))) return undefined
     const dx = x - u, dy = y - v

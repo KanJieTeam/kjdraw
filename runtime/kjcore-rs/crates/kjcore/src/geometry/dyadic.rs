@@ -213,6 +213,45 @@ impl D {
         self.sq().cmp(target)
     }
 
+    // Return a lower square-root bound and its nonnegative width.
+    // The top 128 aligned bits determine the first 64 root bits:
+    // floor(sqrt(floor(x))) == floor(sqrt(x)). An exact lower
+    // endpoint has zero width, including an exact binary64 midpoint.
+    pub(super) fn length_root(&self, extra: i32) -> (Self, Self) {
+        debug_assert!(self.sign > 0);
+        let offset = (self.end() + 1).div_euclid(2) - 2;
+        let first = 2 * offset;
+        let mut head = 0u128;
+        for i in (first..first + 4).rev() {
+            head = (head << 32) | u128::from(self.word(i));
+        }
+        // Align by an even shift and restore its half on the root.
+        let shift = head.leading_zeros() & !1;
+        let tail = (u128::from(self.word(first - 1)) << 32) | u128::from(self.word(first - 2));
+        head = (head << shift) | (tail >> (64 - shift));
+        let mut bit = 32 * offset - (shift / 2) as i32;
+        let raw = head.isqrt() << bit.rem_euclid(32);
+        let mut lower = Self::new(
+            1,
+            bit.div_euclid(32),
+            vec![raw as u32, (raw >> 32) as u32, (raw >> 64) as u32],
+        );
+        let unit = |k: i32| Self::new(1, k.div_euclid(32), vec![1u32 << k.rem_euclid(32)]);
+        if lower.sq() == *self {
+            return (lower, Self::default());
+        }
+        for _ in 0..extra {
+            bit -= 1;
+            let candidate = lower.add(&unit(bit));
+            match candidate.cmp_square(self) {
+                Ordering::Less => lower = candidate,
+                Ordering::Equal => return (candidate, Self::default()),
+                Ordering::Greater => {}
+            }
+        }
+        (lower, unit(bit))
+    }
+
     // Approximate |self| as mantissa * 2^e with e a multiple of 32. Three
     // words supply at least 65 significant bits even for a one-bit top word.
     // Keep e separate so a large square does not overflow before sqrt.

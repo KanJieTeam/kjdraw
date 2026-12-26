@@ -35,17 +35,6 @@ export function bulgeSegmentMetrics(start, end, bulge = 0) {
         segmentArea
     };
 }
-function polylineLengthReference2(vertices, { closed = false } = {}) {
-    if (!Array.isArray(vertices) || vertices.length < 2) return 0;
-    let length = 0;
-    const count = closed ? vertices.length : vertices.length - 1;
-    for(let index = 0; index < count; index += 1){
-        const current = vertices[index];
-        const next = vertices[(index + 1) % vertices.length];
-        length += distance2(vertexPoint(current), vertexPoint(next));
-    }
-    return length;
-}
 export function polylineLength2(vertices, { closed = false } = {}) {
     if (!Array.isArray(vertices) || vertices.length < 2) return 0;
     if (vertices.some((vertex)=>vertexBulge(vertex) !== 0)) {
@@ -57,9 +46,7 @@ export function polylineLength2(vertices, { closed = false } = {}) {
         {
             closed
         }
-    ], ()=>polylineLengthReference2(vertices, {
-            closed
-        }));
+    ], ()=>bulgedLength(points, undefined, closed));
 }
 function exactPolygonArea(points) {
     let sum = 0n, scale = 0;

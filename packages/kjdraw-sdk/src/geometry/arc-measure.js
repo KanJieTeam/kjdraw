@@ -81,7 +81,7 @@ export function arcMeasurements(start, end, bulge) {
     throw new KJValidationError('Cannot certify the rounded arc measurements');
 }
 export function bulgedLength(points, bulges, closed) {
-    if (points.length >= 64) {
+    if (!bulges || points.length >= 64) {
         const fast = filteredLength(points, bulges, closed);
         if (fast !== undefined) return fast;
     }
@@ -108,7 +108,7 @@ export function bulgedLength(points, bulges, closed) {
             const dx = x - u, dy = y - v, square = dx * dx + dy * dy;
             x = u;
             y = v;
-            const b = Math.abs(bulges[i]);
+            const b = bulges ? Math.abs(bulges[i]) : 0;
             if (!Number.isFinite(b)) throw new KJValidationError('Expected a finite arc bulge');
             if (!square) continue;
             if (square !== previousSquare) {

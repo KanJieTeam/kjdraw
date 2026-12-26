@@ -84,8 +84,8 @@ export function arcMeasurements(start: Point2, end: Point2, bulge: number) {
 // A contour length must not discard a small arc each time it adds to a
 // long edge. Enclose sqrt(chord²) and length/chord separately on a
 // common fixed grid, sum products, then round only the total.
-export function bulgedLength(points: readonly Point2[], bulges: readonly number[], closed: boolean): number {
-  if (points.length >= 64) {
+export function bulgedLength(points: readonly Point2[], bulges: readonly number[] | undefined, closed: boolean): number {
+  if (!bulges || points.length >= 64) {
     const fast = filteredLength(points, bulges, closed)
     if (fast !== undefined) return fast
   }
@@ -113,7 +113,7 @@ export function bulgedLength(points: readonly Point2[], bulges: readonly number[
       const dx = x - u, dy = y - v, square = dx * dx + dy * dy
       x = u
       y = v
-      const b = Math.abs(bulges[i]!)
+      const b = bulges ? Math.abs(bulges[i]!) : 0
       if (!Number.isFinite(b)) throw new KJValidationError('Expected a finite arc bulge')
       if (!square) continue
       if (square !== previousSquare) {

@@ -1,5 +1,6 @@
 mod dyadic;
 mod filters;
+mod length;
 mod primitives;
 use dyadic::D;
 pub use primitives::{
@@ -303,15 +304,7 @@ pub fn polyline_length(points: &[Point2], closed: bool) -> Result<f64, GeometryE
     if points.len() < 2 {
         return Ok(0.0);
     }
-    let open_length: f64 = points
-        .windows(2)
-        .map(|pair| pair[0].distance(pair[1]))
-        .sum();
-    Ok(if closed {
-        open_length + points[points.len() - 1].distance(points[0])
-    } else {
-        open_length
-    })
+    length::length(points, closed)
 }
 
 // Exact fast path for a polyline whose binary coordinates fit one short

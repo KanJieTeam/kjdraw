@@ -996,6 +996,23 @@ rounding the parameter. Reconstructing a point from a rounded parameter
 can lose information. JS and the raw WASM distance API retain their
 respective thresholds for treating a short segment as degenerate.
 
+The [straight-path tests](../tests/precision-line-length.spec.mjs)
+cover the JS reference, the raw Rust/WASM function, the WASM adapter
+and the registered SDK backend. For example, appending two unit edges
+to a segment of length `2^53` must give `2^53 + 2` in either direction.
+Rounding each addition independently would lose both short edges.
+
+For straight paths, `polylineLength2` and Rust
+[`polyline_length`](../runtime/kjcore-rs/crates/kjcore/tests/path_length.rs)
+filter well-separated results using compensated differences, products,
+square roots and sums. When the final rounding is ambiguous, they
+recompute from the original binary64 vertices, bound the sum of the
+square roots and refine until both bounds round to the same value.
+The closing edge participates in the same sum. Unresolved bounds at
+the precision limit produce an error. A custom backend can still
+supply its own length implementation. The accuracy checks described
+here apply to the built-in implementations and finite results.
+
 This validation covers the listed predicates, constructions and
 measurement examples. Arc segment area still uses transcendental
 functions. The suite makes no claim about spline intersections, exact

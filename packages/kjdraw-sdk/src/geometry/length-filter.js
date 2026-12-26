@@ -65,7 +65,7 @@ export function filteredLength(points, bulges, closed) {
     if (Math.abs(x) > 2 ** 90 || Math.abs(y) > 2 ** 90) return undefined;
     for(let i = 0; i < count; i++){
         const end = points[(i + 1) % points.length];
-        const u = end[0], v = end[1], b = Math.abs(bulges[i]);
+        const u = end[0], v = end[1], b = bulges ? Math.abs(bulges[i]) : 0;
         if (Math.abs(u) > 2 ** 90 || Math.abs(v) > 2 ** 90 || !(b === 0 || b >= 2 ** -48 && b <= 4096)) return undefined;
         const dx = x - u, dy = y - v;
         const ex = addError(x, -u, dx), ey = addError(y, -v, dy);

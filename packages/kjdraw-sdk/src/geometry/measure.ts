@@ -92,21 +92,6 @@ export function bulgeSegmentMetrics(
   return { ...fields, segmentArea }
 }
 
-function polylineLengthReference2(
-  vertices: readonly PolylineVertex[],
-  { closed = false }: PolylineMeasureOptions = {},
-): number {
-  if (!Array.isArray(vertices) || vertices.length < 2) return 0
-  let length = 0
-  const count = closed ? vertices.length : vertices.length - 1
-  for (let index = 0; index < count; index += 1) {
-    const current = vertices[index]
-    const next = vertices[(index + 1) % vertices.length]
-    length += distance2(vertexPoint(current), vertexPoint(next))
-  }
-  return length
-}
-
 export function polylineLength2(
   vertices: readonly PolylineVertex[] | null | undefined,
   { closed = false }: PolylineMeasureOptions = {},
@@ -119,7 +104,7 @@ export function polylineLength2(
   return invokeGeometryBackend(
     'polylineLength2',
     [points, { closed }],
-    () => polylineLengthReference2(vertices, { closed }),
+    () => bulgedLength(points, undefined, closed),
   )
 }
 
