@@ -6,7 +6,7 @@ header, aside { background: var(--kj-surface) }
 .brand { font-weight: 750; font-size: 17px; text-decoration: none; color: inherit; margin-right: 12px }
 .spacer { flex: 1 }
 button, input { font: inherit; color: inherit; background: var(--kj-surface); border: 1px solid var(--kj-border); border-radius: var(--kj-radius); padding: 7px 11px }
-button { cursor: pointer; font-weight: 600 }
+button { cursor: pointer; font-weight: 600; touch-action: manipulation }
 button:hover:not(:disabled) { border-color: var(--kj-action) }
 button:disabled { cursor: default; opacity: .55 }
 .primary { background: var(--kj-action); border-color: var(--kj-action); color: white }
@@ -39,6 +39,11 @@ td button, td input { padding: 5px }
 [hidden] { display: none !important }
 @media(max-width: 800px) {
   body { height: auto }
+  aside { border-left: 0 }
+  #diff { touch-action: pan-y }
+  section #review { margin: 0; border-radius: 0 }
+  button, td button, input, td input { min-height: 40px }
+  input { font-size: 16px }
   main { display: block }
   #view { flex: auto; height: 47vh; min-height: 280px }
   header, .tools { padding: 8px; gap: 5px }
@@ -46,4 +51,24 @@ td button, td input { padding: 5px }
   header span:not(.spacer) { display: none }
   aside { padding: 14px }
   .fields { grid-template-columns: repeat(4,minmax(0,1fr)) }
+}
+
+@media(max-width: 520px) {
+  header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    grid-template-areas: "brand undo redo language" "save export export export";
+    gap: 6px;
+  }
+  header .spacer, .tools span[data-zh] { display: none }
+  .brand { grid-area: brand; margin: 0; gap: 5px; min-height: 40px }
+  #undo { grid-area: undo }
+  #redo { grid-area: redo }
+  #language { grid-area: language }
+  #kjd { grid-area: save }
+  #dxf { grid-area: export }
+  #view { height: clamp(240px, 76vw, 46svh); min-height: 240px }
+  #key { left: 6px; right: 6px; bottom: 6px; justify-content: center; font-size: 11px; gap: 6px }
+  td input { padding: 4px }
+  .scroll { max-height: min(320px, 50svh) }
 }

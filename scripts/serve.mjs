@@ -19,7 +19,10 @@ export const server = createServer(async (req, res) => {
     const target = resolve(root, `.${publicPath}`)
     const rel = relative(root, target)
     if (rel === '..' || rel.startsWith(`..${sep}`) || rel.split(sep).some(part => part.startsWith('.'))) { res.writeHead(403).end(); return }
-    const source = await readFile(target)
+    const starter = publicPath.match(/^\/examples\/starters\/(vanilla|react|vue)-browser\/(index\.html|starter\.js)$/)
+    const source = starter
+      ? Buffer.from(await (await import('../examples/starters/preview.mjs')).starterFile(starter[1], starter[2]))
+      : await readFile(target)
     res.writeHead(200, { 'Content-Length': source.length, 'Content-Type': mime[extname(target)] ?? 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache', 'Content-Security-Policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; frame-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'none'; frame-ancestors 'self'" })
     res.end(req.method === 'HEAD' ? undefined : source)
   } catch { res.writeHead(404).end('Not found') }

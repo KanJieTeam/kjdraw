@@ -32,7 +32,17 @@ const drawing = sdk.createDocument({ units: 'millimeter' })
 await applyPlateOperation(drawing, { kind: 'create', id: 'P1', width: 1200, height: 800, rows: 4, columns: 3, margin: 90, diameter: 24 })
 const session = new KJAgentToolSession(sdk, drawing)
 const canvas = byId('drawing')
-const renderer = new KJCanvasRenderer(canvas, { theme: 'dark', grid: false, padding: 52 })
+const renderer = new KJCanvasRenderer(canvas, {
+  theme: 'dark', grid: false, padding: matchMedia('(max-width: 520px)').matches ? 20 : 52,
+})
+const stacked = matchMedia('(max-width: 800px)')
+function placeReview() {
+  const review = byId('review')
+  if (stacked.matches) byId('status').after(review)
+  else byId('diameter').after(review)
+}
+stacked.addEventListener('change', placeReview)
+placeReview()
 const params = byId('parameters')
 let before, pending, comparing = false, busy = false, drag, depth = 0
 const plate = () => readPlate(drawing, 'P1')
@@ -61,6 +71,7 @@ async function run(task) {
     else if (zh && /overlap or touch/.test(text)) status('孔位重叠或相切，请增加间距。')
     else if (zh && /visible change/.test(text)) status('参数没有变化。')
     else status(text)
+    byId('status').scrollIntoView({ block: 'nearest' })
   }
   finally { busy = false; buttons() }
 }
@@ -130,7 +141,11 @@ async function propose(change) {
   byId('review').hidden = false
   paint()
   status(t('Review the highlighted changes. The original is unchanged.', '请核对高亮修改。原图尚未变更。'))
-  byId('review').scrollIntoView({ block: 'nearest' })
+  const review = byId('review')
+  if (stacked.matches && byId('view').getBoundingClientRect().top < 0) {
+    byId('view').scrollIntoView({ block: 'start' })
+  }
+  review.scrollIntoView({ block: 'nearest' })
 }
 byId('approve').onclick = () => run(async () => {
   const original = drawing.fork(), proposal = pending
@@ -194,21 +209,38 @@ function locationOnDrawing(event) {
 canvas.onpointerdown = event => {
   if (busy || drag || event.button !== 0) return
   const [x, y] = locationOnDrawing(event)
-  const hole = plate().holes.find(h => Math.hypot(h.x - x, h.y - y) <= Math.max(10 / renderer.camera.scale, h.diameter / 2))
+  // A finger can cover multiple holes on a fitted drawing. Keep the
+  // nearest hole under the original grip instead of snapping its center.
+  const radius = (event.pointerType === 'touch' ? 20 : 12) / renderer.camera.scale
+  let hole, distance = Infinity
+  for (const candidate of plate().holes) {
+    const d = Math.hypot(candidate.x - x, candidate.y - y)
+    if (d < distance && d <= Math.max(radius, candidate.diameter / 2)) {
+      hole = candidate
+      distance = d
+    }
+  }
   if (!hole) return
-  drag = { pointer: event.pointerId, hole }
+  drag = { pointer: event.pointerId, hole, start: [event.clientX, event.clientY], grip: [x - hole.x, y - hole.y] }
   canvas.setPointerCapture(event.pointerId)
+}
+function draggedPoint(event) {
+  return locationOnDrawing(event).map((x, i) => Math.round(x - drag.grip[i]))
 }
 canvas.onpointermove = event => {
   if (drag?.pointer !== event.pointerId) return
-  const [x, y] = locationOnDrawing(event).map(Math.round)
+  const [x, y] = draggedPoint(event)
   status('#' + drag.hole.hole + '   X ' + x + '   Y ' + y + ' mm')
 }
 canvas.onpointerup = event => {
   if (drag?.pointer !== event.pointerId) return
-  const { hole } = drag
+  const { hole, start } = drag
+  const [x, y] = draggedPoint(event)
   drag = null
-  const [x, y] = locationOnDrawing(event).map(Math.round)
+  if (Math.hypot(event.clientX - start[0], event.clientY - start[1]) < 3) {
+    status(t('Drag a hole to preview a move.', '拖动孔位预览修改。'))
+    return
+  }
   run(() => propose({ kind: 'moveHole', hole: hole.hole, x, y }))
 }
 canvas.onlostpointercapture = () => { drag = null }

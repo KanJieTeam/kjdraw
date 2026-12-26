@@ -11,8 +11,11 @@ const App = defineComponent({
       editor.value?.fit()
     }
     return () => h('main', [
-      h('button', { onClick: () => void createCircle() }, 'Create 5 mm circle'),
-      h(KJDraw, { ref: editor, document: 'blank', style: { height: '720px' } }),
+      h('header', { class: 'starter' }, [
+        'Vue starter',
+        h('button', { onClick: () => void createCircle() }, 'Create 5 mm circle'),
+      ]),
+      h(KJDraw, { ref: editor, document: 'blank' }),
     ])
   },
 })

@@ -1,0 +1,6 @@
+body { margin: 0 }
+.kjwb { box-sizing: border-box }
+:is(#app, #root) > main { height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto minmax(480px, 1fr) }
+.starter { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; font: 600 14px/1.4 system-ui, sans-serif; color: #202936; background: #f6f7f9 }
+.starter button { min-height: 40px; padding: 6px 12px; border: 0; border-radius: 6px; color: white; background: #2863df; font: inherit; cursor: pointer }
+.starter button:focus-visible { outline: 2px solid #202936; outline-offset: 2px }

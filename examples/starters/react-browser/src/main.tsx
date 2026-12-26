@@ -10,7 +10,13 @@ function App() {
     })
     editor.current?.fit()
   }
-  return <main><button onClick={() => void createCircle()}>Create 5 mm circle</button><KJDraw ref={editor} document="blank" style={{ height: 720 }} /></main>
+  return <main>
+    <header className="starter">
+      React starter
+      <button onClick={() => void createCircle()}>Create 5 mm circle</button>
+    </header>
+    <KJDraw ref={editor} document="blank" />
+  </main>
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)
