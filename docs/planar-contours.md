@@ -1,9 +1,9 @@
 # Native planar contour operations
 
-This source feature adds closed line/arc contour offsets and two-region union,
-intersection and difference. It is tracked in [Issue #8](https://github.com/KanJieTeam/kjdraw/issues/8).
-It requires the contour WASM asset included with this source build; an older npm
-release does not include these APIs.
+KJDraw 1.2.0 exposes the contour APIs through `@kanjieteam/kjdraw/planar-contours`.
+The npm package includes the WebAssembly kernel. It supports offsets of closed
+line and arc contours, plus union, intersection and difference of two regions.
+See [Issue #8](https://github.com/KanJieTeam/kjdraw/issues/8) for the original request.
 
 The kernel uses pinned Cavalier Contours Rust types and offset routines.
 Circular segments remain native DXF bulges. Boolean results may now

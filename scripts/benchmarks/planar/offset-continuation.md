@@ -18,9 +18,12 @@ For example, take two disks of radius 2 centered at (−3, 0) and (3, 0). A dila
 
 ## Reproduction
 
+The replay uses 10 fixed shapes and 28 seeded shapes. Two origins, two windings and seven four-step paths give 1,064 sequences. It stops on the first refusal, unexpected arc incidence or empty output. Shared endpoints still need separate checks.
+
 Use Node 22 or later and a built contour WASM. All fixtures are synthetic.
 
 ```sh
+node scripts/benchmarks/planar/offset-replay.mjs
 node --test scripts/benchmarks/planar/offset-*.test.mjs packages/kjdraw-sdk/test/contour-wasm-artifact.test.mjs
 cargo test --locked --manifest-path runtime/kjcore-rs/Cargo.toml -p kjcontour-wasm
 ```
