@@ -824,6 +824,9 @@ fn simple(
     level: &mut u8,
     origin: [f64; 2],
 ) -> Result<Rings, String> {
+    if let Some(result) = freeform::pair(input, distance, eps, origin, level) {
+        return result;
+    }
     if distance < 0. && input.len() >= 2 {
         if let Some(band) =
             arc_chain::junction::band(input, -distance, eps, origin, level, |level| {

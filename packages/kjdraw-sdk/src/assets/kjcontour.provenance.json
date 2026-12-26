@@ -40,7 +40,7 @@
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement.rs": "949ade8b2bb225cc26328f2a950a80b4373f9d55c31b488e6a1bc2be98a5865e",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement_span.rs": "0f5241f3f6770795b48057334cf92e25a82b3dda0f0e231690eacac8c13c97cc",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement_events.rs": "cf5b941b4c587a6d7e497e092e683cc9074cfc9013371a9011826c4aa425e1d3",
-    "runtime/kjcore-rs/crates/kjcontour-wasm/src/neck.rs": "d65e6c860307a0fd22e4936359042261434b295f17be4ff0c8dbd154595606f7",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/neck.rs": "87b71f837bbf458ec97add99cd2dbf597c005be50d83c319008778708fbd502e",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/chord.rs": "6a2a89bb47ef79e674878a223f727384360f717a6167a67461c3c5f54ffdd88d",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/disks.rs": "e16cd569738e17327b6ad26c9f176bc6ccbdd9692e04784def255d9abc2a2726",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/disk_clip.rs": "5793172fe328aa6baeba4a2b5a94936d2bd446bb196017a5ffa642d8fdb3b404",
@@ -52,16 +52,17 @@
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_depth/grid.rs": "0458287202ade7b88c30295a225eebeb009c490339829010dd8b1ea38b54aa72",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_depth/oblique.rs": "28ebc9182118cd3b7bf85d9df9980c1fdd701e81d55d45899c8ac9dc00e50dd7",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_depth/grid/slide.rs": "5b828a9f40c03460bf97e85091efafd2c37eacf63c462e052d0b9a8151336c25",
-    "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard.rs": "3ac439a1058822898e839b2910770388f2be4e7df787ad1da9c29dfc450d473f",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard.rs": "4d8f977f57c569ae6de7f31cf6595b1110f864d4b6769bb5e6ebb090cfcb3351",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_cuts.rs": "c9f9f9278736f7d9445d918befe50471d5505faedb46f44a2949f6d52f9569de",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_rect.rs": "79eafe269d74090810a66751b790530617ef695aed6a7ceb37ad7694097b2b98",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard/throat.rs": "b3372636b026d867a08f55027bed3071911a5bd6f0c86cd0a77b4d22a2a3111b",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard/arc_chain.rs": "2e4e99485ef1759c0f33dc8a7bc5f7fbc09221f7cce101f55b65e3bfacda7e7a",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard/junction.rs": "9e102975516330ef2a57e880b7dcce65e9532e57835ff8fac0fbc0cf56ebe8cc",
-    "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard/freeform.rs": "2874e5b2b4d96a5c21e3239481a48a79f70db4db8824f7fcbb149a0b5a83b7d6",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard/freeform.rs": "cd85708814f290d9d2aebe71995d3011664e7a48d258f5ca96b88f43e27284ed",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard/freeform/facing.rs": "59bdf7024a6fc5f200d1fb05b268cef1874466dd765c7c52b67afc6c6c9bb832",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/writeback.rs": "350901c132e688d7257670027f072d75f7d67b23561b0f64032ea033918e436a",
-    "scripts/build-contour-wasm.mjs": "6faef061e37ba69cc34e2c5879fa972b9957a77a0b5fcfb79ea43644478f43b5"
+    "scripts/build-contour-wasm.mjs": "7fe299e4199be586865e8a54253f3b98364480fe8b9ca3f1fbe9b41760776dd2"
   },
   "licensesSha256": "b50533042045984033d7e201333ca47f32181145d5da814166fccfb59aa92f1d",
-  "sha256": "e85a71911a33eb370b3cd8c69f4d151f08e185677aee46aecfaf2a3a9252dd09"
+  "sha256": "365ea7454c02b419a20147ab4a5bdb23760da180fad48f83aa1ebc76e63a338b"
 }

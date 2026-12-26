@@ -6,6 +6,9 @@ use super::{
 use crate::arrangement_events::{events_with_level, neck::clearance};
 use std::collections::BTreeMap;
 
+mod facing;
+pub(super) use facing::pair;
+
 type Point = [f64; 2];
 fn length(a: Point, b: Point) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])

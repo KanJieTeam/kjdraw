@@ -77,6 +77,7 @@ const sourcePaths = [
   'runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard/arc_chain.rs',
   'runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard/junction.rs',
   'runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard/freeform.rs',
+  'runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard/freeform/facing.rs',
   'runtime/kjcore-rs/crates/kjcontour-wasm/src/writeback.rs',
   'scripts/build-contour-wasm.mjs',
 ]
