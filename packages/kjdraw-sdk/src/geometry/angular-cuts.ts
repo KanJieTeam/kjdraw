@@ -24,6 +24,8 @@ const phaseOf=(radians:number,degrees?:number)=>
 const mod=(x: bigint)=>(x%turn+turn)%turn
 const xOf=(p: Point): Value=>({a:p.x,b:p.u,r:p.r,w:p.w})
 
+export const normalizedArcPhase = (radians: number, degrees?: number) => mod(phaseOf(radians,degrees))
+
 type Enclosure = {phase: bigint; bits: number; low: Value; high: Value}
 export type Trim = {owner: AngularCuts; start: Point; end: Point; index: number; fromPhase: bigint; toPhase: bigint}
 export class RefineAngle extends Error {
@@ -59,7 +61,7 @@ export class AngularCuts {
   split(source:number, startAngle:number, endAngle:number, clockwise:boolean,
       startDegrees?:number, endDegrees?:number): Trim[] {
     const {x,y,radius}=this
-    const start=mod(phaseOf(startAngle,startDegrees)), end=mod(phaseOf(endAngle,endDegrees))
+    const start=normalizedArcPhase(startAngle,startDegrees), end=normalizedArcPhase(endAngle,endDegrees)
     if (start===end) {
       const reason='ARC requires a nonzero partial sweep'
       throw new KJValidationError(reason,{status:'refused',code:'invalid_input',reason})

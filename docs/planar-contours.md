@@ -1095,3 +1095,15 @@ software rewriting the emitted numbers. A refusal concerns this fixed
 support and endpoint policy. It does not prove that an alternative
 drawing representation is impossible. Densely intersecting support
 families can still require quadratic work.
+
+### Selected objects in a transform
+
+A quarter turn expressed as an exact SDK quadrant maps the axes to axes.
+Nearby angles are not snapped. For transforms of a selection, KJDraw
+checks contact changes among supported positive-Z arcs and circles and
+coplanar lines within the same owner. A radius-one circle tangent to a
+line can lose the contact when both are rotated and rounded to binary64.
+The command refuses a detected change before committing the selection.
+This does not test contact with objects outside the selection, arbitrary
+3D entities or every polyline segment. See the [transform regression
+cases](../tests/precision-arc-contact-transform.spec.mjs).

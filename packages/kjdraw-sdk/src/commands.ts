@@ -1,4 +1,5 @@
 import { KJRegistrationError, KJValidationError } from './errors.js'
+import { checkCircleTransforms } from './geometry/transform-contact.js'
 import { retireArcTips, withArcTips } from './geometry/arc-transform.js'
 import { validatePlotSettings } from './plot-settings.js'
 import type { KJDxfPlotSettings } from './plot-settings.js'
@@ -2838,6 +2839,9 @@ function moveMatrix(args: KJCommandArguments): AffineMatrix3 {
 }
 
 function commandAngle(args: KJCommandArguments): number {
+  if (args.angleDegrees != null && Number(args.angleDegrees) % 90 === 0) {
+    return (Number(args.angleDegrees) % 360) / 90 * (Math.PI / 2)
+  }
   const value = args.angleDegrees == null ? Number(args.angle ?? 0) : Number(args.angleDegrees) * Math.PI / 180
   if (!Number.isFinite(value)) throw new KJValidationError('Rotation angle must be finite')
   return value
@@ -2849,6 +2853,7 @@ function transformExisting({ document, transaction }: KJCommandContext, args: KJ
     const entity = requiredEntity(document, id)
     return !entity.payload.parentInsertId || !selected.has(entity.payload.parentInsertId)
   }).flatMap(id => transaction.transformEntity(id, matrix))
+  checkCircleTransforms(transformed, i => requiredEntity(document, transformed[i]!.id), matrix)
   refreshAssociativeDimensions(transaction, transformed.map(entity => entity.id))
   return transformed
 }
@@ -2923,6 +2928,7 @@ function copyEntities({ document, transaction }: KJCommandContext, args: KJComma
     const sequence = transaction.createObject({ kind: 'custom', type: 'SEQEND', ownerId: copied.id, payload: clone(end.payload) as KJObjectPayload, extension: clone(end.extension) as NonNullable<KJObjectSpec['extension']>, source: { copiedFromId: end.id, copiedFromHandle: end.handle } })
     return transaction.updateObject(copied.id, { payload: { attributeIds, sequenceEndId: sequence.id } })
   })
+  if (!args.payloadPatch && args.ownerId == null) checkCircleTransforms(copies, i => requiredEntity(document, sourceIds[i]!), matrix)
   const replacements = new Map(sourceIds.map((id, index) => [id, copies[index]!.id]))
   const retargeted = copies.map((copy, index) => {
     const source = requiredEntity(document, sourceIds[index]!)

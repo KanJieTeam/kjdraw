@@ -1,5 +1,6 @@
 // Generated from commands.ts by scripts/build-typescript.mjs. Do not edit directly.
 import { KJRegistrationError, KJValidationError } from './errors.js';
+import { checkCircleTransforms } from './geometry/transform-contact.js';
 import { retireArcTips, withArcTips } from './geometry/arc-transform.js';
 import { validatePlotSettings } from './plot-settings.js';
 import { paperLimitsFromPlotSettings } from './layout-geometry.js';
@@ -4984,6 +4985,9 @@ function moveMatrix(args) {
     return translation3(dx, dy);
 }
 function commandAngle(args) {
+    if (args.angleDegrees != null && Number(args.angleDegrees) % 90 === 0) {
+        return Number(args.angleDegrees) % 360 / 90 * (Math.PI / 2);
+    }
     const value = args.angleDegrees == null ? Number(args.angle ?? 0) : Number(args.angleDegrees) * Math.PI / 180;
     if (!Number.isFinite(value)) throw new KJValidationError('Rotation angle must be finite');
     return value;
@@ -4996,6 +5000,7 @@ function transformExisting({ document, transaction }, args, matrix) {
         const entity = requiredEntity(document, id);
         return !entity.payload.parentInsertId || !selected.has(entity.payload.parentInsertId);
     }).flatMap((id)=>transaction.transformEntity(id, matrix));
+    checkCircleTransforms(transformed, (i)=>requiredEntity(document, transformed[i].id), matrix);
     refreshAssociativeDimensions(transaction, transformed.map((entity)=>entity.id));
     return transformed;
 }
@@ -5113,6 +5118,7 @@ function copyEntities({ document, transaction }, args, matrix, command) {
             }
         });
     });
+    if (!args.payloadPatch && args.ownerId == null) checkCircleTransforms(copies, (i)=>requiredEntity(document, sourceIds[i]), matrix);
     const replacements = new Map(sourceIds.map((id, index)=>[
             id,
             copies[index].id

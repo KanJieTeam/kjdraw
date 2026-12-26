@@ -43,14 +43,51 @@ export const scale3 = (sx, sy = sx)=>[
         0,
         0
     ];
-export const rotation3 = (angle)=>[
-        Math.cos(angle),
-        Math.sin(angle),
-        -Math.sin(angle),
-        Math.cos(angle),
-        0,
-        0
-    ];
+export function rotation3(angle) {
+    switch(angle % (2 * Math.PI)){
+        case 0:
+            return identity3();
+        case Math.PI / 2:
+        case -3 * Math.PI / 2:
+            return [
+                0,
+                1,
+                -1,
+                0,
+                0,
+                0
+            ];
+        case Math.PI:
+        case -Math.PI:
+            return [
+                -1,
+                0,
+                0,
+                -1,
+                0,
+                0
+            ];
+        case -Math.PI / 2:
+        case 3 * Math.PI / 2:
+            return [
+                0,
+                -1,
+                1,
+                0,
+                0,
+                0
+            ];
+        default:
+            return [
+                Math.cos(angle),
+                Math.sin(angle),
+                -Math.sin(angle),
+                Math.cos(angle),
+                0,
+                0
+            ];
+    }
+}
 export function multiply3(left, right) {
     const [a1, b1, c1, d1, e1, f1] = matrix3(left);
     const [a2, b2, c2, d2, e2, f2] = matrix3(right);

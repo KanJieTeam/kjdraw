@@ -26,9 +26,17 @@ export function matrix3(value: AffineMatrix3Input = [1, 0, 0, 1, 0, 0]): AffineM
 export const identity3 = (): AffineMatrix3 => [1, 0, 0, 1, 0, 0]
 export const translation3 = (dx: number, dy: number): AffineMatrix3 => [1, 0, 0, 1, Number(dx), Number(dy)]
 export const scale3 = (sx: number, sy: number = sx): AffineMatrix3 => [Number(sx), 0, 0, Number(sy), 0, 0]
-export const rotation3 = (angle: number): AffineMatrix3 => [
-  Math.cos(angle), Math.sin(angle), -Math.sin(angle), Math.cos(angle), 0, 0,
-]
+export function rotation3(angle: number): AffineMatrix3 {
+  // Exact quadrants of the SDK turn must map the two axes to axes.
+  // cos(PI/2) alone opens a gap between externally tangent circles.
+  switch (angle % (2 * Math.PI)) {
+    case 0: return identity3()
+    case Math.PI / 2: case -3 * Math.PI / 2: return [0, 1, -1, 0, 0, 0]
+    case Math.PI: case -Math.PI: return [-1, 0, 0, -1, 0, 0]
+    case -Math.PI / 2: case 3 * Math.PI / 2: return [0, -1, 1, 0, 0, 0]
+    default: return [Math.cos(angle), Math.sin(angle), -Math.sin(angle), Math.cos(angle), 0, 0]
+  }
+}
 
 export function multiply3(left: AffineMatrix3Input, right: AffineMatrix3Input): AffineMatrix3 {
   const [a1, b1, c1, d1, e1, f1] = matrix3(left)

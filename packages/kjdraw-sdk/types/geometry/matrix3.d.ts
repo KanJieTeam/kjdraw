@@ -8,7 +8,7 @@ export declare function matrix3(value?: AffineMatrix3Input): AffineMatrix3;
 export declare const identity3: () => AffineMatrix3;
 export declare const translation3: (dx: number, dy: number) => AffineMatrix3;
 export declare const scale3: (sx: number, sy?: number) => AffineMatrix3;
-export declare const rotation3: (angle: number) => AffineMatrix3;
+export declare function rotation3(angle: number): AffineMatrix3;
 export declare function multiply3(left: AffineMatrix3Input, right: AffineMatrix3Input): AffineMatrix3;
 export declare function aroundPoint3(transform: AffineMatrix3Input, center: Point2Input): AffineMatrix3;
 export declare const rotationAround3: (angle: number, center?: Point2Input) => AffineMatrix3;

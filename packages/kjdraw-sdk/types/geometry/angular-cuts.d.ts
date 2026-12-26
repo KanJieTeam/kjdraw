@@ -1,4 +1,5 @@
 import { type Point } from './arc-certificate.js';
+export declare const normalizedArcPhase: (radians: number, degrees?: number) => bigint;
 export type Trim = {
     owner: AngularCuts;
     start: Point;

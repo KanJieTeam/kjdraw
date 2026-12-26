@@ -26,6 +26,7 @@ const xOf = (p)=>({
         r: p.r,
         w: p.w
     });
+export const normalizedArcPhase = (radians, degrees)=>mod(phaseOf(radians, degrees));
 export class RefineAngle extends Error {
     group;
     bits;
@@ -66,7 +67,7 @@ export class AngularCuts {
     }
     split(source, startAngle, endAngle, clockwise, startDegrees, endDegrees) {
         const { x, y, radius } = this;
-        const start = mod(phaseOf(startAngle, startDegrees)), end = mod(phaseOf(endAngle, endDegrees));
+        const start = normalizedArcPhase(startAngle, startDegrees), end = normalizedArcPhase(endAngle, endDegrees);
         if (start === end) {
             const reason = 'ARC requires a nonzero partial sweep';
             throw new KJValidationError(reason, {
