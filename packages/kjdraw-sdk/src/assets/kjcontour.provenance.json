@@ -36,7 +36,7 @@
     "runtime/kjcore-rs/Cargo.toml": "0c9f4153046f58412cdb4e64e1d490859708df8498309ac09e4c8e5737c4b6c5",
     "runtime/kjcore-rs/Cargo.lock": "4459741374534bbb1e06beb0f51f96167b442fea290d354a0aa948b614dab074",
     "runtime/kjcore-rs/crates/kjcontour-wasm/Cargo.toml": "ef64300834b534b308527df2d486ae8cc4b747ce00002dab25c81b55179ddb02",
-    "runtime/kjcore-rs/crates/kjcontour-wasm/src/lib.rs": "284b317f87b9d8e727797e482701204eb3dd4bf9984bc11b53ee76bee9cc397e",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/lib.rs": "6f07c229aee2e32fe8646974538f70942cf0f8567c9821e290f2d5c9f5ce1d7d",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement.rs": "949ade8b2bb225cc26328f2a950a80b4373f9d55c31b488e6a1bc2be98a5865e",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement_span.rs": "0f5241f3f6770795b48057334cf92e25a82b3dda0f0e231690eacac8c13c97cc",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/arrangement_events.rs": "cf5b941b4c587a6d7e497e092e683cc9074cfc9013371a9011826c4aa425e1d3",
@@ -47,20 +47,21 @@
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/localization.rs": "6c2eed2a2ed98f63d9979dbacc08459128b043720f8395de81cdc686c0a84475",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/orthogonal.rs": "6484af3e560aaa934ce112aa9f46facce26b413c11e3995e29c13e89f7ec500e",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/disk_separation.rs": "21d8de0782215d6ab648f0b3d76bfbe9e29854915b88603ab9c7fcbcb4161991",
-    "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_side.rs": "f7720e93afa3c775d4587525bccef2f0787cad8d1f041af31aab1fb1324e2d26",
-    "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_depth.rs": "710209e23dbf939cff95c6b8157d8e5e6df10e7cfd6760328882920f3127ce02",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_side.rs": "2a171211a44d5f1133fa93a28168aa177f13731eff4323d4ee3baa3e0bdec56c",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_depth.rs": "93846db6ee0f0d554ae256ed386375c9915b84061d8601d5543b69bb4ab6ab64",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_depth/grid.rs": "0458287202ade7b88c30295a225eebeb009c490339829010dd8b1ea38b54aa72",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_depth/oblique.rs": "28ebc9182118cd3b7bf85d9df9980c1fdd701e81d55d45899c8ac9dc00e50dd7",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_depth/grid/slide.rs": "5b828a9f40c03460bf97e85091efafd2c37eacf63c462e052d0b9a8151336c25",
-    "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard.rs": "992daceadbbce154c5ab7bea5ac5c4dcc92f14093319306e7f05e47c77bb07ed",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard.rs": "29008b35561d8d70859d13ebd601fe00cfdcf2e6d24c2d569059c5f158b80e79",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_cuts.rs": "c9f9f9278736f7d9445d918befe50471d5505faedb46f44a2949f6d52f9569de",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_rect.rs": "79eafe269d74090810a66751b790530617ef695aed6a7ceb37ad7694097b2b98",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard/throat.rs": "b3372636b026d867a08f55027bed3071911a5bd6f0c86cd0a77b4d22a2a3111b",
-    "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard/arc_chain.rs": "3f6bb34c95e840c925ea939afb86d5b90dadcd93140386b5ffc460a35a3740b9",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard/arc_chain.rs": "586ec997211d80e52efeb75aac8cc5ebe90842b90c18e0f76a9364602fde46a5",
+    "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard/junction.rs": "8b1686b019e2abc34040d53b1cafae0afb548f1e7a2d8e6582fc219388b6df09",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/offset_guard/freeform.rs": "2874e5b2b4d96a5c21e3239481a48a79f70db4db8824f7fcbb149a0b5a83b7d6",
     "runtime/kjcore-rs/crates/kjcontour-wasm/src/writeback.rs": "350901c132e688d7257670027f072d75f7d67b23561b0f64032ea033918e436a",
-    "scripts/build-contour-wasm.mjs": "9f94ae911003649050c16c6b0d7a578cecd18d4fe0f7685225291b9ce278f582"
+    "scripts/build-contour-wasm.mjs": "6faef061e37ba69cc34e2c5879fa972b9957a77a0b5fcfb79ea43644478f43b5"
   },
   "licensesSha256": "b50533042045984033d7e201333ca47f32181145d5da814166fccfb59aa92f1d",
-  "sha256": "fe62dbcf60b507f5c502502a097573480ba5185858844d269df14f11aaf26f93"
+  "sha256": "8f6aeda8bafdca47ab37572abdd9e431ddd4521d0302795800595cfe6c519bed"
 }

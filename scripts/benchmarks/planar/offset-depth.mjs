@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto'
 import {readFileSync,writeFileSync} from 'node:fs'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {measuredArea,projection} from './identities.mjs'
+import {extraJoinContacts} from './offset-chain-audit.mjs'
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 const tolerance = 1e-7
@@ -21,6 +22,7 @@ export function fixtures() {
 
 export function check(f,step,out) {
   const {rings,area} = f.expected[step]
+  if (f.family === 'chain') assert.deepEqual(extraJoinContacts(out.contours), [], 'extra arc or line return contact')
   assert.equal(out.contours.length,rings.length,'ring count')
   // GEOS approximates circular parts with chords. Its comparison threshold
   // is explicit and separate from the unchanged WASM request tolerance.

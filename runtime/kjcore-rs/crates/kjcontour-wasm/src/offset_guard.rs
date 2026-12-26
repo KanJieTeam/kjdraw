@@ -827,7 +827,16 @@ fn simple(
     if let Some(result) = freeform::priority(input, -distance, eps, origin, level) {
         return result;
     }
-    let baseline = simple_raw(input, distance, eps, level, origin);
+    let baseline = simple_raw(input, distance, eps, level, origin, false);
+    // Only retry failed side contacts. Leave every successful construction
+    // untouched, including its precision accounting and choice of frame.
+    if baseline.is_err() && (2..=3).contains(&input.len()) {
+        let mut retry_level = *level;
+        if let Ok(rings) = simple_raw(input, distance, eps, &mut retry_level, origin, true) {
+            *level = retry_level;
+            return Ok(rings);
+        }
+    }
     freeform::recover(input, -distance, eps, origin, level, baseline)
 }
 
@@ -837,19 +846,33 @@ fn simple_raw(
     eps: f64,
     level: &mut u8,
     origin: [f64; 2],
+    keep_frame: bool,
 ) -> Result<Rings, String> {
-    if let Some(rings) = super::offset_side::erode(input, distance, level, |p, d, level| {
-        simple(p, d, eps, level, origin)
-    }) {
+    let child = |p: &[Polyline], d: f64, level: &mut u8| {
+        if keep_frame && d > 0. {
+            // A separately centred front could need a rounded translation
+            // before union. Rebuild it directly in the checked common frame.
+            // A recursive call handles strictly fewer input contours.
+            simple_raw(p, d, eps, level, origin, true)
+        } else {
+            simple(p, d, eps, level, origin)
+        }
+    };
+    if let Some(rings) = super::offset_side::erode(input, distance, level, keep_frame, child) {
         verify(input, &rings, distance, eps)?;
         return Ok(rings);
     }
-    if let Some(result) = super::offset_side::expand(input, distance, eps, level, |p, level| {
-        simple(p, distance, eps, level, origin)
-    }) {
+    if let Some(result) =
+        super::offset_side::expand(input, distance, eps, level, keep_frame, |p, level| {
+            child(p, distance, level)
+        })
+    {
         let output = result?;
         verify(input, &output, distance, eps)?;
         return Ok(output);
+    }
+    if keep_frame && input.len() > 1 {
+        return Err("No independently verified pair of expanding fronts".into());
     }
     if let Some(result) = super::offset_rect::erode(input, -distance, level) {
         let rings = result?;
@@ -877,7 +900,7 @@ fn simple_raw(
     }
     let mut surviving_inset = false;
     if distance < 0. && input.len() == 1 {
-        if let Some(rings) = arc_chain::erode(&input[0], -distance, eps, origin) {
+        if let Some(rings) = arc_chain::erode(&input[0], -distance, eps, origin, level) {
             *level = (*level).max(3);
             if verify(input, &rings, distance, eps).is_ok() {
                 return Ok(rings);
@@ -997,7 +1020,14 @@ fn simple_raw(
         *level = (*level).max(4);
         boundary
     } else if factor == 1.0 {
-        offset_regions(input, distance, clip_eps, local_orientation, level)?
+        offset_regions(
+            input,
+            distance,
+            clip_eps,
+            local_orientation,
+            keep_frame,
+            level,
+        )?
     } else {
         let mut normalized = input.to_vec();
         for ring in &mut normalized {
@@ -1008,6 +1038,7 @@ fn simple_raw(
             distance * factor,
             clip_eps * factor,
             local_orientation,
+            keep_frame,
             level,
         )?;
         for (ring, _, used) in &mut rings {
@@ -3256,6 +3287,76 @@ fn verify(
         }
     }
     Ok(())
+}
+
+// Back-to-back round joins can acquire a second crossing within
+// one ulp of their shared tip. Test the actual written coordinates,
+// including the closing pair. Convex fillets can cross too, e.g. two
+// adjacent quadrants with tan(pi/8) rounded up. In either direction
+// only accept a tiny reduction if the exact event test certifies it.
+pub(super) fn protect(ring: &mut Polyline, level: &mut u8) -> Result<f64, String> {
+    let n = ring.vertex_count();
+    if n < 3 {
+        return Ok(0.);
+    }
+    let mut cost = 0.;
+    for i in 0..n {
+        let j = (i + 1) % n;
+        let a = ring.at(i);
+        let b = ring.at(j);
+        // A straight return can cross the preceding quadrant too.
+        if (a.bulge == 0. && b.bulge == 0.)
+            || (a.bulge != 0. && b.bulge != 0. && a.bulge.signum() != b.bulge.signum())
+        {
+            continue;
+        }
+        let c = ring.at((j + 1) % n);
+        let clean = |a, b: PlineVertex, level: &mut u8| {
+            matches!(
+                crate::arrangement_events::events_with_level(a, b, b, c, level),
+                Ok(roots) if roots.as_slice() == [[b.x, b.y]]
+            )
+        };
+        if clean(a, b, level) {
+            continue;
+        }
+        if a.bulge.abs() > 1. || b.bulge.abs() > 1. {
+            return Err("World writeback produced a self-intersection".into());
+        }
+        let shrink = 1. - 16. * f64::EPSILON;
+        let mut left = a.bulge * shrink;
+        let mut right = b.bulge * shrink;
+        // A distant-grid chord can rotate by more than a few ulps.
+        // Bound its tangent against the straight return in world space.
+        if a.bulge == 0. || b.bulge == 0. {
+            let (m, line, arc) = if a.bulge == 0. {
+                (c, a, &mut right)
+            } else {
+                (a, c, &mut left)
+            };
+            let dx = m.x - b.x;
+            let dy = m.y - b.y;
+            let u = line.x - b.x;
+            let v = line.y - b.y;
+            let x = (dx * u + dy * v).abs();
+            let y = (dx * v - dy * u).abs();
+            let bound = shrink * y / (x + x.hypot(y));
+            if bound > 0. && bound < arc.abs() {
+                *arc = bound.copysign(*arc);
+            }
+        }
+        ring.set(i, a.x, a.y, left);
+        ring.set(j, b.x, b.y, right);
+        cost += (a.x - b.x).hypot(a.y - b.y) * (a.bulge - left).abs()
+            + (b.x - c.x).hypot(b.y - c.y) * (b.bulge - right).abs();
+        if !clean(ring.at(i), ring.at(j), level) {
+            return Err("World writeback produced a self-intersection".into());
+        }
+    }
+    if cost > 0. && crate::arrangement::self_crossing(ring, level)? {
+        return Err("World writeback produced a self-intersection".into());
+    }
+    Ok(cost)
 }
 
 #[cfg(test)]

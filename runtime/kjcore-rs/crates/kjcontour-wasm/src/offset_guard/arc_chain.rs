@@ -3,6 +3,9 @@
 //! Between tips, the signed inward parallels preserve the original sweep.
 use super::{difference, Edge, Expansion, PlineSource, PlineSourceMut, Polyline, Rings};
 
+#[path = "junction.rs"]
+mod junction;
+
 type Point = [f64; 2];
 
 struct Parallel {
@@ -45,20 +48,21 @@ fn shift(center: f64, origin: f64, value: f64) -> f64 {
 // Enforce this in the coordinates that will actually be written.
 // 'axis' need not be normalized: the same factor multiplies both sides.
 pub(super) fn bounded(tip: Point, m: Point, origin: Point, axis: Point, k: f64) -> Option<f64> {
+    bounded_axis(tip, m, origin, &axis.map(|x| difference(x, 0.)), k)
+}
+
+fn bounded_axis(tip: Point, m: Point, origin: Point, axis: &[Expansion; 2], k: f64) -> Option<f64> {
     let x = difference(m[0] + origin[0], tip[0] + origin[0]);
     let y = difference(m[1] + origin[1], tip[1] + origin[1]);
-    let project = |a, b| {
-        let t = x
-            .product(&difference(a, 0.))
-            .plus(&y.product(&difference(b, 0.)), 1.);
+    let abs = |t: Expansion| {
         if t.value() < 0. {
             difference(0., 0.).plus(&t, -1.)
         } else {
             t
         }
     };
-    let dx = project(axis[0], axis[1]);
-    let dy = project(-axis[1], axis[0]);
+    let dx = abs(x.product(&axis[0]).plus(&y.product(&axis[1]), 1.));
+    let dy = abs(y.product(&axis[0]).plus(&x.product(&axis[1]), -1.));
     let safe = |b: f64| {
         let a = difference(b, 0.);
         let cos = difference(1., 0.).plus(&a.product(&a), -1.);
@@ -75,7 +79,17 @@ pub(super) fn bounded(tip: Point, m: Point, origin: Point, axis: Point, k: f64) 
     (reduced > 0. && reduced <= k.abs() && safe(reduced)).then_some(-reduced)
 }
 
-pub(super) fn erode(p: &Polyline, d: f64, eps: f64, origin: Point) -> Option<Rings> {
+pub(super) fn erode(
+    p: &Polyline,
+    d: f64,
+    eps: f64,
+    origin: Point,
+    level: &mut u8,
+) -> Option<Rings> {
+    chain(p, d, eps, origin).or_else(|| junction::erode(p, d, eps, origin, level))
+}
+
+fn chain(p: &Polyline, d: f64, eps: f64, origin: Point) -> Option<Rings> {
     let count = p.vertex_count();
     if !(4..=128).contains(&count)
         || count % 2 != 0

@@ -678,6 +678,22 @@ pub(super) fn reframe(
     };
     let mut out = compute(&local, distance / unit, tolerance, level).ok()?;
     for (p, _, cost) in &mut out {
+        // A quarter-turn joining orthogonal offset lines has two equal
+        // chord components of exactly one offset radius. The binary64
+        // just above tan(pi/8) can cross a returning line near the tip.
+        // Choose the inward rounding before the exact rigid transform,
+        // as in before_contact. Leave every non-quadrant arc alone.
+        let radius = (distance / unit).abs();
+        for i in 0..p.vertex_count() {
+            let a = p.at(i);
+            let b = p.at((i + 1) % p.vertex_count());
+            if a.bulge.abs() == 0.4142135623730951
+                && exact_sum(a.x, -b.x).map(f64::abs) == Some(radius)
+                && exact_sum(a.y, -b.y).map(f64::abs) == Some(radius)
+            {
+                p.set(i, a.x, a.y, 0.41421356237309503_f64.copysign(a.bulge));
+            }
+        }
         if can_scale {
             for i in 0..p.vertex_count() {
                 let a = p.at(i);

@@ -411,6 +411,7 @@ fn offset_regions(
     distance: f64,
     eps: f64,
     local_orientation: bool,
+    keep_frame: bool,
     level: &mut u8,
 ) -> Result<Vec<(Polyline, bool, f64)>, String> {
     let bounds: Vec<_> = plines
@@ -471,7 +472,10 @@ fn offset_regions(
             }
         }
         let origin = [(min[0] + max[0]) / 2.0, (min[1] + max[1]) / 2.0];
-        let origin = if plines.len() == 1 {
+        let origin = if keep_frame {
+            debug_assert!(plines.len() == 1 && distance > 0.);
+            [0.; 2]
+        } else if plines.len() == 1 {
             offset_origin(origin, members[0].iter_vertexes().map(|v| [v.x, v.y]), eps)
         } else {
             localization::group(origin, &members, eps)
@@ -1069,6 +1073,9 @@ fn run_geometry(mut request: Request) -> Result<ResultGeometry, String> {
         }
         if exact_chord && error != 0. {
             return Err("Chord construction requires exact world coordinates".into());
+        }
+        if moving_offset.is_some() {
+            error += offset_guard::protect(&mut pline, &mut level)?;
         }
         let cost = add_translation_error(used_error, error, eps)?;
         max_error = max_error.max(cost);

@@ -185,21 +185,35 @@ fn meets(input: &[Polyline], d: f64) -> bool {
 
 type Rings = Vec<(Polyline, bool, f64)>;
 
+// The working copy of a two-arc major lens has four minor spans.
+// Only identify candidates here. Every accepted pair still requires
+// a strict overlap witness after expansion and a verified union.
+fn lens_candidate(p: &Polyline, retry: bool) -> bool {
+    p.vertex_count() == 2
+        || (retry
+            && p.vertex_count() == 4
+            && p.iter_vertexes().all(|v| {
+                v.bulge == p.at(0).bulge
+                    && (1. / (1. + std::f64::consts::SQRT_2)..=1.).contains(&v.bulge.abs())
+            }))
+}
+
 // Validation has already checked for crossing inputs. A positive gap
 // must stay a gap at input. Prove that after dilation the interiors
 // overlap by projecting a lens endpoint strictly inside a straight side
 // and bounding the perpendicular distance by one offset radius.
-fn nearby(a: &Polyline, b: &Polyline, d: f64) -> bool {
-    let (ring, lens) = if a.vertex_count() == 2 {
+fn nearby(a: &Polyline, b: &Polyline, d: f64, retry: bool) -> bool {
+    let (ring, lens) = if lens_candidate(a, retry) {
         (b, a)
     } else {
         (a, b)
     };
-    if lens.vertex_count() != 2
+    if !lens_candidate(lens, retry)
         || !(4..=8).contains(&ring.vertex_count())
-        || !lens
-            .iter_vertexes()
-            .all(|p| (0.5..=1.).contains(&p.bulge.abs()))
+        || (lens.vertex_count() == 2
+            && !lens
+                .iter_vertexes()
+                .all(|p| (0.5..=1.).contains(&p.bulge.abs())))
         || lens.at(0).bulge.signum() != lens.at(1).bulge.signum()
         || !ring.iter_vertexes().chain(lens.iter_vertexes()).all(|v| {
             [v.x, v.y]
@@ -265,9 +279,11 @@ fn isolate(
     d: f64,
     eps: f64,
     level: &mut u8,
+    retry: bool,
     grow: &mut impl FnMut(&[Polyline], &mut u8) -> Result<Rings, String>,
 ) -> Option<Result<Rings, String>> {
-    if !input.iter().any(|p| p.vertex_count() == 2) || input.iter().any(|p| stable_area(p) <= 0.) {
+    if !input.iter().any(|p| lens_candidate(p, retry)) || input.iter().any(|p| stable_area(p) <= 0.)
+    {
         return None;
     }
     let boxes = input
@@ -280,15 +296,16 @@ fn isolate(
     for (i, a) in input
         .iter()
         .enumerate()
-        .filter(|(_, a)| a.vertex_count() == 2)
+        .filter(|(_, a)| lens_candidate(a, retry))
     {
         for (j, b) in input
             .iter()
             .enumerate()
             .filter(|(_, b)| (4..=8).contains(&b.vertex_count()))
         {
-            if apart(i, j)
-                || !nearby(a, b, d)
+            if i == j
+                || apart(i, j)
+                || !nearby(a, b, d, retry)
                 || !(0..input.len()).all(|k| k == i || k == j || (apart(i, k) && apart(j, k)))
             {
                 continue;
@@ -315,10 +332,11 @@ pub(super) fn expand(
     distance: f64,
     eps: f64,
     level: &mut u8,
+    retry: bool,
     mut grow: impl FnMut(&[Polyline], &mut u8) -> Result<Rings, String>,
 ) -> Option<Result<Rings, String>> {
     if distance > 0. && input.len() > 2 {
-        return isolate(input, distance, eps, level, &mut grow);
+        return isolate(input, distance, eps, level, retry, &mut grow);
     }
     if distance <= 0. || input.len() != 2 || input.iter().any(|p| stable_area(p) <= 0.) {
         return None;
@@ -327,7 +345,7 @@ pub(super) fn expand(
     // Before contact the two fronts are independent. Preserve a true
     // semicircle on the first tangent step instead of introducing a
     // nearly semicircular arc through the generic clipping pass.
-    let joining = touching || nearby(&input[0], &input[1], distance);
+    let joining = touching || nearby(&input[0], &input[1], distance, retry);
     if !joining && !meets(input, distance) {
         return None;
     }
@@ -359,8 +377,8 @@ pub(super) fn expand(
             );
             ((x + xmax) * 0.5, (y + ymax) * 0.5)
         };
-        let lens = input.iter().find(|p| p.vertex_count() == 2)?;
-        let ring = input.iter().find(|p| p.vertex_count() != 2)?;
+        let lens = input.iter().find(|p| lens_candidate(p, retry))?;
+        let ring = input.iter().find(|p| !lens_candidate(p, retry))?;
         let (x, y) = center(lens);
         let (u, v) = center(ring);
         [(x, y), (u, v), (x, v), (u, y)]
@@ -422,6 +440,7 @@ pub(super) fn erode(
     input: &[Polyline],
     distance: f64,
     level: &mut u8,
+    retry: bool,
     mut offset: impl FnMut(&[Polyline], f64, &mut u8) -> Result<Rings, String>,
 ) -> Option<Rings> {
     if distance >= 0. || input.len() != 3 {
@@ -434,7 +453,8 @@ pub(super) fn erode(
         .cloned()
         .collect();
     if holes.len() != 2
-        || (relation(&holes[0], &holes[1]) != Some(2) && !nearby(&holes[0], &holes[1], -distance))
+        || (relation(&holes[0], &holes[1]) != Some(2)
+            && !nearby(&holes[0], &holes[1], -distance, retry))
         || !(3..=64).contains(&outer.vertex_count())
         || !outer.iter_vertexes().all(|v| v.bulge == 0.)
     {

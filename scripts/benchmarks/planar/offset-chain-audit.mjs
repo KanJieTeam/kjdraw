@@ -69,7 +69,20 @@ function extra(a, b) {
   return false
 }
 
+// Mixed rings also need an independent check where a line turns back
+// along its incident arc. If the shared tip is b and the vector to the
+// other line endpoint is v, the other support intersection is b+t*v,
+// t = 2 v·(center-b) / |v|². Keep t rational until arc membership is known.
+// Nonincident lines and line-line contacts are outside this check.
+export function extraJoinContacts(contours) {
+  return contacts(contours, true)
+}
+
 export function extraArcContacts(contours) {
+  return contacts(contours, false)
+}
+
+function contacts(contours, mixed) {
   let scale = 0
   for (const {closed,vertices} of contours) {
     if (!closed || vertices.length < 2) throw new Error('expected closed arc rings')
@@ -81,12 +94,23 @@ export function extraArcContacts(contours) {
     }
   }
   const lift = x => { const [m,k] = dyadic(x); return m << BigInt(k-scale) }
-  const edges = []
+  const edges = [], hits = []
   for (const [ring,{vertices}] of contours.entries()) {
     const p = vertices.map(({point:[x,y],bulge}) => [lift(x),lift(y),bulge])
-    for (let i=0;i<p.length;i++) edges.push({id:[ring,i],arc:support(p[i],p[(i+1)%p.length])})
+    for (let i=0;i<p.length;i++) {
+      const a = p.at(i-1), b = p[i], c = p[(i+1)%p.length]
+      if (!mixed || b[2]) edges.push({id:[ring,i],arc:support(b,c)})
+      if (!mixed || Boolean(a[2]) === Boolean(b[2])) continue
+      const arc = a[2] ? support(a,b) : support(b,c)
+      const lineEnd = a[2] ? c : a
+      const x = lineEnd[0]-b[0], y = lineEnd[1]-b[1]
+      const num = 2n*(x*(arc.u-b[0]*arc.w)+y*(arc.v-b[1]*arc.w))
+      const den = arc.w*(x*x+y*y)
+      if (num>0n && num<=den && side(arc,b[0]*den+num*x,b[1]*den+num*y,den)<=0n) {
+        hits.push([[ring,(i+p.length-1)%p.length],[ring,i]])
+      }
+    }
   }
-  const hits = []
   for (let i=0;i<edges.length;i++) for (let j=0;j<i;j++) {
     if (extra(edges[j].arc, edges[i].arc)) hits.push([edges[j].id,edges[i].id])
   }
