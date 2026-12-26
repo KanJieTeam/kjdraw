@@ -1,4 +1,5 @@
 // Generated from workbench.ts by scripts/build-typescript.mjs. Do not edit directly.
+import { openDrawingInspection } from './drawing-inspection.js';
 import { aciColor, KJCanvasRenderer } from './canvas-renderer.js';
 import { createDxfPreview } from './dxf-preview.js';
 import { createKJDrawSDK } from './sdk.js';
@@ -94,6 +95,7 @@ const copy = {
         draw: 'Draw',
         modify: 'Modify',
         view: 'View',
+        inspectDrawing: 'Inspect',
         select: 'Select',
         pan: 'Pan',
         line: 'Line',
@@ -351,6 +353,7 @@ const copy = {
         draw: '绘图',
         modify: '修改',
         view: '视图',
+        inspectDrawing: '图纸分析',
         select: '选择',
         pan: '平移',
         line: '直线',
@@ -886,7 +889,7 @@ const WORKBENCH_STYLE = `
 .kjwb{--surface:var(--kj-surface,#fff);--surface-subtle:var(--kj-surface-subtle,#eef1f5);--chrome:var(--kj-chrome,#f6f7f9);--border:var(--kj-border,#d9dee6);--text:var(--kj-text,#202936);--muted:var(--kj-muted,#637083);--action:var(--kj-action,#2863df);--action-soft:var(--kj-action-soft,#eaf1ff);--brand:var(--kj-brand,#bdf878);--radius:var(--kj-radius,6px);position:relative;width:100%;height:100%;min-height:480px;display:grid;grid-template-rows:44px 92px minmax(300px,1fr) 32px;background:var(--chrome);color:var(--text);font:13px/1.4 var(--kj-font,"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif);border:1px solid var(--border);overflow:hidden;isolation:isolate}
 :host>.kjwb{position:absolute;inset:0;width:auto;height:auto}
 /* Long status messages must never resize the canvas by expanding an implicit auto grid column. */
-.kjwb{grid-template-columns:minmax(0,1fr);min-width:0}.kjwb :is(.appbar,.ribbon,.workspace,.statusbar){min-width:0}
+.kjwb{container:kjwb / inline-size;grid-template-columns:minmax(0,1fr);min-width:0}.kjwb :is(.appbar,.ribbon,.workspace,.statusbar){min-width:0}
 .kjwb .appbar button,.kjwb .appbar .layout-select,.kjwb .appbar .brand{flex-shrink:0;white-space:nowrap}
 .kjwb *{box-sizing:border-box}.kjwb :where(:not(svg):not(svg *)){all:revert;box-sizing:border-box}.kjwb button,.kjwb select,.kjwb input{font:inherit}.kjwb .appbar{display:flex;align-items:center;gap:6px;padding:0 10px;background:var(--chrome);border-bottom:1px solid var(--border)}
 .kjwb .mark{display:grid;place-items:center;width:28px;height:28px;border-radius:var(--radius);background:var(--brand);color:#16220f;flex:0 0 auto}.kjwb .mark .icon{width:19px;height:19px}.kjwb .brand{font-size:14px;font-weight:700;letter-spacing:-.015em}.kjwb .docname{min-width:0;margin-left:8px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kjwb .spacer{flex:1}
@@ -910,33 +913,62 @@ const WORKBENCH_STYLE = `
 .kjwb .modify-dialog{width:min(480px,calc(100vw - 28px));max-height:min(680px,calc(100vh - 28px));padding:0;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text);box-shadow:0 22px 70px #17233a42;overflow:hidden}.kjwb .modify-dialog::backdrop{background:#17233a66;backdrop-filter:blur(2px)}.kjwb .modify-form{display:grid;grid-template-rows:auto minmax(0,1fr) auto;max-height:inherit}.kjwb .modify-head{padding:18px 20px 12px;border-bottom:1px solid var(--border)}.kjwb .modify-head h2{margin:0 0 5px;font-size:18px;line-height:1.25}.kjwb .modify-head p,.kjwb .modify-description,.kjwb .modify-order{margin:0;color:var(--muted);line-height:1.55}.kjwb .modify-body{padding:15px 20px;overflow:auto}.kjwb .modify-body>.field{margin-top:0}.kjwb .modify-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}.kjwb .modify-fields .field{margin:10px 0}.kjwb .modify-fields .check{display:flex;align-items:center;gap:9px;align-self:end;min-height:44px}.kjwb .modify-fields .check input{width:17px;height:17px;accent-color:var(--action)}.kjwb .modify-order{margin-top:10px;padding:9px 10px;border-radius:var(--radius);background:var(--surface-subtle);font-size:12px}.kjwb .modify-actions{display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--border);background:var(--chrome)}.kjwb .modify-actions button{padding:0 14px}.kjwb .modify-actions .confirm{background:var(--action);border-color:var(--action);color:#fff}@media(max-width:520px){.kjwb .modify-fields{grid-template-columns:1fr}}
 .kjwb .hatch-dialog textarea{min-height:82px;padding:7px 9px;resize:vertical;font:inherit}.kjwb .hatch-dialog [data-hatch-error]:empty{display:none}.kjwb .hatch-dialog [data-hatch-error]{margin:8px 0 0;color:#b42318;font-size:12px}
 .kjwb .draft-options:empty::after{content:'—';display:block;padding:8px 0;color:var(--muted)}
+.kjwb .statusbar{container-type:inline-size;white-space:nowrap;overflow-x:auto;scrollbar-width:thin}
+.kjwb .statusbar>:not(.message){flex-shrink:0}
+@container(max-width:590px){.kjwb .statusbar [data-coordinate]{display:none}}
+@container(max-width:440px){.kjwb .statusbar [data-revision],.kjwb .statusbar [data-zoom]{display:none}}
+@container(max-width:310px){.kjwb .statusbar [data-count]{display:none}}
 .kjwb .statusbar{display:flex;align-items:center;gap:14px;padding:0 10px;background:var(--chrome);border-top:1px solid var(--border);color:var(--muted);font:12px/1.3 var(--kj-mono,ui-monospace,SFMono-Regular,Consolas,monospace)}.kjwb .statusbar .message{min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kjwb .statusbar b{color:var(--text);font-weight:600}.kjwb .statusbar .draft-toggle{height:24px;min-height:24px;padding:0 7px;border-color:var(--border);font:inherit}.kjwb .statusbar .draft-toggle[aria-pressed="true"]{color:var(--action);background:var(--action-soft);border-color:#c8d8fa}.kjwb .file-input{display:none}
 .kjwb.layout-compact{grid-template-rows:44px 44px minmax(300px,1fr) 32px}.kjwb.layout-compact .group{align-items:center;padding:5px 6px}.kjwb.layout-compact .group>span{display:none}.kjwb.layout-compact .tool{min-width:auto;height:32px;display:inline-flex;grid-template-rows:none;gap:5px;padding:4px 8px}.kjwb.layout-compact .tool .icon{width:18px;height:18px}.kjwb.layout-focus{grid-template-rows:44px 0 minmax(300px,1fr) 32px}.kjwb.layout-focus .ribbon{visibility:hidden;overflow:hidden;pointer-events:none}.kjwb.layout-focus .workspace{grid-template-columns:minmax(0,1fr)!important}.kjwb.layout-focus .side,.kjwb.layout-focus .panel-toggle{display:none!important}
 @media(max-width:980px){.kjwb .workspace,.kjwb .workspace.no-layers{grid-template-columns:minmax(0,1fr) 230px}.kjwb .workspace.no-inspector,.kjwb .workspace.no-layers.no-inspector{grid-template-columns:minmax(0,1fr)}.kjwb .side.layers{display:none}.kjwb .panel-toggle[data-action="toggle-layers"]{display:none}.kjwb .tool{min-width:50px;padding-inline:5px}}
-@media(max-width:680px){.kjwb .workspace,.kjwb .workspace.no-layers,.kjwb .workspace.no-inspector,.kjwb .workspace.no-layers.no-inspector{grid-template-columns:minmax(0,1fr)}.kjwb .side.right{display:none}.kjwb .panel-toggle{display:none!important}.kjwb .hide-small{display:none!important}.kjwb .brand{font-size:13px}.kjwb .docname{display:none}.kjwb .group{padding-inline:4px}.kjwb .appbar{gap:3px;padding-inline:6px}.kjwb .layout-select{max-width:92px}}
-@media(max-width:680px){.kjwb .appbar .file-action{width:32px;padding:0}.kjwb .appbar .file-action>[data-copy]{display:none}}
+@container kjwb (max-width:680px){.kjwb .workspace,.kjwb .workspace.no-layers,.kjwb .workspace.no-inspector,.kjwb .workspace.no-layers.no-inspector{grid-template-columns:minmax(0,1fr)}.kjwb .side.right{display:none}.kjwb .panel-toggle{display:none!important}.kjwb .hide-small{display:none!important}.kjwb .brand{font-size:13px}.kjwb .docname{display:none}.kjwb .group{padding-inline:4px}.kjwb .appbar{gap:3px;padding-inline:6px}.kjwb .layout-select{max-width:92px}}
+@container kjwb (max-width:680px){.kjwb .appbar .file-action{width:32px;padding:0}.kjwb .appbar .file-action>[data-copy]{display:none}}
 /* Preserve all file actions at phone widths; the mark still identifies the app. */
-@media(max-width:460px){.kjwb .appbar .brand{display:none}.kjwb .layout-select{max-width:82px}}
+@container kjwb (max-width:460px){.kjwb .appbar .brand{display:none}.kjwb .appbar .layout-select{padding-inline:4px;max-width:100px}}
+@container kjwb (max-width:340px){.kjwb .appbar .mark{display:none}.kjwb .appbar button{padding-inline:5px}.kjwb .appbar{padding-inline:3px}}
+@container kjwb (max-width:1620px){
+ .kjwb .appbar{gap:4px;padding-inline:6px}
+ .kjwb .appbar .file-action,.kjwb .appbar .panel-toggle{padding-inline:6px}
+ .kjwb .appbar :is([data-action="save-svg"],[data-action="save-png"],[data-action="print"]) svg{display:none}
+ .kjwb .appbar .layout-select{padding-inline:6px}
+ .kjwb .ribbon .group{padding-inline:4px}
+}
+@container kjwb (min-width:681px) and (max-width:1410px){
+ .kjwb .appbar .file-action:not([data-action="save-svg"],[data-action="save-png"],[data-action="print"]){width:34px;padding:0}
+ .kjwb .appbar .file-action:not([data-action="save-svg"],[data-action="save-png"],[data-action="print"])>[data-copy]{display:none}
+}
+@container kjwb (min-width:681px) and (max-width:966px){
+ .kjwb .appbar .brand,.kjwb .appbar .docname{display:none}
+ .kjwb .appbar{gap:2px;padding-inline:4px}
+ .kjwb .appbar .panel-toggle svg{display:none}
+ .kjwb .appbar button{padding-inline:4px}
+ .kjwb .appbar .file-action{padding-inline:3px}
+ .kjwb .appbar :is([data-action="save-svg"],[data-action="save-png"],[data-action="print"]) span{display:none}
+ .kjwb .appbar [data-action="save-svg"]::after{content:'SVG'}
+ .kjwb .appbar [data-action="save-png"]::after{content:'PNG'}
+ .kjwb .appbar [data-action="print"]::after{content:'PDF'}
+}
 .kjwb .drawing-space{position:absolute;top:10px;left:10px;z-index:4;display:flex;align-items:center;flex-wrap:wrap;gap:8px;max-width:calc(100% - 70px);font-size:12px}.kjwb .drawing-space select{max-width:210px;min-height:30px;padding:4px 8px;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:var(--radius)}.kjwb .drawing-space span{padding:5px 8px;background:var(--surface);color:var(--muted);border:1px solid var(--border);border-radius:var(--radius)}
 `;
 const WORKBENCH_CSS = `${KJDRAW_THEME_CSS}\n${WORKBENCH_STYLE}\n.kjwb [hidden]{display:none!important}.kjwb.no-toolbar{grid-template-rows:44px 0 minmax(300px,1fr) 32px}.kjwb.no-toolbar .ribbon{visibility:hidden;overflow:hidden;pointer-events:none}`;
 const workbenchStyleSheets = new WeakMap();
 function installWorkbenchStyles(container) {
-    const target = container instanceof ShadowRoot ? container : container.ownerDocument;
+    const scope = container.getRootNode();
+    const target = scope instanceof ShadowRoot ? scope : container.ownerDocument;
     if ('adoptedStyleSheets' in target && typeof CSSStyleSheet !== 'undefined') {
         let sheet = workbenchStyleSheets.get(target);
         if (!sheet) {
             sheet = new CSSStyleSheet();
             sheet.replaceSync(WORKBENCH_CSS);
             workbenchStyleSheets.set(target, sheet);
-            target.adoptedStyleSheets = [
-                ...target.adoptedStyleSheets,
-                sheet
-            ];
         }
+        if (!target.adoptedStyleSheets.includes(sheet)) target.adoptedStyleSheets = [
+            ...target.adoptedStyleSheets,
+            sheet
+        ];
         return;
     }
-    const style = document.createElement('style');
+    const style = container.ownerDocument.createElement('style');
     style.textContent = WORKBENCH_CSS;
     container.append(style);
 }
@@ -1577,6 +1609,37 @@ export class KJDrawWorkbench {
         this.#setMessage(`${this.#t('open')} · ${this.#fileName}`);
         return drawing;
     }
+    openInspection({ view, operation, preview } = {}) {
+        const space = this.spaceId;
+        return openDrawingInspection({
+            root: this.root,
+            getDocument: ()=>this.spaceId === space ? this.document : null,
+            getSelection: ()=>this.#selection?.ids ?? [],
+            locale: this.#locale,
+            theme: this.#theme,
+            backend: this.sdk.contourBackend,
+            signal: this.#abort.signal,
+            ...view ? {
+                view
+            } : {},
+            ...operation ? {
+                operation
+            } : {},
+            ...preview ? {
+                preview
+            } : {},
+            ...!this.#readOnly ? {
+                apply: async (request)=>{
+                    const command = request.operation === 'offset' ? 'CONTOUROFFSET' : 'CONTOURBOOLEAN';
+                    return this.execute(command, {
+                        ...request
+                    }, {
+                        expectedRevision: request.expectedRevision
+                    });
+                }
+            } : {}
+        });
+    }
     async execute(command, args = {}, options = {}) {
         if (this.#abort.signal.aborted) throw new Error('KJDraw workbench has been disposed');
         if (this.paperPreview && command.toUpperCase() !== 'SELECT') throw new Error(this.#t('paperPreview'));
@@ -1745,7 +1808,7 @@ export class KJDrawWorkbench {
         <div class="group"><button type="button" class="tool active" data-tool="select">${icon('select')}<small data-copy="select">${t('select')}</small></button><button type="button" class="tool" data-tool="pan">${icon('pan')}<small data-copy="pan">${t('pan')}</small></button><span data-copy="view">${t('view')}</span></div>
         <div class="group"><button type="button" class="tool" data-tool="point" ${readonly ? 'disabled' : ''}>${icon('point')}<small data-draft-label="point">${this.#localizedControlText(draftToolText.point)}</small></button><button type="button" class="tool" data-tool="line" ${readonly ? 'disabled' : ''}>${icon('line')}<small data-copy="line">${t('line')}</small></button><button type="button" class="tool" data-tool="polyline" ${readonly ? 'disabled' : ''}>${icon('polyline')}<small data-copy="polyline">${t('polyline')}</small></button><button type="button" class="tool" data-tool="circle" ${readonly ? 'disabled' : ''}>${icon('circle')}<small data-copy="circle">${t('circle')}</small></button><button type="button" class="tool" data-tool="arc" ${readonly ? 'disabled' : ''}>${icon('arc')}<small data-copy="arc">${t('arc')}</small></button><button type="button" class="tool" data-tool="ellipse" ${readonly ? 'disabled' : ''}>${icon('ellipse')}<small data-draft-label="ellipse">${this.#localizedControlText(draftToolText.ellipse)}</small></button><button type="button" class="tool" data-tool="rectangle" ${readonly ? 'disabled' : ''}>${icon('rectangle')}<small data-copy="rectangle">${t('rectangle')}</small></button><button type="button" class="tool" data-tool="polygon" ${readonly ? 'disabled' : ''}>${icon('rectangle')}<small data-draft-label="polygon">${this.#localizedControlText(draftToolText.polygon)}</small></button><button type="button" class="tool" data-tool="dimension" ${readonly ? 'disabled' : ''}>${icon('measure')}<small data-draft-label="dimension">${this.#localizedControlText(draftToolText.dimension)}</small></button><button type="button" class="tool" data-tool="leader" ${readonly ? 'disabled' : ''}>${icon('text')}<small data-draft-label="leader">${this.#localizedControlText(draftToolText.leader)}</small></button><button type="button" class="tool" data-tool="text" ${readonly ? 'disabled' : ''}>${icon('text')}<small data-copy="text">${t('text')}</small></button><button type="button" class="tool" data-action="block-create" ${readonly ? 'disabled' : ''}>${icon('plus')}<small data-copy="blockCreate">${t('blockCreate')}</small></button><button type="button" class="tool" data-action="component-library" ${readonly ? 'disabled' : ''}>${icon('layers')}<small data-copy="componentLibrary">${t('componentLibrary')}</small></button><button type="button" class="tool" data-action="draft" ${readonly ? 'disabled' : ''}>${icon('plus')}<small data-copy="moreDraw">${t('moreDraw')}</small></button><span data-copy="draw">${t('draw')}</span></div>
         <div class="group"><button type="button" class="tool" data-tool="move" ${readonly ? 'disabled' : ''}>${icon('move')}<small data-copy="move">${t('move')}</small></button><button type="button" class="tool" data-tool="copy" ${readonly ? 'disabled' : ''}>${icon('copy')}<small data-copy="copy">${t('copy')}</small></button><button type="button" class="tool" data-action="modify" ${readonly ? 'disabled' : ''}>${icon('rotate')}<small data-copy="modifyTools">${t('modifyTools')}</small></button><button type="button" class="tool" data-action="undo" ${readonly ? 'disabled' : ''}>${icon('undo')}<small data-copy="undo">${t('undo')}</small></button><button type="button" class="tool" data-action="redo" ${readonly ? 'disabled' : ''}>${icon('redo')}<small data-copy="redo">${t('redo')}</small></button><button type="button" class="tool" data-action="erase" ${readonly ? 'disabled' : ''}>${icon('delete')}<small data-copy="erase">${t('erase')}</small></button><span data-copy="modify">${t('modify')}</span></div>
-        <div class="group"><button type="button" class="tool" data-action="fit">${icon('fit')}<small data-copy="fit">${t('fit')}</small></button><button type="button" class="tool" data-action="grid">${icon('grid')}<small data-copy="grid">${t('grid')}</small></button><button type="button" class="tool" data-action="snap-settings" ${readonly ? 'disabled' : ''}>${icon('point')}<small data-copy="snapSettings">${t('snapSettings')}</small></button><button type="button" class="tool" data-tool="measure">${icon('measure')}<small data-copy="measure">${t('measure')}</small></button><span data-copy="view">${t('view')}</span></div>
+        <div class="group"><button type="button" class="tool" data-action="inspect-drawing">${icon('area')}<small data-copy="inspectDrawing">${t('inspectDrawing')}</small></button><button type="button" class="tool" data-action="fit">${icon('fit')}<small data-copy="fit">${t('fit')}</small></button><button type="button" class="tool" data-action="grid">${icon('grid')}<small data-copy="grid">${t('grid')}</small></button><button type="button" class="tool" data-action="snap-settings" ${readonly ? 'disabled' : ''}>${icon('point')}<small data-copy="snapSettings">${t('snapSettings')}</small></button><button type="button" class="tool" data-tool="measure">${icon('measure')}<small data-copy="measure">${t('measure')}</small></button><span data-copy="view">${t('view')}</span></div>
       </nav>
       <div class="workspace ${this.#options.showLayers === false ? 'no-layers' : ''} ${this.#options.showInspector === false ? 'no-inspector' : ''}">
         <aside class="side layers" ${this.#options.showLayers === false ? 'hidden' : ''}><h2 data-copy="layers">${t('layers')}</h2><div data-layers></div></aside>
@@ -1980,6 +2043,11 @@ export class KJDrawWorkbench {
             signal
         });
         query(this.root, '[data-action="redo"]').addEventListener('click', ()=>void this.#run(()=>this.execute('REDO')), {
+            signal
+        });
+        query(this.root, '[data-action="inspect-drawing"]').addEventListener('click', ()=>{
+            if (this.document) this.openInspection();
+        }, {
             signal
         });
         query(this.root, '[data-action="erase"]').addEventListener('click', ()=>void this.#eraseSelection(), {
@@ -5828,7 +5896,7 @@ export class KJDrawWorkbench {
             const element = this.root.querySelector(selector);
             if (element) element.textContent = value;
         };
-        set('[data-count]', `${count.toLocaleString()} ${this.#t('entities')}`);
+        set('[data-count]', `${count.toLocaleString()} ${count === 1 && this.#locale === 'en' ? 'entity' : this.#t('entities')}`);
         set('[data-revision]', `REV ${drawing.revision}`);
         const undo = this.root.querySelector('[data-action="undo"]'), redo = this.root.querySelector('[data-action="redo"]');
         if (undo) undo.disabled = this.#readOnly === true || !drawing.history.canUndo;
@@ -7249,6 +7317,7 @@ export class KJDrawWorkbench {
         return row;
     }
     #updateCopy() {
+        this.root.lang = this.#locale;
         for (const element of this.root.querySelectorAll('[data-copy]')){
             const key = element.dataset.copy;
             if (Object.prototype.hasOwnProperty.call(copy.en, key)) element.textContent = this.#t(key);

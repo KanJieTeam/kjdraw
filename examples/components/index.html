@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KJDraw · Components</title>
+  <link rel="icon" href="../../docs/assets/mark.svg">
+  <link rel="stylesheet" href="../../apps/playground/theme-tokens.css">
+  <link rel="stylesheet" href="./example.css">
+</head>
+<body class="kjdraw-theme">
+  <header class="site">
+    <div class="wrap bar">
+      <a class="brand" href="../../"><img src="../../docs/assets/mark.svg" width="28" height="28" alt="">KJDraw</a>
+      <span class="crumb" data-zh="组件中心">Components</span>
+      <a class="docs" href="../../docs/latest/" data-zh="文档 ↗">Docs ↗</a>
+      <button id="language" class="plain">中文</button>
+      <button id="theme" class="plain" aria-label="Dark mode">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path class="moon" d="M20.8 14.2A9 9 0 0 1 9.8 3.2a9 9 0 1 0 11 11Z"/>
+          <g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+        </svg>
+      </button>
+    </div>
+  </header>
+  <div class="wrap content">
+    <div class="heading bar">
+      <h1 data-zh="传动法兰">Drive flange</h1>
+      <span class="part">DF-06 · mm</span>
+      <label class="lock"><input id="readonly" type="checkbox" role="switch" disabled><span data-zh="只读">Read only</span></label>
+      <button id="inspect" class="primary" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M8 15v-4m5 4V6m5 9V9"/></svg>
+        <span data-zh="图纸分析">Analyze drawing</span>
+      </button>
+    </div>
+    <div id="issue" role="alert" hidden></div>
+    <div class="workspace-grid">
+      <section class="stage">
+        <div class="bar tools">
+          <div class="segments">
+            <button id="preview" aria-pressed="true" data-zh="预览">Preview</button>
+            <button id="code" aria-pressed="false" data-zh="代码">Code</button>
+          </div>
+          <button id="bolts" class="plain" disabled data-zh="选中螺栓孔">Select holes</button>
+          <button id="pitch" class="outline" disabled>+ Pitch circle</button>
+          <button id="copy" class="outline" hidden data-zh="复制代码">Copy code</button>
+        </div>
+        <div class="mount">
+          <div id="loading" role="status" data-zh="正在打开图纸…">Opening drawing…</div>
+          <div id="cad"></div>
+          <pre id="snippet" tabindex="0" hidden><code></code></pre>
+        </div>
+      </section>
+      <aside class="inspector">
+        <div class="tabs">
+          <button id="summary" aria-pressed="true" data-zh="图纸统计">Drawing summary</button>
+          <button id="entities" aria-pressed="false" data-zh="图元查找">Find entities</button>
+        </div>
+        <div id="widget"></div>
+      </aside>
+    </div>
+    <footer class="bar starters">
+      <span data-zh="独立示例">Open starter</span>
+      <a href="../starters/vanilla-browser/">Vanilla ↗</a>
+      <a href="../starters/react-browser/">React ↗</a>
+      <a href="../starters/vue-browser/">Vue ↗</a>
+    </footer>
+  </div>
+  <script type="module" src="./example.js"></script>
+</body>
+</html>

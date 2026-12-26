@@ -1,3 +1,4 @@
+import { type KJDrawingInspectionOptions } from './drawing-inspection.js';
 import { KJCanvasRenderer } from './canvas-renderer.js';
 import type { KJDrawSDK, KJSDKCommandEnvelopeReceipt } from './sdk.js';
 import { KJDocument } from './document.js';
@@ -93,6 +94,8 @@ export declare class KJDrawWorkbench {
     setTool(tool: KJWorkbenchTool): this;
     setDocument(document: KJDocument): Promise<this>;
     open(source: unknown, options?: KJWorkbenchOpenOptions): Promise<KJDocument>;
+    /** Inspect the current selection or drawing. Only explicit confirmation creates new contours. */
+    openInspection({ view, operation, preview }?: Pick<KJDrawingInspectionOptions, 'view' | 'operation' | 'preview'>): HTMLDialogElement;
     execute<TResult = unknown>(command: string, args?: KJCommandArguments, options?: {
         expectedRevision?: number;
     }): Promise<KJSDKCommandEnvelopeReceipt<TResult>>;

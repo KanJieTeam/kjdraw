@@ -1,3 +1,4 @@
+import { openDrawingInspection } from '../../packages/kjdraw-sdk/src/drawing-inspection.js'
 import { captureDrawingView } from '../../packages/kjdraw-sdk/src/drawing-image.js'
 import { BrowserKjpFileBinding, createKJDrawSDK, getDocumentSnapSettings, getDwgConversionProvenance, KJProjectSession, instantiateKJCoreWasm, createWasmGeometryBackend, registerGeometryBackend, createKJCoreDocumentAuthority, createKJCoreSolidBackend } from '../../packages/kjdraw-sdk/src/index.js'
 import { KJCanvasRenderer, aciColor } from '../../packages/kjdraw-sdk/src/canvas-renderer.js'
@@ -1260,6 +1261,27 @@ function startMeasurement(){
 }
 $('measure-mode').onchange=()=>{if(tool==='measure')setTool('select')}
 $('measure-entity').onclick=()=>run(startMeasurement)
+$('inspect-drawing')?.addEventListener('click', () => {
+  if (busy || !sdk || !doc()) return
+  const owner = sdk
+  openDrawingInspection({
+    root: workbench, getDocument: () => sdk === owner ? doc() : null,
+    getSelection: () => [...selection], locale: i18n.locale === 'zh' ? 'zh-CN' : 'en',
+    backend: sdk.contourBackend,
+    ...(REQUESTED_SPACE === 'paper' ? {} : { apply: async request => {
+      if (busy) throw new Error(i18n.locale === 'zh' ? '请等待当前命令完成。' : 'Wait for the current command to finish.')
+      busy = true
+      workbench.setAttribute('aria-busy', 'true')
+      try {
+        return await execute(request.operation === 'offset' ? 'CONTOUROFFSET' : 'CONTOURBOOLEAN',
+          request, { expectedRevision: request.expectedRevision })
+      } finally {
+        busy = false
+        workbench.setAttribute('aria-busy', 'false')
+      }
+    } }),
+  })
+})
 function submitTypedCommand(){
   const command=expandConfiguredAlias($('command-input').value.trim()).toUpperCase()
   if(!drafting&&!modification&&!boundaryEdit&&!fence&&(command==='PAGESETUP'||command==='PRINT')){$('command-input').value='';(command==='PAGESETUP'?outputControls.setup:outputControls.print)();return}

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KJDraw · Inspect a drawing</title>
+<link rel="icon" href="../../docs/assets/mark.svg">
+<link rel="stylesheet" href="./example.css">
+</head>
+<body>
+<main>
+<header><a class="brand" href="../../"><img src="../../docs/assets/mark.svg" width="29" height="29" alt=""> KJDraw</a>
+<a id="docs" href="../../docs/latest/geometry/" data-zh="操作指南">Guide</a><a id="lang" href="?lang=zh" data-zh="English">中文</a></header>
+<h1 data-zh="用两个圆画一个垫圈">Cut a hole in a disk</h1>
+<p data-zh="外圆半径 20 毫米，内圆半径 8 毫米。先预览差集，再决定是否生成轮廓。">The outer radius is 20 mm and the inner radius is 8 mm. Preview the difference before adding the contours.</p>
+<nav aria-label="Geometry" data-zh-label="几何操作">
+<button id="washer" disabled data-zh="预览开孔">Preview cut</button>
+<button id="network" disabled data-zh="分析闭合区域">Analyze regions</button>
+<button id="check" disabled data-zh="检查 DXF 回读">Check DXF</button>
+<button id="undo" disabled data-zh="撤销">Undo</button>
+<button id="redo" disabled data-zh="重做">Redo</button>
+</nav>
+<div id="editor"></div>
+<div class="status"><output id="status" aria-live="polite" data-zh="正在打开图纸…">Opening drawing…</output><a href="./index.html" id="reset" data-zh="重置示例">Reset example</a></div>
+</main>
+<script type="module" src="./example.js"></script>
+</body>
+</html>

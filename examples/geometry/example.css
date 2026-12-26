@@ -1,0 +1,12 @@
+*{box-sizing:border-box}body{margin:0;background:#f6f8fc;color:#12253f;font:14px/1.5 system-ui,sans-serif}
+main{max-width:1560px;margin:auto;padding:20px clamp(12px,3vw,50px)}
+header,nav,.status{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{padding-bottom:18px;border-bottom:1px solid #d7e0ec}
+a{text-decoration:none;color:#2258cc}a.brand{display:flex;align-items:center;gap:9px;color:inherit;font-size:20px;font-weight:700;margin-right:auto}
+h1{margin:20px 0 6px;font-size:clamp(23px,3vw,32px);line-height:1.25;letter-spacing:-.02em}
+p{margin:0;color:#4f637b}nav{margin:18px 0 12px;gap:8px}
+nav button{font:inherit;font-weight:500;color:#223b5c;background:white;border:1px solid #cbd6e6;border-radius:6px;padding:8px 14px;cursor:pointer}
+nav button:hover{border-color:#2563eb}nav button:first-child{background:#245adc;color:#fff;border-color:#245adc}
+nav button:disabled{opacity:.6;cursor:default}#editor{height:clamp(470px,64vh,900px);min-width:0}
+.status{min-height:40px;color:#516780;font-size:13px}.status a{margin-left:auto}
+@media(max-width:550px){header{padding-bottom:12px}main{padding-top:12px}h1{margin-top:15px}nav{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));margin-top:14px;gap:6px}nav button{grid-column:span 2;height:100%;font-size:13px;padding:8px 2px}nav :is(#undo,#redo){grid-column:span 3}#editor{height:clamp(420px,58dvh,600px)}}
