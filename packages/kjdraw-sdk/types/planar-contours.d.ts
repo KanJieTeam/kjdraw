@@ -3,6 +3,8 @@ export type { KJNetworkOperand, KJNetworkRegionRequest, KJAlgebraicNetworkRegion
 import { type KJPlanarBooleanCertificate } from './geometry/planar-certificate.js';
 export type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js';
 import { type KJContourBackendOptions } from './geometry/contour-wasm.js';
+import { type KJPlanarApproximation } from './geometry/rounding.js';
+export type { KJPlanarApproximation, KJPlanarRationalBound } from './geometry/rounding.js';
 import type { KJDocument } from './document.js';
 import type { KJCommandEnvelopeContext } from './commands.js';
 export type { KJContourBackendOptions } from './geometry/contour-wasm.js';
@@ -90,6 +92,88 @@ export interface KJPlanarContourApplyOptions extends KJContourBackendOptions {
  * Up to 131072 spans including subdivisions and repetitions. Requires
  * a WASM asset supporting unrounded events. Does not emit DXF. */
 export declare function computeAlgebraicBoolean(input: KJPlanarContourRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicBoundary>;
+export interface KJPlanarApproximationOptions extends KJContourBackendOptions {
+    /** Default cumulative sums L1 over distinct graph vertices. Explicit boundary
+     * caps the largest L1 instead, so the sum may exceed the requested tolerance. */
+    readonly budget?: 'cumulative' | 'boundary';
+}
+/** Opt-in world-coordinate approximation for two simple straight rings.
+ * Rebuild the unrounded WASM event graph directly from the source. Never
+ * used by computePlanarContours, document edits or exact certification. */
+export declare function computePlanarContourApproximation(input: KJPlanarContourRequest, options?: KJPlanarApproximationOptions): Promise<KJPlanarApproximation>;
+/** Replay the deterministic approximation against the original request and
+ * compare actual oriented XY/bulge cycles. No stored proof fields are trusted.
+ * Units, entity styles and widths must be checked by the file consumer. */
+export declare function verifyPlanarContourApproximation(input: KJPlanarContourRequest, reopened: readonly KJPlanarContour[], options?: KJPlanarApproximationOptions): Promise<KJPlanarApproximation>;
+/** A translated representation. Never add origin to local vertices in
+ * binary64 for storage. For DXF use a zero-base BLOCK and one unscaled,
+ * unrotated INSERT at origin. A flattened polyline needs its own checks. */
+export interface KJPlanarContourFrame {
+    readonly origin: readonly [number, number, 0];
+    readonly localContours: readonly KJPlanarContour[];
+}
+export type KJPlanarFrameResult = {
+    readonly status: 'refused';
+    readonly reason: string;
+} | (KJPlanarContourFrame & {
+    readonly schema: 'kjdraw.planar-contour-frame.v1';
+    readonly status: 'verified_checked';
+    readonly tolerance: number;
+    readonly cumulativeDistanceUpper: 0;
+    readonly symmetricDifferenceUpper: 0;
+});
+/** Keep a separate exact translation when world binary64 vertices lose
+ * topology. Only emit a frame if all input differences are exact, native
+ * local output matches the unrounded graph with zero displacement and the
+ * local regularized Boolean passes an independent exact certificate. */
+export declare function computePlanarContourFrame(input: KJPlanarContourRequest, options?: KJContourBackendOptions): Promise<KJPlanarFrameResult>;
+/** Recheck origin and oriented local cycles together. The file reader is
+ * responsible for units, space, block base point and INSERT transform. */
+export declare function verifyPlanarContourFrame(input: KJPlanarContourRequest, reopened: KJPlanarContourFrame, options?: KJContourBackendOptions): Promise<KJPlanarFrameResult>;
+export type KJPlanarContourFileFormat = 'JSON' | 'KJD' | 'DXF';
+export type KJPlanarApproximationFormat = KJPlanarContourFileFormat;
+export type KJPlanarApproximationExport = {
+    readonly status: 'refused';
+    readonly reason: string;
+} | {
+    readonly status: 'verified_checked';
+    readonly format: KJPlanarApproximationFormat;
+    readonly units: string;
+    readonly data: string;
+    readonly geometry: Extract<KJPlanarApproximation, {
+        status: 'verified_checked';
+    }>;
+};
+/** Rebuild the source graph and replay actual world coordinates from the
+ * standalone file. Units are supplied independently. Styles are outside
+ * this geometry check. No stored proof or implicit budget is accepted. */
+export declare function verifyPlanarContourApproximationFile(input: KJPlanarContourRequest, data: string, format: KJPlanarApproximationFormat, units: string, options?: KJPlanarApproximationOptions): Promise<KJPlanarApproximation>;
+/** Opt-in approximate world coordinates. Return bytes only after reopening
+ * the emitted text and verifying it against the original request. */
+export declare function exportPlanarContourApproximation(input: KJPlanarContourRequest, format: KJPlanarApproximationFormat, units: string, options?: KJPlanarApproximationOptions): Promise<KJPlanarApproximationExport>;
+/** Decode native standalone frame text before potentially lossy document
+ * normalization. Use verifyPlanarContourFrame against the original request
+ * for the geometry checks. This reader does not certify general CAD files. */
+export declare function readPlanarContourFrame(data: string, format: KJPlanarContourFileFormat, units: string): Promise<KJPlanarContourFrame>;
+export type KJPlanarFrameExport = {
+    readonly status: 'refused';
+    readonly reason: string;
+} | {
+    readonly status: 'verified_checked';
+    readonly format: KJPlanarContourFileFormat;
+    readonly units: string;
+    readonly data: string;
+    readonly frame: Extract<KJPlanarFrameResult, {
+        status: 'verified_checked';
+    }>;
+};
+/** Verify standalone frame text against the original source, keeping the
+ * translation and local coordinates separate throughout reconstruction. */
+export declare function verifyPlanarContourFrameFile(input: KJPlanarContourRequest, data: string, format: KJPlanarContourFileFormat, units: string, options?: KJContourBackendOptions): Promise<KJPlanarFrameResult>;
+/** Emit only after reopening the standalone drawing and replaying the
+ * original request. Store the translation explicitly in JSON or as a
+ * single unexpanded block reference in a native KJD or DXF drawing. */
+export declare function exportPlanarContourFrame(input: KJPlanarContourRequest, format: KJPlanarContourFileFormat, units: string, options?: KJContourBackendOptions): Promise<KJPlanarFrameExport>;
 /** Regularized Boolean of two sets of closed walks. Accepts self-crossing
  * and retraced paths. The explicit fill rule applies across each operand. */
 export declare function computeAlgebraicRegion(input: KJAlgebraicRegionRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicRegion>;

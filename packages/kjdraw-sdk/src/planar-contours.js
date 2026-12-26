@@ -7,6 +7,10 @@ import { createCommandEditScope } from './edit-policy.js';
 import { clone, deepFreeze, stableHash } from './utils.js';
 import { KJ_CONTOUR_WASM_ABI, runContourWasm } from './geometry/contour-wasm.js';
 import { checkDiskBoolean } from './geometry/disk-validation.js';
+import { exactLinearFrames, linearFrameTrials, roundLinearBoundary } from './geometry/rounding.js';
+import { checkRoundingReplay } from './geometry/rounding-replay.js';
+import { checkFrameDXF, checkWorldDXF } from './geometry/rounding-dxf.js';
+import { checkRoundingKJD, parseRoundingJSON } from './geometry/rounding-json.js';
 const OPERATIONS = [
     'offset',
     'union',
@@ -166,6 +170,449 @@ function algebraicLimit(reason) {
 }
 export async function computeAlgebraicBoolean(input, options = {}) {
     return constructBoundary(algebraicInput(()=>normalizeRequest(input, true)), options);
+}
+export async function computePlanarContourApproximation(input, options = {}) {
+    return checkedApproximation(input, options);
+}
+function approximationOptions(options) {
+    keys(options, [
+        'budget',
+        'wasmBytes',
+        'wasmUrl'
+    ], 'Approximation options');
+    const descriptor = Object.getOwnPropertyDescriptor(options, 'budget');
+    if ('budget' in options && (!descriptor?.enumerable || !('value' in descriptor))) throw new KJValidationError('Expected an explicit data property for the approximation budget');
+    const { budget = 'cumulative', ...backend } = options;
+    if (budget !== 'cumulative' && budget !== 'boundary') throw new KJValidationError('Unknown approximation budget');
+    return {
+        budget,
+        ...backend
+    };
+}
+async function checkedApproximation(input, options, reopened) {
+    const request = normalizeRequest(input);
+    const { budget, ...backend } = approximationOptions(options);
+    if (request.operation === 'offset' || request.contours.some((c)=>c.vertices.some((v)=>v.bulge))) return {
+        status: 'refused',
+        reason: 'straight-boolean-required'
+    };
+    if (request.contours.reduce((count, c)=>count + c.vertices.length, 0) > 64) return {
+        status: 'refused',
+        reason: 'input-budget'
+    };
+    const graph = await constructBoundary(request, backend);
+    const result = roundLinearBoundary(graph, request.tolerance, budget);
+    if (result.status === 'refused') return result;
+    if (reopened !== undefined && !matchesRounding(result.contours, reopened)) return {
+        status: 'refused',
+        reason: 'readback-mismatch'
+    };
+    const replay = checkRoundingReplay(graph, reopened ?? result.contours, request.tolerance, budget);
+    if (replay.status === 'refused') return replay;
+    for (const key of [
+        'maxDistanceUpper',
+        'cumulativeDistanceUpper',
+        'symmetricDifferenceUpper'
+    ]){
+        if (replay[key].n !== result[key].n || replay[key].d !== result[key].d) return {
+            status: 'refused',
+            reason: 'bound-disagreement'
+        };
+    }
+    return deepFreeze({
+        ...result,
+        checksPassed: [
+            ...result.checksPassed,
+            'independent-motion-and-bounds'
+        ]
+    });
+}
+export async function verifyPlanarContourApproximation(input, reopened, options = {}) {
+    plainData(reopened, 4096);
+    return checkedApproximation(input, options, clone(reopened));
+}
+function matchesRounding(expected, actual) {
+    if (comparePlanarContourReadback(expected, actual).status !== 'verified_checked') return false;
+    return actual.every((ring)=>{
+        if ('elevation' in ring && ring.elevation !== 0 || 'thickness' in ring && ring.thickness !== 0) return false;
+        if ('normal' in ring && (!Array.isArray(ring.normal) || ring.normal.length !== 3 || ring.normal[0] !== 0 || ring.normal[1] !== 0 || ring.normal[2] !== 1)) return false;
+        if (!('hole' in ring)) return true;
+        const [a, b] = ring.vertices;
+        return expected.some((other)=>'hole' in other && other.hole === ring.hole && other.vertices.some((v, i)=>{
+                const w = other.vertices[(i + 1) % other.vertices.length];
+                return v.point[0] === a.point[0] && v.point[1] === a.point[1] && w.point[0] === b.point[0] && w.point[1] === b.point[1];
+            }));
+    });
+}
+export async function computePlanarContourFrame(input, options = {}) {
+    const request = normalizeRequest(input);
+    const vertices = request.contours.flatMap((c)=>c.vertices);
+    if (request.operation === 'offset' || vertices.some((v)=>v.bulge)) return {
+        status: 'refused',
+        reason: 'straight-boolean-required'
+    };
+    if (vertices.length > 64) return {
+        status: 'refused',
+        reason: 'input-budget'
+    };
+    const localized = exactLinearFrames(await constructBoundary(request, options), request.tolerance);
+    if (localized.status === 'refused') return localized;
+    let reason = 'native-precision', attempts = 0;
+    for (const { origin, localContours, split } of localized.candidates){
+        const local = {
+            ...request,
+            contours: request.contours.map((c)=>({
+                    closed: true,
+                    vertices: c.vertices.map(({ point: [x, y] })=>({
+                            point: [
+                                x - origin[0],
+                                y - origin[1],
+                                0
+                            ],
+                            bulge: 0
+                        }))
+                }))
+        };
+        for (const trial of linearFrameTrials(local.contours, localContours, local.tolerance, split)){
+            if (++attempts > 16) return {
+                status: 'refused',
+                reason
+            };
+            let contours;
+            try {
+                const tolerance = trial.tolerance ?? local.tolerance;
+                const construction = {
+                    ...local,
+                    contours: trial.contours,
+                    tolerance
+                };
+                const native = (await computePlanarContours(construction, options)).contours;
+                if (trial.undo && certifyPlanarBoolean(construction, native).status !== 'verified_exact') continue;
+                const original = trial.undo ? trial.undo(native) : native;
+                if (!original) continue;
+                contours = original;
+            } catch (error) {
+                const detail = error instanceof KJValidationError ? error.details : null;
+                if (detail && typeof detail === 'object' && 'code' in detail && (detail.code === 'precision_exhausted' || trial.canRetry && (detail.code === 'invalid_input' || detail.code === 'validation_failed'))) continue;
+                throw error;
+            }
+            const restored = trial.restore(contours);
+            if (!matchesRounding(trial.expected, restored) || certifyPlanarBoolean(local, contours).status !== 'verified_exact' || (trial.expected !== localContours || restored !== contours) && certifyPlanarBoolean(local, localContours).status !== 'verified_exact') {
+                reason = 'local-certificate';
+                continue;
+            }
+            return deepFreeze({
+                schema: 'kjdraw.planar-contour-frame.v1',
+                status: 'verified_checked',
+                tolerance: request.tolerance,
+                origin,
+                localContours,
+                cumulativeDistanceUpper: 0,
+                symmetricDifferenceUpper: 0
+            });
+        }
+    }
+    return {
+        status: 'refused',
+        reason
+    };
+}
+export async function verifyPlanarContourFrame(input, reopened, options = {}) {
+    plainData(reopened, 4096);
+    const snapshot = clone(reopened);
+    const frame = await computePlanarContourFrame(input, options);
+    if (frame.status === 'refused') return frame;
+    if (!Array.isArray(snapshot?.origin) || snapshot.origin.length !== 3 || frame.origin.some((x, i)=>x !== snapshot.origin[i]) || !matchesRounding(frame.localContours, snapshot.localContours)) return {
+        status: 'refused',
+        reason: 'frame-mismatch'
+    };
+    return frame;
+}
+async function planarAdapter(format) {
+    if (format === 'DXF') return (await import('./dxf-adapter.js')).createDXFFileAdapter();
+    if (format === 'KJD') return (await import('./kjd-adapter.js')).createKJDFileAdapter();
+    throw new KJValidationError('Expected DXF or KJD output');
+}
+function straightPolyline(entity) {
+    if (entity.type !== 'LWPOLYLINE') throw new KJValidationError('Expected a planar LWPOLYLINE');
+    validatePlanarAttributes(entity.payload);
+    const ring = polylineContour(entity.payload, 64);
+    if (ring.vertices.some((v)=>v.bulge)) throw new KJValidationError('Expected straight planar geometry');
+    return ring;
+}
+async function writePlanarDocument(doc, format) {
+    const adapter = await planarAdapter(format);
+    const context = format === 'DXF' ? {
+        format,
+        version: '2018'
+    } : {
+        format
+    };
+    return adapter.write(doc, context);
+}
+async function readPlanarDocument(data, format, units, framed) {
+    if (typeof data !== 'string') throw new KJValidationError('Expected original planar drawing text');
+    let source = data, count;
+    if (format === 'DXF') count = framed ? checkFrameDXF(data) : checkWorldDXF(data);
+    if (format === 'KJD') {
+        const state = parseRoundingJSON(data);
+        plainData(state);
+        count = checkRoundingKJD(state, units);
+        source = state;
+    }
+    const adapter = await planarAdapter(format);
+    const doc = await adapter.read(source, {
+        format
+    });
+    if (typeof units !== 'string' || !units.trim() || doc.header.units !== units) throw new KJValidationError('Planar drawing requires matching units');
+    const entities = doc.listEntities();
+    if (count !== undefined && entities.length !== count || entities.length > (framed ? 65 : 64)) throw new KJValidationError('Unexpected planar drawing entity count');
+    const unmatched = new Map(entities.map((e)=>[
+            e.id,
+            e.ownerId
+        ]));
+    for (const block of doc.listObjects({
+        type: 'BLOCK_RECORD'
+    })){
+        const ids = block.payload.entityIds;
+        if (!Array.isArray(ids)) throw new KJValidationError('Expected planar block membership');
+        for (const id of ids){
+            if (unmatched.get(id) !== block.id) throw new KJValidationError('Inconsistent planar block membership');
+            unmatched.delete(id);
+        }
+    }
+    if (unmatched.size) throw new KJValidationError('Missing planar block membership');
+    return doc;
+}
+const worldSchema = 'kjdraw.planar-world-contours.v1';
+const localSchema = 'kjdraw.planar-local-contours.v1';
+function checkPlanarFormat(format, units) {
+    if (format !== 'JSON' && format !== 'KJD' && format !== 'DXF') throw new KJValidationError('Expected JSON, KJD or DXF');
+    if (typeof units !== 'string' || !units.trim()) throw new KJValidationError('Expected explicit drawing units');
+}
+function jsonRings(contours) {
+    if (!Array.isArray(contours) || contours.length > 64) throw new KJValidationError('Expected up to 64 planar contours');
+    return contours.map((ring)=>{
+        keys(ring, [
+            'closed',
+            'vertices',
+            'hole'
+        ], 'Planar contour');
+        if (ring.closed !== true || 'hole' in ring && typeof ring.hole !== 'boolean') throw new KJValidationError('Expected closed planar contours');
+        const vertices = normalizeVertices(ring.vertices, 64);
+        return {
+            closed: true,
+            vertices,
+            ...'hole' in ring ? {
+                hole: ring.hole
+            } : {}
+        };
+    });
+}
+async function readWorldContours(data, format, units) {
+    if (format === 'JSON') {
+        const file = parseRoundingJSON(data);
+        plainData(file, 4096);
+        keys(file, [
+            'schema',
+            'units',
+            'contours'
+        ], 'World contour file');
+        if (file.schema !== worldSchema || file.units !== units) throw new KJValidationError('Expected standalone world contours with matching units');
+        return jsonRings(file.contours);
+    }
+    const doc = await readPlanarDocument(data, format, units, false);
+    const entities = doc.listEntities();
+    if (entities.some((e)=>e.ownerId !== doc.spaces.modelSpaceId)) throw new KJValidationError('Expected standalone model space geometry');
+    return entities.map(straightPolyline);
+}
+export async function verifyPlanarContourApproximationFile(input, data, format, units, options = {}) {
+    checkPlanarFormat(format, units);
+    const request = normalizeRequest(input), snapshot = approximationOptions(options);
+    const actual = await readWorldContours(data, format, units);
+    const proof = await checkedApproximation(request, snapshot, actual);
+    if (proof.status === 'refused') return proof;
+    return deepFreeze({
+        ...proof,
+        checksPassed: [
+            ...proof.checksPassed,
+            'file-readback',
+            'drawing-units'
+        ],
+        omitted: proof.omitted.filter((item)=>item !== 'file-readback')
+    });
+}
+export async function exportPlanarContourApproximation(input, format, units, options = {}) {
+    checkPlanarFormat(format, units);
+    const request = normalizeRequest(input), snapshot = approximationOptions(options);
+    const result = await checkedApproximation(request, snapshot);
+    if (result.status === 'refused') return result;
+    let data;
+    if (format === 'JSON') {
+        data = JSON.stringify({
+            schema: worldSchema,
+            units,
+            contours: result.contours
+        });
+    } else {
+        const { KJDocument } = await import('./document.js');
+        const doc = KJDocument.create({
+            units
+        });
+        await doc.transact('Create approximate world contours', (tx)=>{
+            for (const ring of result.contours){
+                const vertices = ring.vertices.map(({ point })=>({
+                        point: [
+                            ...point
+                        ],
+                        bulge: 0
+                    }));
+                tx.createEntity('LWPOLYLINE', {
+                    closed: true,
+                    vertices
+                });
+            }
+        });
+        data = await writePlanarDocument(doc, format);
+    }
+    const geometry = await verifyPlanarContourApproximationFile(request, data, format, units, snapshot);
+    if (geometry.status === 'refused') return geometry;
+    return Object.freeze({
+        status: 'verified_checked',
+        format,
+        units,
+        data,
+        geometry
+    });
+}
+export async function readPlanarContourFrame(data, format, units) {
+    checkPlanarFormat(format, units);
+    if (format === 'JSON') {
+        const file = parseRoundingJSON(data);
+        plainData(file, 4096);
+        keys(file, [
+            'schema',
+            'units',
+            'origin',
+            'localContours'
+        ], 'Local contour file');
+        if (file.schema !== localSchema || file.units !== units) throw new KJValidationError('Expected standalone local contours with matching units');
+        const [x, y] = algebraicXY(file.origin);
+        const localContours = jsonRings(file.localContours);
+        if (localContours.some((c)=>c.vertices.length < 3 || c.vertices.some((v)=>v.bulge))) throw new KJValidationError('Expected straight local rings');
+        return {
+            origin: [
+                x,
+                y,
+                0
+            ],
+            localContours
+        };
+    }
+    const document = await readPlanarDocument(data, format, units, true);
+    const root = document.listEntities({
+        ownerId: document.spaces.modelSpaceId
+    });
+    const insert = root[0];
+    if (root.length !== 1 || insert?.type !== 'INSERT') throw new KJValidationError('Expected one model space INSERT');
+    validatePlanarAttributes(insert.payload);
+    const { position, scale, rotation, blockRecordId } = insert.payload;
+    if (rotation !== 0 || !Array.isArray(scale) || scale.length !== 3 || scale.some((x)=>x !== 1)) throw new KJValidationError('Expected an unscaled unrotated INSERT');
+    const [x, y] = algebraicXY(position);
+    const block = typeof blockRecordId === 'string' && document.getObject(blockRecordId);
+    if (!block || block.type !== 'BLOCK_RECORD' || block.payload.isSpace || block.payload.importedPlaceholder || !Array.isArray(block.payload.basePoint) || block.payload.basePoint.length !== 3 || block.payload.basePoint.some((x)=>x !== 0)) throw new KJValidationError('Expected a zero-base block definition');
+    const contents = document.listEntities({
+        ownerId: block.id
+    });
+    if (contents.length > 64 || document.listEntities().length !== contents.length + 1) throw new KJValidationError('Unexpected planar frame entities');
+    const localContours = contents.map(straightPolyline);
+    return {
+        origin: [
+            x,
+            y,
+            0
+        ],
+        localContours
+    };
+}
+async function writePlanarFrame(frame, format, units) {
+    if (format === 'JSON') {
+        return JSON.stringify({
+            schema: localSchema,
+            units,
+            origin: frame.origin,
+            localContours: frame.localContours
+        });
+    }
+    const { KJDocument } = await import('./document.js');
+    const doc = KJDocument.create({
+        units
+    });
+    await doc.transact('Create local planar contour frame', (tx)=>{
+        const block = tx.upsertTableRecord('blockRecords', {
+            name: 'PLANAR_FRAME',
+            payload: {
+                basePoint: [
+                    0,
+                    0,
+                    0
+                ],
+                entityIds: []
+            }
+        });
+        for (const ring of frame.localContours){
+            const vertices = ring.vertices.map(({ point })=>({
+                    point: [
+                        ...point
+                    ],
+                    bulge: 0
+                }));
+            tx.createEntity('LWPOLYLINE', {
+                closed: true,
+                vertices
+            }, {
+                ownerId: block.id
+            });
+        }
+        tx.createEntity('INSERT', {
+            blockRecordId: block.id,
+            position: [
+                ...frame.origin
+            ],
+            scale: [
+                1,
+                1,
+                1
+            ],
+            rotation: 0
+        });
+    });
+    return writePlanarDocument(doc, format);
+}
+export async function verifyPlanarContourFrameFile(input, data, format, units, options = {}) {
+    const request = normalizeRequest(input), backend = {
+        ...options
+    };
+    const actual = await readPlanarContourFrame(data, format, units);
+    return verifyPlanarContourFrame(request, actual, backend);
+}
+export async function exportPlanarContourFrame(input, format, units, options = {}) {
+    checkPlanarFormat(format, units);
+    const request = normalizeRequest(input), backend = {
+        ...options
+    };
+    const frame = await computePlanarContourFrame(request, backend);
+    if (frame.status === 'refused') return frame;
+    const data = await writePlanarFrame(frame, format, units);
+    const checked = await verifyPlanarContourFrameFile(request, data, format, units, backend);
+    if (checked.status === 'refused') return checked;
+    return Object.freeze({
+        status: 'verified_checked',
+        format,
+        units,
+        data,
+        frame: checked
+    });
 }
 function regionOperation(value) {
     return value === 'union' || value === 'intersection' || value === 'difference' || value === 'xor';
