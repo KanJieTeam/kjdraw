@@ -563,6 +563,39 @@ at adjacent circle separations. Analytic counts and a separate network
 audit check different properties. These fixtures do not establish
 accuracy for arbitrary curves or measure browser rendering.
 
+## Curved bundles with overlapping projections
+
+```sh
+node --expose-gc scripts/benchmarks/planar/algebraic-crowns.mjs crowns.json
+node --test scripts/benchmarks/planar/algebraic-crowns.test.mjs scripts/benchmarks/planar/algebraic-monotone-contact.test.mjs
+```
+
+A stack of closely spaced arcs can overlap in every straight projection
+without any pair touching. For network construction, try the horizontal
+and vertical axes and a direction along a curved chord. Every candidate
+must be a single-valued graph in that direction, and all domains must
+share an open interval. Native angle trims use their supporting half
+circles as conservative bounds. The exact midpoint of the common
+interval gives a single ordering of heights.
+
+On each side of that section, insert curves in decreasing order of
+reach. Every earlier graph spans the new half-domain. Test the entire
+neighboring group for contacts and join groups that can meet. A
+disjoint group separates the new curve from all farther groups by
+continuity. Inserting inside an existing group preserves its joins.
+This ordering handles a short intervening segment that ends before
+two longer curves meet. A failed projection, exhausted pair budget
+or lack of a common section falls back to the existing search. Dense
+networks can still require quadratic work.
+
+Using Node 22.18.0, the median construction time over three local
+trials on 1,280 mixed wires went from 910 ms at `80b6ba5e` to 93 ms.
+The corresponding oblique and native angle cases went from 3,144 to
+147 ms and 1,465 to 369 ms. Each output matched its baseline byte for
+byte. A separate 100,000-wire mixed run took 4.88 seconds. The harness
+times graph construction on synthetic wires, then checks topology and
+hashes the output. These timings exclude DXF loading and rendering.
+
 ## Cross-loop projection
 
 For the comparison with a floating drawing, keep one vertex-ID map

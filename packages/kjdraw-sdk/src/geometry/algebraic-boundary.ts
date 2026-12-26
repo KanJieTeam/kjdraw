@@ -1527,6 +1527,14 @@ function projectedRange(e:Source,normal:{x:bigint;y:bigint}) {
   return {source:e,lo:min(u,v),hi:max(u,v)}
 }
 
+function addCandidate(siblings:Map<Source,Source[]>,e:Source,f:Source) {
+  if (!boxesMeet(e.box,f.box) || (e.trim && e.trim.owner===f.trim?.owner)) return
+  const later=e.ring>f.ring || (e.ring===f.ring && e.index>f.index) ? e : f
+  const near=siblings.get(later)??[]
+  near.push(later===e ? f : e)
+  siblings.set(later,near)
+}
+
 // A shallow arc can cross thousands of axis-aligned boxes while staying
 // strictly inside one narrow oblique strip. Estimate a direction from
 // the median slope of the chords. The choice only affects work: certify
@@ -1569,12 +1577,106 @@ function obliqueStrips(edges:Source[]) {
     const {e,hi}=rows[i]!
     for (let j=i+1;j<rows.length && rows[j]!.lo<=hi;j++) {
       if (--budget<0) return
-      const f=rows[j]!.e
-      if (!boxesMeet(e.box,f.box) || (e.trim && e.trim.owner===f.trim?.owner)) continue
-      const later=e.ring>f.ring || (e.ring===f.ring && e.index>f.index) ? e : f
-      const near=siblings.get(later)??[]
-      near.push(later===e ? f : e)
-      siblings.set(later,near)
+      addCandidate(siblings,e,rows[j]!.e)
+    }
+  }
+  return {members:new Set(edges),siblings,cuts:[],required:0,other:undefined}
+}
+
+// A curved bundle can overlap in every straight projection. To certify
+// order we need only a common cross-section and monotonicity on either
+// side. Native trims use their entire supporting *half*, never rounded
+// tips. Rotation preserves orientation and the signed bulge.
+function monotoneBundle(edges:Source[]) {
+  if (edges.length<bundleSize) return
+  let axis:Source|undefined
+  for (const e of edges) {
+    if (!e.circle) continue
+    if (abs(e.m)>e.n) return
+    if (!axis || abs(e.m)*axis.n>abs(axis.m)*e.n) axis=e
+  }
+  if (!axis) return
+  // The most curved chord offers the tightest range of usable
+  // directions. This is only a proposal. Test every projected piece.
+  return orderBundle(edges,1n,0n) ?? orderBundle(edges,0n,1n)
+    ?? (axis.dx && axis.dy ? orderBundle(edges,axis.dx,axis.dy) : undefined)
+}
+
+function orderBundle(edges:Source[],dx:bigint,dy:bigint) {
+  const project=({x,y}:Piece['a'])=>({x:x*dx+y*dy,y:y*dx-x*dy})
+  const rows:{source:Source;lo:bigint;hi:bigint;curve:Piece;hit?:Hit}[]=[]
+  for (const e of edges) {
+    const curve=dy ? piece(project(e.a),project(e.b),e.ring,e.m,e.n) : e
+    if (!curve.dx) return
+    const c=curve.circle
+    // Endpoints of a minor arc on one closed semicircle put the
+    // entire arc on that graph. A semicircle must use its diameter.
+    if (c && (curve.a.y*c.w-c.y)*(curve.b.y*c.w-c.y)<0n) return
+    rows.push({source:e,lo:min(curve.a.x,curve.b.x),hi:max(curve.a.x,curve.b.x),curve})
+  }
+  const lo=rows.reduce((v,r)=>max(v,r.lo),rows[0]!.lo)
+  const hi=rows.reduce((v,r)=>min(v,r.hi),rows[0]!.hi)
+  if (lo>=hi) return
+  for (const row of rows) {
+    const hits:Hit[]=[]
+    slice(row.curve,lo+hi,2n,hits)
+    if (hits.length!==1) return
+    row.hit=hits[0]!
+  }
+  rows.sort((a,b)=>compare(a.hit!,b.hit!))
+  const n=rows.length,siblings=new Map<Source,Source[]>(),emitted=new Set<number>()
+  let budget=16*n
+  // On each side insert the longest domains first. Every previous
+  // graph spans the entire new half-domain. Adjacent groups stay in
+  // strict order until a contact merges them. A disjoint group blocks
+  // all farther groups by continuity. Check all members of a hit group,
+  // since a crossing may have changed their internal order.
+  for (const left of [true,false]) {
+    const order=rows.map((_,i)=>i).sort((i,j)=>left ?
+      sign(rows[i]!.lo-rows[j]!.lo) : sign(rows[j]!.hi-rows[i]!.hi))
+    const prev=Int32Array.from(rows,(_,i)=>i-1),next=Int32Array.from(rows,(_,i)=>i+1)
+    const joined=new Uint8Array(n)
+    // Delete in reverse insertion order to precompute both neighbors.
+    for (let k=n-1;k>=0;k--) {
+      const i=order[k]!,a=prev[i]!,b=next[i]!
+      if (a>=0) next[a]=b
+      if (b<n) prev[b]=a
+    }
+    for (const i of order) {
+      const row=rows[i]!,a=prev[i]!,b=next[i]!
+      if (a>=0) {
+        next[a]=i
+        joined[i]=joined[a]! // inserting inside a group cannot split it
+      }
+      if (b<n) prev[b]=i
+      for (const down of [true,false]) {
+        let j=down?a:b,boundary=down?a:i,hit=false
+        while (j>=0 && j<n) {
+          if (--budget<0) return
+          const peer=rows[j]!,u=row.curve,v=peer.curve
+          const roots=intersections(u,v)
+          // A common support can meet over an interval. Keep it as a
+          // candidate even when the real trims could be disjoint.
+          if (!roots || roots.some(p=>covers(u,p) && covers(v,p))) {
+            hit=true
+            const e=row.source,f=peer.source,key=Math.min(i,j)*n+Math.max(i,j)
+            if (!emitted.has(key)) {
+              if (emitted.size===arrangementSpanLimit) return
+              emitted.add(key)
+              addCandidate(siblings,e,f)
+            }
+          }
+          const step=down ? prev[j]! : next[j]!
+          const gap=down ? step : j
+          if (gap<0 || !joined[gap]) {
+            if (!hit) break
+            joined[boundary]=1
+            boundary=gap
+            hit=false
+          }
+          j=step
+        }
+      }
     }
   }
   return {members:new Set(edges),siblings,cuts:[],required:0,other:undefined}
@@ -1690,7 +1792,8 @@ function partition(edges: Source[],index: Tree,exponent: number,run: (request: u
   const bridges:Source[]=[]
   const {blocks,ordered}=open && !simple ? networkBlocks(edges,bridges) : {blocks:simple?[]:[edges],ordered:[]}
   const hubs=[...blocks.map(block=>lineJunction(block,open ? bundleSize : 512)
-    ?? circleJunction(block,active,tip) ?? (open ? obliqueStrips(block) : undefined) ?? separatedSupports(block)).filter(h=>h!==undefined),...ordered]
+    ?? circleJunction(block,active,tip) ?? (open ? obliqueStrips(block) : undefined) ?? separatedSupports(block)
+    ?? (open ? monotoneBundle(block) : undefined)).filter(h=>h!==undefined),...ordered]
   const local=new Map<Source,typeof hubs[number]>()
   const bridgeIndex=bridges.length && hubs.length ? tree(bridges) : undefined
   if (hubs.length>1) for (const hub of hubs) for (const e of hub.members) local.set(e,hub)

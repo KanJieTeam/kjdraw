@@ -1488,6 +1488,13 @@ function projectedRange(e, normal) {
         hi: max(u, v)
     };
 }
+function addCandidate(siblings, e, f) {
+    if (!boxesMeet(e.box, f.box) || e.trim && e.trim.owner === f.trim?.owner) return;
+    const later = e.ring > f.ring || e.ring === f.ring && e.index > f.index ? e : f;
+    const near = siblings.get(later) ?? [];
+    near.push(later === e ? f : e);
+    siblings.set(later, near);
+}
 function obliqueStrips(edges) {
     if (edges.length < bundleSize || !edges.some((e)=>e.circle)) return;
     const axes = [];
@@ -1535,12 +1542,106 @@ function obliqueStrips(edges) {
         const { e, hi } = rows[i];
         for(let j = i + 1; j < rows.length && rows[j].lo <= hi; j++){
             if (--budget < 0) return;
-            const f = rows[j].e;
-            if (!boxesMeet(e.box, f.box) || e.trim && e.trim.owner === f.trim?.owner) continue;
-            const later = e.ring > f.ring || e.ring === f.ring && e.index > f.index ? e : f;
-            const near = siblings.get(later) ?? [];
-            near.push(later === e ? f : e);
-            siblings.set(later, near);
+            addCandidate(siblings, e, rows[j].e);
+        }
+    }
+    return {
+        members: new Set(edges),
+        siblings,
+        cuts: [],
+        required: 0,
+        other: undefined
+    };
+}
+function monotoneBundle(edges) {
+    if (edges.length < bundleSize) return;
+    let axis;
+    for (const e of edges){
+        if (!e.circle) continue;
+        if (abs(e.m) > e.n) return;
+        if (!axis || abs(e.m) * axis.n > abs(axis.m) * e.n) axis = e;
+    }
+    if (!axis) return;
+    return orderBundle(edges, 1n, 0n) ?? orderBundle(edges, 0n, 1n) ?? (axis.dx && axis.dy ? orderBundle(edges, axis.dx, axis.dy) : undefined);
+}
+function orderBundle(edges, dx, dy) {
+    const project = ({ x, y })=>({
+            x: x * dx + y * dy,
+            y: y * dx - x * dy
+        });
+    const rows = [];
+    for (const e of edges){
+        const curve = dy ? piece(project(e.a), project(e.b), e.ring, e.m, e.n) : e;
+        if (!curve.dx) return;
+        const c = curve.circle;
+        if (c && (curve.a.y * c.w - c.y) * (curve.b.y * c.w - c.y) < 0n) return;
+        rows.push({
+            source: e,
+            lo: min(curve.a.x, curve.b.x),
+            hi: max(curve.a.x, curve.b.x),
+            curve
+        });
+    }
+    const lo = rows.reduce((v, r)=>max(v, r.lo), rows[0].lo);
+    const hi = rows.reduce((v, r)=>min(v, r.hi), rows[0].hi);
+    if (lo >= hi) return;
+    for (const row of rows){
+        const hits = [];
+        slice(row.curve, lo + hi, 2n, hits);
+        if (hits.length !== 1) return;
+        row.hit = hits[0];
+    }
+    rows.sort((a, b)=>compare(a.hit, b.hit));
+    const n = rows.length, siblings = new Map(), emitted = new Set();
+    let budget = 16 * n;
+    for (const left of [
+        true,
+        false
+    ]){
+        const order = rows.map((_, i)=>i).sort((i, j)=>left ? sign(rows[i].lo - rows[j].lo) : sign(rows[j].hi - rows[i].hi));
+        const prev = Int32Array.from(rows, (_, i)=>i - 1), next = Int32Array.from(rows, (_, i)=>i + 1);
+        const joined = new Uint8Array(n);
+        for(let k = n - 1; k >= 0; k--){
+            const i = order[k], a = prev[i], b = next[i];
+            if (a >= 0) next[a] = b;
+            if (b < n) prev[b] = a;
+        }
+        for (const i of order){
+            const row = rows[i], a = prev[i], b = next[i];
+            if (a >= 0) {
+                next[a] = i;
+                joined[i] = joined[a];
+            }
+            if (b < n) prev[b] = i;
+            for (const down of [
+                true,
+                false
+            ]){
+                let j = down ? a : b, boundary = down ? a : i, hit = false;
+                while(j >= 0 && j < n){
+                    if (--budget < 0) return;
+                    const peer = rows[j], u = row.curve, v = peer.curve;
+                    const roots = intersections(u, v);
+                    if (!roots || roots.some((p)=>covers(u, p) && covers(v, p))) {
+                        hit = true;
+                        const e = row.source, f = peer.source, key = Math.min(i, j) * n + Math.max(i, j);
+                        if (!emitted.has(key)) {
+                            if (emitted.size === arrangementSpanLimit) return;
+                            emitted.add(key);
+                            addCandidate(siblings, e, f);
+                        }
+                    }
+                    const step = down ? prev[j] : next[j];
+                    const gap = down ? step : j;
+                    if (gap < 0 || !joined[gap]) {
+                        if (!hit) break;
+                        joined[boundary] = 1;
+                        boundary = gap;
+                        hit = false;
+                    }
+                    j = step;
+                }
+            }
         }
     }
     return {
@@ -1673,7 +1774,7 @@ function partition(edges, index, exponent, run, simple, open = false, copies) {
         ordered: []
     };
     const hubs = [
-        ...blocks.map((block)=>lineJunction(block, open ? bundleSize : 512) ?? circleJunction(block, active, tip) ?? (open ? obliqueStrips(block) : undefined) ?? separatedSupports(block)).filter((h)=>h !== undefined),
+        ...blocks.map((block)=>lineJunction(block, open ? bundleSize : 512) ?? circleJunction(block, active, tip) ?? (open ? obliqueStrips(block) : undefined) ?? separatedSupports(block) ?? (open ? monotoneBundle(block) : undefined)).filter((h)=>h !== undefined),
         ...ordered
     ];
     const local = new Map();
