@@ -1,6 +1,7 @@
 // Generated from drawing-text-search.ts by scripts/build-typescript.mjs. Do not edit directly.
 import { createDrawingContext } from './drawing-context.js';
 import { KJRevisionConflictError, KJValidationError } from './errors.js';
+import { layoutCadMText } from './geometry/text-layout.js';
 import { displayedEntityBounds } from './selection-geometry.js';
 import { deepFreeze } from './utils.js';
 const integer = (value, fallback, min, max, name)=>{
@@ -99,6 +100,16 @@ export function findDrawingText(document, query) {
         const layer = layerOf(entity);
         const visible = isVisible(entity);
         const bounds = displayedEntityBounds(document, entity);
+        let editableLayout = bounds !== null;
+        if (editableLayout && entity.type === 'MTEXT') {
+            const style = document.getObject(String(entity.payload.styleId ?? ''))?.payload;
+            try {
+                layoutCadMText(entity.payload, style);
+            } catch (error) {
+                if (!(error instanceof KJValidationError)) throw error;
+                editableLayout = false;
+            }
+        }
         result.matches.push({
             id: entity.id,
             handle: entity.handle,
@@ -111,7 +122,7 @@ export function findDrawingText(document, query) {
             layerName: layer?.name ?? null,
             ownerId: entity.ownerId,
             visible,
-            textEditCandidate: bounds !== null && visible && entity.payload.locked !== true && entity.payload.frozen !== true && layer?.payload.locked !== true && context.spaceId === document.spaces.modelSpaceId && [
+            textEditCandidate: editableLayout && visible && entity.payload.locked !== true && entity.payload.frozen !== true && layer?.payload.locked !== true && context.spaceId === document.spaces.modelSpaceId && [
                 'TEXT',
                 'MTEXT'
             ].includes(entity.type)

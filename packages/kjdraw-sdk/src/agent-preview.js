@@ -5,6 +5,7 @@ import { validateTextEdits } from './text-edit.js';
 import { validateHatchPatternEdits } from './agent-hatch-pattern.js';
 import { canonicalStringify, deepFreeze } from './utils.js';
 import { projectDimension } from './geometry/annotation.js';
+import { layoutCadMText } from './geometry/text-layout.js';
 import { displayedEntityBounds } from './selection-geometry.js';
 import { readDesignRelations } from './design-relations.js';
 import { captureAgentBlockDependencies, agentBlockDependenciesMatchDocument } from './agent-preview-blocks.js';
@@ -679,6 +680,11 @@ export async function createAgentGeometryPreview(document, command, args, option
         } else if (!previous || canonicalStringify(project(previous)) !== canonicalStringify(project(current))) {
             const entity = current;
             if (previous) before.push(project(previous));
+            if (command === 'TEXTEDIT' && entity.type === 'MTEXT') {
+                const style = draft.getObject(String(entity.payload.styleId ?? ''))?.payload;
+                if (previous) layoutCadMText(previous.payload, style);
+                layoutCadMText(entity.payload, style);
+            }
             if (command === 'MOVE' || command === 'COPY') validateMovableAnnotation(draft, entity, command === 'MOVE');
             if (affine) validateTransformGeometry(draft, entity);
             if (command === 'LENGTHEN') validateLengthenPreview(draft, args);

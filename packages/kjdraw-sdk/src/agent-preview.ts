@@ -6,6 +6,7 @@ import { validateHatchPatternEdits } from './agent-hatch-pattern.js'
 import type { KJObjectPayload, KJReadonlyObjectRecord } from './schema.js'
 import { canonicalStringify, deepFreeze, type ReadonlyDeep } from './utils.js'
 import { projectDimension } from './geometry/annotation.js'
+import { layoutCadMText } from './geometry/text-layout.js'
 import { displayedEntityBounds } from './selection-geometry.js'
 import { readDesignRelations, type KJDesignDefinition } from './design-relations.js'
 import { captureAgentBlockDependencies, agentBlockDependenciesMatchDocument, type KJAgentBlockPreviewDependency } from './agent-preview-blocks.js'
@@ -452,6 +453,13 @@ export async function createAgentGeometryPreview(document: KJDocument, command: 
     } else if (!previous || canonicalStringify(project(previous)) !== canonicalStringify(project(current))) {
       const entity = current
       if (previous) before.push(project(previous))
+      if (command === 'TEXTEDIT' && entity.type === 'MTEXT') {
+        // The canvas supports more inline controls than vector output.
+        // Never let a proposal discard these controls or introduce new ones.
+        const style = draft.getObject(String(entity.payload.styleId ?? ''))?.payload
+        if (previous) layoutCadMText(previous.payload, style)
+        layoutCadMText(entity.payload, style)
+      }
       if (command === 'MOVE' || command === 'COPY') validateMovableAnnotation(draft, entity, command === 'MOVE')
       if (affine) validateTransformGeometry(draft, entity)
       if (command === 'LENGTHEN') validateLengthenPreview(draft, args)

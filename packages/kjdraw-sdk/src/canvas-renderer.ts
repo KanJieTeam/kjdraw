@@ -13,7 +13,8 @@ import { hatchPatternLines, hatchStrokes, type KJHatchPatternLine } from './geom
 import { createHatchStrokeCoverage, type KJHatchCoverageReason } from './geometry/hatch-coverage.js'
 import { getEntityGrips, type KJEntityGrip } from './grips.js'
 import { attributeHidden, insertAttributes, isAttachedAttribute, visibleAttribute } from './attribute-display.js'
-import { layoutCadMText, layoutCadText } from './geometry/text-layout.js'
+import { layoutCadText } from './geometry/text-layout.js'
+import { layoutCanvasMText } from './geometry/canvas-mtext.js'
 import { sampleHatchSpline } from './geometry/hatch-boundary.js'
 import { effectiveLinetypeScale } from './linetype-scale.js'
 import { resolvePhysicalPlotPaper, type KJPhysicalPlotPaper } from './plot-settings.js'
@@ -1187,6 +1188,10 @@ export class KJCanvasRenderer {
       if (cssColor) return cssColor
     }
     if (color != null && Number.isFinite(Number(color)) && Number(color) > 0 && Number(color) < 256) return aciColor(color, theme)
+    return this.#layerColor(layer, theme)
+  }
+
+  #layerColor(layer: Readonly<Record<string, unknown>> | undefined, theme: KJCanvasTheme): string {
     return (layer?.trueColor == null ? null : explicitColor(layer.trueColor))
       ?? (typeof layer?.color === 'string' && /^(?:#|rgb|hsl)/i.test(layer.color) ? explicitColor(layer.color) : null)
       ?? aciColor(layer?.color ?? 7, theme)
@@ -1202,7 +1207,7 @@ export class KJCanvasRenderer {
     if (['TEXT','MTEXT','ATTRIB','ATTDEF'].includes(entity.type)) {
       try {
         const style = this.#document?.getObject(String(entity.payload.styleId ?? ''))?.payload
-        return (entity.type === 'MTEXT' ? layoutCadMText(entity.payload, style) : layoutCadText(entity.payload, style)).corners
+        return (entity.type === 'MTEXT' ? layoutCanvasMText(entity.payload, style) : layoutCadText(entity.payload, style)).corners
       } catch { return [] }
     }
     if (entity.type !== 'INSERT' || depth > 12) return entityPoints(entity)
@@ -1681,22 +1686,32 @@ export class KJCanvasRenderer {
     else if (['TEXT', 'MTEXT', 'ATTDEF', 'ATTRIB'].includes(entity.type)) {
       try {
         const source = projection?.payload ?? payload, style = this.#document?.getObject(String(source.styleId ?? ''))?.payload
-        const font = (height: number, family: string) => {
+        const font = (height: number, family: string, fontStyle = '') => {
           const desired = Math.max(.01, height * this.camera.scale)
-          context.font = desired + 'px ' + family
+          context.font = fontStyle + desired + 'px ' + family
           const cap = context.measureText('H').actualBoundingBoxAscent
-          context.font = (cap > 0 ? desired * desired / cap : desired) + 'px ' + family
+          context.font = fontStyle + (cap > 0 ? desired * desired / cap : desired) + 'px ' + family
         }
-        const measure = (value: string, height: number, family: string) => { font(height, family); return context.measureText(value).width / this.camera.scale }
-        const layout = entity.type === 'MTEXT' ? layoutCadMText(source, style, measure) : layoutCadText(source, style, measure)
+        const measure = (value: string, height: number, family: string, fontStyle = '') => { font(height, family, fontStyle); return context.measureText(value).width / this.camera.scale }
+        const layout = entity.type === 'MTEXT' ? layoutCanvasMText(source, style, measure) : layoutCadText(source, style, measure)
         font(layout.height, layout.family)
         const m = projection?.matrix ? multiply3(projection.matrix, layout.matrix) : layout.matrix
         const origin = this.worldToScreen([m[4]!,m[5]!])
         context.transform(m[0]!, -m[1]!, -m[2]!, m[3]!, origin[0], origin[1])
         context.textBaseline = 'alphabetic'; context.textAlign = 'left'
         if ('lines' in layout) for (const line of layout.lines) for (const run of line.runs) {
-          font(layout.height, run.family)
-          context.fillText(run.text, run.left*this.camera.scale, -line.baseline*this.camera.scale)
+          const format = run.format, stretch = format?.stretch ?? 1
+          font(format?.height ?? layout.height, run.family, format?.fontStyle)
+          if (format && !overrideColor) {
+            const index = format.color, theme = this.#paperSheetState ? 'light' : this.#theme
+            context.fillStyle = index === 256 ? this.#layerColor(layerPayload, theme)
+              : index != null && index > 0 ? aciColor(index, theme) : color
+          }
+          if (stretch !== 1) context.save()
+          try {
+            if (stretch !== 1) context.scale(stretch, 1)
+            context.fillText(run.text, run.left*this.camera.scale/stretch, -(line.baseline + (run.offset ?? 0))*this.camera.scale)
+          } finally { if (stretch !== 1) context.restore() }
         }
         else context.fillText(layout.text, layout.left*this.camera.scale, -layout.bottom*this.camera.scale)
         this.#textDrawCount++; this.#drawnTextTypes.add(entity.type)

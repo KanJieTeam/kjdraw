@@ -1,6 +1,7 @@
 import type { KJDocument } from './document.js'
 import { createDrawingContext } from './drawing-context.js'
 import { KJRevisionConflictError, KJValidationError } from './errors.js'
+import { layoutCadMText } from './geometry/text-layout.js'
 import { displayedEntityBounds } from './selection-geometry.js'
 import { deepFreeze } from './utils.js'
 
@@ -90,11 +91,22 @@ export function findDrawingText(document: KJDocument, query: KJDrawingTextQuery)
     const layer = layerOf(entity)
     const visible = isVisible(entity)
     const bounds = displayedEntityBounds(document, entity)
+    // Canvas can place rich runs that are outside the editable/vector subset.
+    // Preserve their search bounds and original control codes for inspection.
+    let editableLayout = bounds !== null
+    if (editableLayout && entity.type === 'MTEXT') {
+      const style = document.getObject(String(entity.payload.styleId ?? ''))?.payload
+      try { layoutCadMText(entity.payload, style) }
+      catch (error) {
+        if (!(error instanceof KJValidationError)) throw error
+        editableLayout = false
+      }
+    }
     result.matches.push({
       id: entity.id, handle: entity.handle, type: entity.type, text: entity.payload.text,
       position: entity.payload.position ?? null, bounds, boundsAreApproximate: bounds !== null,
       layerId: layer?.id ?? null, layerName: layer?.name ?? null, ownerId: entity.ownerId,
-      visible, textEditCandidate: bounds !== null && visible && entity.payload.locked !== true && entity.payload.frozen !== true && layer?.payload.locked !== true &&
+      visible, textEditCandidate: editableLayout && visible && entity.payload.locked !== true && entity.payload.frozen !== true && layer?.payload.locked !== true &&
         context.spaceId === document.spaces.modelSpaceId && ['TEXT', 'MTEXT'].includes(entity.type),
     })
     result.nextOffset = index + 1 < matching.length ? index + 1 : null

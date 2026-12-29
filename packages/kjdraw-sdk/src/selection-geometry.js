@@ -3,7 +3,8 @@ import { arcSweep, multiply3, rotation3, scale3, transformEntityPayload, transla
 import { normalizeSplineDefinition, splinePoint2 } from './geometry/curves.js';
 import { projectDimension } from './geometry/annotation.js';
 import { attributeHidden, insertAttributes, isAttachedAttribute, visibleAttribute } from './attribute-display.js';
-import { layoutCadMText, layoutCadText } from './geometry/text-layout.js';
+import { layoutCadText } from './geometry/text-layout.js';
+import { layoutCanvasMText } from './geometry/canvas-mtext.js';
 import { hatchPatternLines } from './geometry/hatch.js';
 import { closedHatchSplineConic } from './geometry/hatch-boundary.js';
 const TAU = Math.PI * 2;
@@ -388,7 +389,7 @@ function project(entity, document, depth = 0, inheritedMatrix) {
         case 'ATTRIB':
             {
                 const style = document.getObject(String(payload.styleId ?? ''))?.payload;
-                path((entity.type === 'MTEXT' ? layoutCadMText(payload, style) : layoutCadText(payload, style)).corners, true, true);
+                path((entity.type === 'MTEXT' ? layoutCanvasMText(payload, style) : layoutCadText(payload, style)).corners, true, true);
                 break;
             }
         case 'INSERT':
