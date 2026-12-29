@@ -2226,9 +2226,9 @@ export class KJAgentToolSession {
       if (!pending) throw new KJValidationError('Proposal is unavailable in this session')
       if (pending.task) throw new KJValidationError('Task-bound proposals require approveTask so geometry and task evidence commit atomically')
       const plan = pending.envelope
-      // No mutation has been attempted. Retain the stale preview so a host
-      // can inspect the conflict and request a new, separately reviewed plan.
-      if (plan.expectedRevision !== this.#document.revision)
+      // Keep refreshable previews available for review. Other commands
+      // retain their existing resource preflight and one-shot approval rules.
+      if (pending.repreviewInput && plan.expectedRevision !== this.#document.revision)
         throw new KJRevisionConflictError(plan.expectedRevision, this.#document.revision)
       if (pending.sourceAsset && this.#inputAssets.get(pending.sourceAsset.assetId)?.descriptor !== pending.sourceAsset) throw new KJValidationError('Input asset binding changed since preview; propose again')
       if (this.#sdk.commands.resolve(plan.command) !== pending.definition) throw new KJValidationError('Command changed since preview; reject and propose again')

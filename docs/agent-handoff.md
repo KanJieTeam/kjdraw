@@ -1,6 +1,6 @@
 # Reviewing a proposal after a manual CAD edit
 
-A proposal is tied to the exact drawing revision it previewed. If an engineer moves a hole while an assistant is proposing another move, `session.approve` returns `KJDOCUMENT_REVISION_CONFLICT` before executing the stale command. The original session retains the pending preview for inspection.
+A proposal is tied to the exact drawing revision it previewed. If an engineer moves a hole while an assistant is proposing another move, `session.approve` returns `KJDOCUMENT_REVISION_CONFLICT` before executing the stale command. For supported explicit edits the session retains the pending preview for inspection. Other proposals keep their existing command-specific preflight checks and may be consumed on an approval attempt.
 
 Use `cad_review_proposal` in a full Agent session or the same full MCP stdio session. Supply its `planId` and the **current** drawing revision. The read returns `previewRevision`, `revision`, `status`, `changedTargets`, `commandChanged` and `canRepreview`. For example, changing a circle center produces a change such as `{ id: "left", type: "CIRCLE", change: "edited", fields: ["center"] }`.
 
