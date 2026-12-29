@@ -989,7 +989,7 @@ function selectionSetRecord(document: KJDocument, value: unknown): { id: string;
 function createSelectionSetContext(document: KJDocument, offset: number, limit: number, maxBytes: number): Record<string, unknown> {
   if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 20 || !Number.isSafeInteger(maxBytes) || maxBytes < 1024 || maxBytes > 262144) throw new KJValidationError('Invalid selection-set page or byte budget')
   const records = document.listObjects({ kind: 'group', type: 'SELECTION_SET' })
-  const result: Record<string, unknown> = { documentId: document.id, revision: document.revision, units: document.snapshot().header.units, selectionSets: [], total: records.length, nextOffset: null, truncatedByBytes: false, firstRowTooLarge: false }
+  const result: Record<string, unknown> = { documentId: document.id, revision: document.revision, units: document.header.units, selectionSets: [], total: records.length, nextOffset: null, truncatedByBytes: false, firstRowTooLarge: false }
   const rows = result.selectionSets as Record<string, unknown>[]
   let consumed = offset
   for (const record of records.slice(offset, offset + limit)) {
@@ -1204,7 +1204,7 @@ export class KJAgentToolSession {
   /** Read-only identity used to bind persisted tasks to this exact drawing. */
   get documentId(): string { return this.#document.id }
   get revision(): number { return this.#document.revision }
-  get units(): string { return this.#document.snapshot().header.units }
+  get units(): string { return this.#document.header.units }
   /** Immutable constructor policy. It narrows tools, not read-evidence or caller-intent guarantees. */
   get toolProfile(): KJAgentToolProfile { return this.#options.toolProfile }
   get geologyColumnKnowledge(): Readonly<{ id: string; version: string; sha256: string }> | undefined {
@@ -1221,7 +1221,7 @@ export class KJAgentToolSession {
   }
   /** Bind unit schemas to the drawing so models see its canonical unit name. */
   get definitions(): readonly KJAgentToolDefinition[] {
-    const units = this.#document.snapshot().header.units
+    const units = this.#document.header.units
     const millimeterTools = ['cad_read_geology_source', 'cad_propose_geology_revision', 'cad_propose_geology_scalar_revision', 'cad_propose_manufacturing_sheet', 'cad_propose_architecture_plan', 'cad_propose_cartesian_chart', 'cad_propose_geology_column', 'cad_propose_geology_section', 'cad_propose_geology_section_example', 'cad_propose_geology_plan_example']
     const sectionPack = this.#geologySectionKnowledge?.pack ?? KJDRAW_GEOLOGY_KNOWLEDGE_PACK
     const sectionRule = sectionPack.rules?.['geology-section-layout'] as Record<string, unknown> | undefined
@@ -1322,7 +1322,7 @@ export class KJAgentToolSession {
     // option objects or let later option mutation widen this session's policy.
     const hatchPatternCatalogs = mergeHatchPatternCatalogs(sdk.hatchPatternCatalogs,
       copied.hatchPatternCatalogs === undefined ? [] : copied.hatchPatternCatalogs)
-    createAgentHatchPatternCatalog(document, hatchPatternCatalogs as KJHatchPatternCatalog[])
+    createAgentHatchPatternCatalog(undefined, hatchPatternCatalogs as KJHatchPatternCatalog[])
     this.#options = deepFreeze({ toolProfile,
       ...(hatchPatternCatalogs ? { hatchPatternCatalogs } : {}),
       ...(this.#geologyColumnKnowledge ? { geologyColumnKnowledge: { pack: this.#geologyColumnKnowledge.pack, sha256: this.#geologyColumnKnowledge.sha256 } } : {}),
@@ -1485,7 +1485,7 @@ export class KJAgentToolSession {
           value = createDrawingContext(document, { ...query.filters, expectedRevision: query.expectedRevision, offset: query.offset, layerOffset: query.layerOffset, limit: query.limit, maxLayers: query.maxLayers, maxBytes: query.maxBytes })
         }
         else {
-          const drawingUnits = document.snapshot().header.units
+          const drawingUnits = document.header.units
           // This compiler alone accepts metre SOURCE facts in either supported
           // native host unit. It performs the complete local conversion itself;
           // ordinary CAD operations still require exact drawing-unit agreement.

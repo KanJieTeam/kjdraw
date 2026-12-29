@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 
-test('a catalog refusal disables only this drawing’s Agent and never reuses an earlier session', async ({ page }) => {
+test('a large drawing can start and reset chat without scanning the pattern catalog or reusing a session', async ({ page }) => {
   await page.goto('/packages/kjdraw-sdk/src/version.js')
   await page.evaluate(async () => {
     const { createKJDrawSDK } = await import('/packages/kjdraw-sdk/src/index.js')
@@ -11,15 +11,10 @@ test('a catalog refusal disables only this drawing’s Agent and never reuses an
     const host = document.createElement('section')
     document.body.replaceChildren(host)
 
-    // Exercise the real session constructor and catalog guard, without
-    // materializing 250k entities in each browser during UI regression.
-    const list = large.listEntities.bind(large)
-    const state = window.budget = { small, large, current: small, locale: 'en', count: 250001, checks: 0 }
-    large.listEntities = filter => {
-      if (filter) return list(filter)
-      state.checks++
-      return new Array(state.count)
-    }
+    await large.transact('Existing line', tx => tx.createEntity('LINE', { start: [0, 0, 0], end: [10, 0, 0] }))
+    const state = window.budget = { small, large, current: small, locale: 'en' }
+    large.snapshot = () => { throw new Error('Unexpected full snapshot') }
+    large.listEntities = () => { throw new Error('Unexpected entity scan at session start') }
     state.chat = createAgentChat(host, {
       locale: () => state.locale, getContext: () => ({ sdk, document: state.current }),
       getSelected: () => [], onPreview() {}, onBeforeRun() { throw new Error('Unexpected model call') },
@@ -34,49 +29,24 @@ test('a catalog refusal disables only this drawing’s Agent and never reuses an
     budget.chat.syncContext()
     budget.chat.syncContext()
   })
-  await expect(warning).toContainText('Agent unavailable for this drawing')
+  await expect(warning).toHaveCount(0)
   await expect(input).toHaveValue('')
-  for (const selector of ['#chat-input', '#chat-send', '.chat-new', '#chat-attach-data', '#chat-task-run']) {
-    await expect(page.locator(selector)).toBeDisabled()
+  for (const selector of ['#chat-input', '#chat-send', '.chat-new', '#chat-attach-data']) {
+    await expect(page.locator(selector)).toBeEnabled()
   }
-  expect(await page.evaluate(async () => {
-    const { large, chat } = budget
-    await large.transact('Manual line', tx => tx.createEntity('LINE', { start: [0, 0, 0], end: [10, 0, 0] }))
-    chat.syncContext()
+  await input.fill('new drawing')
+  await page.locator('.chat-new').click()
+  await expect(input).toHaveValue('')
+  await expect(input).toBeEnabled()
+  expect(await page.evaluate(() => {
     budget.locale = 'zh'
     document.dispatchEvent(new Event('kjdraw:language'))
-    return { lines: large.listEntities({ type: 'LINE' }).length, revision: large.revision,
-      oldRevision: budget.small.revision, preview: chat.preview, checks: budget.checks }
-  })).toEqual({ lines: 1, revision: 1, oldRevision: 0, preview: null, checks: 1 })
-  await expect(warning).toContainText('仍可手动编辑')
-  await expect(page.locator('#chat-send')).toBeDisabled()
-
-  await page.evaluate(() => { budget.current = budget.small; budget.chat.syncContext() })
-  await expect(warning).toHaveCount(0)
-  await expect(input).toBeEnabled()
+    return [budget.large.revision, budget.small.revision, budget.chat.preview]
+  })).toEqual([1, 0, null])
   await expect(page.locator('#chat-send')).toBeEnabled()
-  await page.locator('.chat-new').click()
+  await input.fill('large drawing')
+  await page.evaluate(() => { budget.current = budget.small; budget.chat.syncContext() })
+  await expect(input).toHaveValue('')
   await expect(input).toBeEnabled()
-  await page.evaluate(() => {
-    budget.count = 250000
-    budget.current = budget.large
-    budget.chat.syncContext()
-  })
-  await expect(input).toBeEnabled()
-  await expect(warning).toHaveCount(0)
-  await page.evaluate(() => {
-    budget.count++
-    document.querySelector('.chat-new').click()
-  })
-  await expect(warning).toContainText('Agent 暂不可用')
-  await expect(input).toBeDisabled()
-  expect(await page.evaluate(() => {
-    budget.current = budget.small
-    budget.chat.syncContext()
-    budget.current = budget.large
-    budget.large.listEntities = () => { throw new Error('Unrelated drawing failure') }
-    try { budget.chat.syncContext() }
-    catch (error) { return error.message }
-    finally { budget.chat.destroy() }
-  })).toBe('Unrelated drawing failure')
+  await page.evaluate(() => budget.chat.destroy())
 })

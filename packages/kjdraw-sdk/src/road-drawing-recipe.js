@@ -60,7 +60,7 @@ function snapshotRecipe(input) {
     return recipe;
 }
 export async function restoreRoadDrawingRecipe(document, input) {
-    const recipe = snapshotRecipe(input), source = document.snapshot(), revision = document.revision;
+    const recipe = snapshotRecipe(input), source = document.fork(), revision = document.revision;
     if (recipe.documentId !== document.id) fail('recipe belongs to a different document');
     if (source.header.units !== 'meter' || recipe.input?.units !== 'meter') fail('recipe and document units must be meter');
     const drawing = buildRoadDrawing(recipe.input, recipe.options);
@@ -70,12 +70,14 @@ export async function restoreRoadDrawingRecipe(document, input) {
         ...drawing.resources.linetypes.map((type)=>type.id)
     ]);
     const prefix = `road:${recipe.options.drawingId}:`;
-    for (const id of Object.keys(source.objects))if (id.startsWith(prefix) && !expectedIds.has(id)) fail(`unexpected object occupies this drawing identity: ${id}`);
+    for (const { id } of document.listObjects({
+        includeErased: true
+    }))if (id.startsWith(prefix) && !expectedIds.has(id)) fail(`unexpected object occupies this drawing identity: ${id}`);
     const branch = document.fork();
     await applyRoadDrawingRevision(branch, drawing, drawing, {
         expectedRevision: revision
     });
-    if (document.snapshot() !== source || document.revision !== revision) throw new KJRevisionConflictError(revision, document.revision, {
+    if (!document.sharesStateWith(source) || document.revision !== revision) throw new KJRevisionConflictError(revision, document.revision, {
         documentId: recipe.documentId
     });
     return deepFreeze({

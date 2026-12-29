@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createKJDrawSDK } from '../src/sdk.js'
 import { KJAgentToolSession, KJDRAW_AGENT_TOOLS } from '../src/agent-tools.js'
+import { buildAgentRoadRevision } from '../src/agent-road-revision.js'
 import { buildRoadDrawing } from '../src/road-drawing.js'
 import { createRoadDrawingRecipe } from '../src/road-drawing-recipe.js'
 import { agentPreviewMatchesDocument } from '../src/agent-preview.js'
@@ -155,4 +156,20 @@ test('road core command validates data before cloning and commits one authoritat
   const revision=document.revision,receipt=await sdk.executeCommand('ROAD_DRAWING_UPDATE',{previous:drawing,next},{expectedRevision:revision})
   assert.equal(receipt.revision,revision+1);assert.equal(document.revision,revision+1)
   await sdk.executeCommand('UNDO');assert.deepEqual(records(document),before)
+})
+
+test('road proposal budgets apply to generated members and require no source snapshot', async () => {
+  const {document,recipe,session,args}=await fixture()
+  const before=document.serialize()
+  document.snapshot=()=>assert.fail('Unexpected full source snapshot')
+  const registered=await session.registerRoadDrawingRecipe(recipe)
+  const proposal=await buildAgentRoadRevision(document,args,registered)
+  assert.equal(proposal.evidence.entityCount,488)
+  assert.ok(proposal.preview.after.length>0)
+  assert.equal(document.serialize(),before)
+  await document.transact('Occupy reserved identity',tx=>{
+    tx.createEntity('POINT',{position:[0,0,0]},{id:'road:'+args.drawingId+':unexpected'})
+  })
+  await assert.rejects(session.registerRoadDrawingRecipe(recipe),/unexpected object occupies/)
+  await assert.rejects(buildAgentRoadRevision(document,{...args,expectedRevision:document.revision},registered),/stale/)
 })

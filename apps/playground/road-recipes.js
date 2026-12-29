@@ -86,12 +86,13 @@ export async function persistApprovedRoadRecipe({context,proposal,receipt},getCo
 export async function prepareRoadDrawingContext(context,getContext,session){
   const {document,project,sdk}=context
   const empty={drawingIds:[],contextText:'',unavailableCount:0}
-  if(!project||document.snapshot().header.units!=='meter')return empty
-  const revision=document.revision, snapshot=document.snapshot()
+  if(!project||document.header.units!=='meter')return empty
+  const revision=document.revision
+  let snapshot
   const assertCurrent=()=>{
     const current=getContext()
     if(current.project!==project||current.document!==document||current.sdk!==sdk||project.sdk!==sdk||project.documents.get(document.id)!==document||project.activeDocument!==document||sdk.activeDocument!==document)fail('project or document binding changed')
-    if(document.revision!==revision||document.snapshot()!==snapshot)fail('drawing changed while restoring parameters')
+    if(document.revision!==revision||(snapshot&&document.snapshot()!==snapshot))fail('drawing changed while restoring parameters')
   }
   assertCurrent()
   let recipes,history
@@ -102,6 +103,7 @@ export async function prepareRoadDrawingContext(context,getContext,session){
   for(const key of new Set([...Object.keys(recipes),...Object.keys(history)])){
     const candidates=[recipes[key],...(history[key]??[])].filter(recipe=>recipe?.documentId===document.id)
     if(!candidates.length)continue
+    snapshot??=document.snapshot()
     let restored
     const tried=new Set()
     for(const recipe of candidates){

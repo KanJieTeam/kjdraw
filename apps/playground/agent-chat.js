@@ -32,12 +32,18 @@ const labelMoveToolNames = Object.freeze(['cad_find_text', 'cad_query_drawing', 
 const textEditToolNames = Object.freeze(['cad_find_text', 'cad_query_drawing', 'cad_propose_text_edit'])
 const readToolNames = new Set(KJDRAW_AGENT_TOOLS.filter(tool => tool.effect === 'read').map(tool => tool.name))
 const builtinCapabilityRegistry = createKJDrawBuiltinCapabilityRegistry()
+// Builtin capabilities require an empty drawing. Most drawings can be ruled out
+// from their first model member. The fallback covers blocks and legacy owners.
+function hasDrawingEntities(document) {
+  const model=document.getObject(document.spaces.modelSpaceId)
+  return model?.payload.entityIds?.some(id=>document.getObject(id)?.kind==='entity')||document.listEntities().length>0
+}
+
 /** Host policy only: SDK defaults and explicitly selected/locked tools remain unchanged. */
 export function getKJDrawChatToolNames(document,roadDrawingIds=[]) {
-  const snapshot=document.snapshot()
-  const isBlankMillimeter=snapshot.header.units==='millimeter'&&document.listEntities().length===0&&
-    !Object.keys(snapshot.opaquePayloads).some(key=>key.startsWith('geology-drawing-recipe:'))
-  const names=snapshot.header.units === 'meter' ? roadDrawingIds.length?roadRevisionToolNames:meterToolNames :
+  const isBlankMillimeter=document.header.units==='millimeter'&&!hasDrawingEntities(document)&&
+    !document.hasOpaquePayloadPrefix('geology-drawing-recipe:')
+  const names=document.header.units === 'meter' ? roadDrawingIds.length?roadRevisionToolNames:meterToolNames :
     isBlankMillimeter?blankMillimeterToolNames:KJDRAW_CHAT_TOOL_NAMES
   return document.listObjects({kind:'group',type:'SELECTION_SET'}).length?selectionToolNames.get(names):names
 }
@@ -65,7 +71,7 @@ export function getKJDrawChatToolNamesForRequest(document,request,selectedIds=[]
   const names=getKJDrawChatToolNames(document,roadDrawingIds)
   if(typeof request!=='string')return names
   const normalized=request.normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim()
-  const hasGeologySource=Object.keys(document.snapshot().opaquePayloads).some(key=>key.startsWith('geology-drawing-recipe:'))
+  const hasGeologySource=document.hasOpaquePayloadPrefix('geology-drawing-recipe:')
   // Keep the tools for a retained source recipe available even when an unrelated
   // CAD policy is narrowed. Host metadata (such as "current revision") must not
   // hide that recipe behind a text-only policy. This selects tools, not an edit.
@@ -92,17 +98,19 @@ export function getKJDrawChatToolNamesForRequest(document,request,selectedIds=[]
   if(hasGeologySource&&/\b(?:borehole|strat(?:um|a)|groundwater|lithology|spt|sample)\b|钻孔|孔深|孔口|水位|分层|地层|岩性|标贯|取样|柱状图|剖面图/.test(normalized))return retainSourceTools(['cad_read_geology_source','cad_propose_geology_revision'])
   const textAction=/\b(?:change|edit|update|replace|set|correct|rename|append|prepend)\b|修改|更改|更新|替换|改成|设为|追加|附加|补充|(?:原文|末尾|开头)\s*加|加上/.test(normalized)
   const geometryIntent=/\b(?:draw|create|move|translate|rotate|delete|erase|relayer|add|remove|copy|stretch|offset|fillet|chamfer|radius|diameter|polyline|lwpolyline|vertex|vertices|segment|bulge|width|line|circle|arc|ellipse|spline|hatch|dimension)\b|绘制|创建|移动|平移|旋转|删除|擦除|调层|添加|移除|复制|拉伸|偏移|圆角|倒角|半径|直径|孔径|多段线|顶点|线段|凸度|线宽|宽度|圆弧|椭圆|样条|填充|尺寸/.test(normalized)
-  if(document.listEntities().length>0&&textIntent&&textAction&&!geometryIntent)return retainSourceTools(textEditToolNames)
+  if(hasDrawingEntities(document)&&textIntent&&textAction&&!geometryIntent)return retainSourceTools(textEditToolNames)
   const labelMove=/\b(?:move|translate|shift)\b[^.]{0,120}\b(?:label|text|note)s?\b|(?:移动|平移|挪动)[^。]{0,120}(?:标签|文字|注释)/.test(normalized)
   const moveOnly=!/\b(?:rotate|delete|draw|create|copy|relayer|stretch|offset)\b|旋转|删除|绘制|创建|复制|调层|拉伸|偏移/.test(normalized)
-  if(document.listEntities().length>0&&labelMove&&moveOnly&&/[+-]?\d+(?:\.\d+)?/.test(normalized))return retainSourceTools(labelMoveToolNames)
-  const capability=matchKJDrawBuiltinCapability({prompt:request,units:document.snapshot().header.units,entityCount:document.listEntities().length})
+  if(hasDrawingEntities(document)&&labelMove&&moveOnly&&/[+-]?\d+(?:\.\d+)?/.test(normalized))return retainSourceTools(labelMoveToolNames)
+  if(hasDrawingEntities(document))return retainSourceTools(names)
+  const capability=matchKJDrawBuiltinCapability({prompt:request,units:document.header.units,entityCount:0})
   return retainSourceTools(capability?.manifest.requiredToolNames??names)
 }
 
 export function getKJDrawChatCapabilityForRequest(document,request) {
   if(typeof request!=='string')return null
-  const descriptor=matchKJDrawBuiltinCapability({prompt:request,units:document.snapshot().header.units,entityCount:document.listEntities().length})
+  if(hasDrawingEntities(document))return null
+  const descriptor=matchKJDrawBuiltinCapability({prompt:request,units:document.header.units,entityCount:0})
   if(!descriptor)return null
   return Object.freeze({descriptor,registry:builtinCapabilityRegistry,lock:builtinCapabilityRegistry.createLock([capabilityReference(descriptor)])})
 }
@@ -121,7 +129,6 @@ const copy = {
   textChanges: ['Exact text changes', '精确文字修改'],
   actual: ['Actual', '实测'], expected: ['Expected', '目标'], tolerance: ['Tolerance', '容差'], check: ['Check', '检查项'],
   checkScope: ['Checks the supplied requirements at this revision; does not certify the complete design.', '仅检查该版本中提供的要求，不代表整张图纸已完成验收。'],
-  agentBudget: ['Agent unavailable for this drawing. The pattern inspection limit was reached. You can still edit manually.', '当前图纸超出填充图案检查上限，Agent 暂不可用。仍可手动编辑。'],
   offline: ['No model connected', '尚未连接模型'], configured: ['Model configured', '模型已配置'],
   welcome: ['What would you like to draw?', '你想绘制什么？'], welcomeBody: ['Describe a drawing, inspect this document, or ask for a change.', '描述一张图纸、查看当前内容，或者提出修改需求。'],
   inspect: ['Inspect this drawing', '查看这张图'], inspectPrompt: ['Read this drawing and summarize its geometry and units.', '请读取当前图纸，概括图形内容和使用的单位。'],
@@ -254,8 +261,6 @@ export function createAgentChat(container, options) {
   connectionActions.append(configure,cancelSettings,disconnect)
   settings.append(providerTarget,label(element('p'),'outputTokenHelp'),label(element('p'), 'connectionHelp'), connectionActions, connectionError)
   const log = element('div','chat-log'); log.id = 'chat-messages'; log.setAttribute('role','log'); log.setAttribute('aria-live','polite'); log.setAttribute('aria-relevant','additions text')
-  const unavailable = label(element('p','chat-welcome'),'agentBudget')
-  unavailable.setAttribute('role','status')
   const welcome = element('div','chat-welcome')
   welcome.append(element('div','chat-mark','K'), label(element('h3'),'welcome'), label(element('p'),'welcomeBody'))
   const chips = element('div','chat-suggestions')
@@ -352,22 +357,13 @@ export function createAgentChat(container, options) {
   function startSession() {
     // Invalidate the old authority before construction, including on failure.
     tools=null
-    try {
-      tools=new KJAgentToolSession(binding.sdk,binding.document)
-      reset.disabled=false
-      return true
-    } catch(error) {
-      if(error?.code!=='KJDOCUMENT_INVALID'||error.message!=='HATCHPATTERN: drawing exceeds the catalog inspection budget')throw error
-      reset.disabled=true;input.value='';attach.checked=false;clearData()
-      taskSelection=null;taskListDocument=null;taskPanel.hidden=true;taskSelect.replaceChildren();renderTask(null)
-      history.length=0;log.replaceChildren(unavailable)
-      return false
-    }
+    tools=new KJAgentToolSession(binding.sdk,binding.document)
   }
   function syncContext() {
     const next=options.getContext()
     if (!binding || binding.document!==next.document || binding.sdk!==next.sdk || binding.project!==next.project) {
       epoch++; controller?.abort(); controller=null; streamTarget=null; streamText=''; cancelProposals('chat-document-change')
+      if(binding)input.value=''
       binding=next; attach.checked=false; clearData()
       history.length=0; log.replaceChildren(welcome); welcome.hidden=false
       startSession();busy(false)
@@ -567,7 +563,7 @@ export function createAgentChat(container, options) {
     const activity=append('assistant',L('working'),false)
     let started=false
     try{
-      if(!startSession())return
+      startSession()
       const session=tools
       // Only the explicit run click authorizes a status checkpoint. Imported
       // definitions must pass the same host policy before any model contact.
@@ -606,7 +602,7 @@ export function createAgentChat(container, options) {
     controller=new AbortController(); busy(true)
     try {
       // A fresh session cannot retain a recipe invalidated by Undo, manual editing or a project reopen.
-      if(!startSession())return
+      startSession()
       const session=tools, revision=source.document.revision
       const roadContext=typeof options.prepareRoadContext==='function'?await options.prepareRoadContext(source,session):null
       if(current!==epoch||binding!==source)return

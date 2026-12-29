@@ -6,6 +6,16 @@ test('large DXF opens only after confirmation and leaves ordinary file limits in
   test.skip(info.project.name !== 'chromium', 'Desktop DXF load and memory test')
   test.setTimeout(240000)
   const million = process.env.KJDRAW_DESKTOP_MILLION === '1'
+  const count = million ? 1000000 : process.env.KJDRAW_DESKTOP_AGENT === '1' ? 250001 : 1
+  const expectedCount = count.toLocaleString('en-US') + ' entities'
+  // Observe the real chat session in this test only. Keep the SDK,
+  // document, session constructor and tool handlers unmodified.
+  await page.route('**/apps/playground/agent-chat.js', async route => {
+    const response = await route.fetch()
+    const body = (await response.text()).replace('export function createAgentChat(container, options) {',
+      '$&\n  window.currentChatTools = () => tools\n  window.showDesktopProposal = showProposal')
+    await route.fulfill({ response, body })
+  })
   const errors = []
   page.on('pageerror', e => errors.push(e.message))
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -13,8 +23,7 @@ test('large DXF opens only after confirmation and leaves ordinary file limits in
   await expect(page.locator('.workbench')).toHaveAttribute('data-demo-state', 'ready')
   const countLabel = page.locator('#entity-count')
   const before = await countLabel.textContent()
-  const choose = (million, name = 'large.dxf') => page.locator('#file-input').evaluate((input, {million, name}) => {
-    const count = 1000000
+  const choose = (count, name = 'large.dxf') => page.locator('#file-input').evaluate((input, {count, name}) => {
     function fixture() {
       const chunks = ['0\nSECTION\n2\nENTITIES\n']
       const cols = Math.ceil(Math.sqrt(count))
@@ -30,25 +39,25 @@ test('large DXF opens only after confirmation and leaves ordinary file limits in
     const small = new Blob(['0\nSECTION\n2\nENTITIES\n', ('999\n' + 'a'.repeat(4096) + '\n').repeat(5120),
       '0\nLINE\n8\n0\n10\n1\n20\n2\n11\n12\n21\n15\n0\nENDSEC\n0\nEOF\n'])
     const transfer = new DataTransfer()
-    transfer.items.add(new File([million ? fixture() : small], name, { type: 'application/dxf' }))
+    transfer.items.add(new File([count > 1 ? fixture() : small], name, { type: 'application/dxf' }))
     input.files = transfer.files
     input.dispatchEvent(new Event('change', { bubbles: true }))
-  }, {million, name})
+  }, {count, name})
   const dialog = page.locator('#app-dialog')
-  await choose(false)
+  await choose(1)
   await expect(dialog).toBeVisible()
   await expect(page.locator('#dialog-description')).toContainText('64 MiB')
   await page.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
   await expect(countLabel).toHaveText(before)
-  await choose(million)
-  await expect(dialog).toBeVisible()
+  await choose(count)
+  await expect(dialog).toBeVisible({ timeout: 60000 })
   const started = Date.now()
   await page.locator('#dialog-submit').click()
   await expect(page.locator('#top-file-name')).toHaveText('large.dxf', { timeout: 180000 })
-  await expect(countLabel).toHaveText(million ? '1,000,000 entities' : '1 entities')
+  await expect(countLabel).toHaveText(expectedCount)
   await expect(page.locator('#file-open-error')).toBeHidden()
-  console.log(JSON.stringify({ million, desktopOpenMs: Date.now() - started }))
+  console.log(JSON.stringify({ million, count, desktopOpenMs: Date.now() - started }))
   if (million) {
     const result = await page.locator('#canvas').evaluate(async canvas => {
       const frame = () => new Promise(r => requestAnimationFrame(r))
@@ -87,10 +96,103 @@ test('large DXF opens only after confirmation and leaves ordinary file limits in
     await page.locator('#undo').click()
     await expect(countLabel).toHaveText('1,000,000 entities', { timeout: 30000 })
   }
-  await choose(false, 'large.kjd')
+  await page.locator('#ai-assistant-launcher').click()
+  await expect(page.locator('#chat-input')).toBeEnabled()
+  await expect(page.locator('#chat-send')).toBeEnabled()
+  await page.locator('.chat-new').click()
+  const report = await page.evaluate(async count => {
+    const session = window.currentChatTools()
+    const call = async (name, args) => {
+      const response = await session.call(name, args)
+      if (!response.ok) throw new Error(name + ' failed: ' + JSON.stringify(response.error))
+      return response.value
+    }
+    const started = performance.now()
+    const first = await call('cad_read_drawing', {})
+    const query = { expectedRevision: first.revision, filters: { types: ['LINE'] },
+      offset: count - 1, layerOffset: 0, limit: 1, maxLayers: 0, maxBytes: 4096 }
+    const tail = await call('cad_query_drawing', query)
+    const readMs = performance.now() - started
+    const patterns = await call('cad_read_hatch_patterns', { expectedRevision: first.revision, limit: 1 })
+    const stale = await session.call('cad_query_drawing', { ...query, expectedRevision: first.revision + 1 })
+    return { firstPageLines: first.pageEntityCounts.LINE, next: first.nextOffset,
+      lastPageLines: tail.pageEntityCounts.LINE, lastNext: tail.nextOffset,
+      id: tail.entities[0].id, revision: first.revision, units: first.units, lastEnd: tail.entities[0].geometry.end.slice(0, 2),
+      lastStart: tail.entities[0].geometry.start.slice(0, 2),
+      bytes: new TextEncoder().encode(JSON.stringify(tail)).length, readMs,
+      patterns: patterns.patterns.length, staleAccepted: stale.ok }
+  }, count)
+  console.log(JSON.stringify({ agent: report }))
+  const cols = Math.ceil(Math.sqrt(count))
+  expect(report).toMatchObject({
+    firstPageLines: Math.min(50, count), next: count > 50 ? 50 : null,
+    lastPageLines: 1, lastNext: null, patterns: 1, staleAccepted: false,
+    lastStart: count === 1 ? [1, 2] : [((count - 1) % cols) * 10, Math.floor((count - 1) / cols) * 10],
+  })
+  expect(report.bytes).toBeLessThanOrEqual(4096)
+  if (process.env.KJDRAW_DESKTOP_EDIT === '1') {
+    // Route a real SDK proposal to the host's existing review card without
+    // introducing a model transport. Only the host buttons apply and undo it.
+    const { id, revision, units, lastStart: start, lastEnd: end } = report
+    const moved = point => [point[0] + 5, point[1] - 3]
+    const original = [{ id, start, end }]
+    const translated = [{ id, start: moved(start), end: moved(end) }]
+    const read = expectedRevision => page.evaluate(async ({ id, expectedRevision }) => {
+      const response = await window.currentChatTools().call('cad_query_drawing', {
+        expectedRevision, filters: { ids: [id] }, offset: 0, layerOffset: 0, limit: 1, maxLayers: 0, maxBytes: 4096,
+      })
+      if (!response.ok) throw new Error(JSON.stringify(response.error))
+      return response.value.entities.map(({ id, geometry }) => ({
+        id, start: geometry.start.slice(0, 2), end: geometry.end.slice(0, 2),
+      }))
+    }, { id, expectedRevision })
+    const preview = await page.evaluate(async ({ id, revision, units }) => {
+      const started = performance.now()
+      const result = await window.currentChatTools().call('cad_propose_move', {
+        expectedRevision: revision, units, ids: [id], dx: 5, dy: -3,
+      })
+      if (!result.ok) throw new Error(JSON.stringify(result.error))
+      const proposeMs = performance.now() - started
+      window.showDesktopProposal(result.value)
+      const extract = ({ id, payload }) => ({ id, start: payload.start.slice(0, 2), end: payload.end.slice(0, 2) })
+      const { before, after } = result.value.preview
+      return { proposeMs, before: before.map(extract), after: after.map(extract) }
+    }, { id, revision, units })
+    expect(preview.before).toEqual(original)
+    expect(preview.after).toEqual(translated)
+    expect(await read(revision)).toEqual(original)
+    const status = page.locator('.chat-proposal-state')
+    const applying = Date.now()
+    await page.getByRole('button', { name: 'Apply changes', exact: true }).click()
+    await expect(status).toContainText('Changes applied · REV ' + (revision + 1), { timeout: 60000 })
+    const approveUiMs = Date.now() - applying
+    expect(await read(revision + 1)).toEqual(translated)
+    const undoing = Date.now()
+    await page.getByRole('button', { name: 'Undo this change', exact: true }).click()
+    await expect(status).toHaveText('Change undone.', { timeout: 60000 })
+    const undoUiMs = Date.now() - undoing
+    expect(await read(revision + 2)).toEqual(original)
+    await expect(countLabel).toHaveText(expectedCount)
+    console.log(JSON.stringify({ agentMove: { count, proposeMs: preview.proposeMs, approveUiMs, undoUiMs } }))
+  }
+  await page.locator('#ai-chat-hide').click()
+  await choose(1, 'large.kjd')
   await expect(page.locator('#file-open-error')).toBeVisible()
   await expect(page.locator('#file-open-error')).toContainText('20 MiB')
   await expect(dialog).toBeHidden()
-  await expect(countLabel).toHaveText(million ? '1,000,000 entities' : '1 entities')
+  await expect(countLabel).toHaveText(expectedCount)
+  // A failed file selection must not damage the session. A successful one
+  // must point the same chat UI to the replacement document.
+  await page.locator('#file-input').setInputFiles({
+    name: 'replacement.dxf', mimeType: 'application/dxf',
+    buffer: Buffer.from('0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n91\n20\n92\n11\n95\n21\n98\n0\nENDSEC\n0\nEOF\n'),
+  })
+  await expect(page.locator('#top-file-name')).toHaveText('replacement.dxf')
+  await expect(page.locator('#chat-input')).toBeEnabled()
+  expect(await page.evaluate(async () => {
+    const result = await window.currentChatTools().call('cad_read_drawing', {})
+    if (!result.ok) throw new Error(JSON.stringify(result.error))
+    return result.value.entities.map(item => item.geometry.start.slice(0, 2))
+  })).toEqual([[91, 92]])
   expect(errors).toEqual([])
 })

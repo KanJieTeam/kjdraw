@@ -255,15 +255,16 @@ const annotationShape: Shape = {
   formatInputs: { entityPrecision: scalar, entityLinearPrecision: scalar, entityAngularUnits: scalar, styleDecimalPlaces: scalar, styleAngularDecimalPlaces: scalar, styleAngularUnits: scalar },
 }
 
-function dimensionAnnotation(entity: KJReadonlyObjectRecord, geometry: Record<string, KJDrawingContextValue>, state: ReturnType<KJDocument['snapshot']>): Record<string, unknown> {
-  const coordinateSpace = entity.ownerId === state.spaces.modelSpaceId ? 'model-xy' : state.spaces.paperSpaceIds.includes(String(entity.ownerId)) ? 'paper-xy' : 'block-local'
+function dimensionAnnotation(entity: KJReadonlyObjectRecord, geometry: Record<string, KJDrawingContextValue>, document: KJDocument): Record<string, unknown> {
+  const spaces = document.spaces
+  const coordinateSpace = entity.ownerId === spaces.modelSpaceId ? 'model-xy' : spaces.paperSpaceIds.includes(String(entity.ownerId)) ? 'paper-xy' : 'block-local'
   const type = String(geometry.dimensionType), angular = type === 'ANGULAR' || type === 'ANGULAR_3_POINT'
   // A paper/block coordinate need not represent a physical model length. In
   // particular the document's meter header does not make paper-space units meters.
-  const measurementUnit = angular ? 'degrees' : coordinateSpace === 'model-xy' ? state.header.units : 'unknown'
+  const measurementUnit = angular ? 'degrees' : coordinateSpace === 'model-xy' ? document.header.units : 'unknown'
   const styleId = typeof geometry.styleId === 'string' && geometry.styleId ? geometry.styleId : null
-  const record = styleId && Object.hasOwn(state.objects, styleId) ? state.objects[styleId] : undefined
-  const validStyle = record?.kind === 'table-record' && record.type === 'DIM_STYLE' && !record.erased && state.tables.dimensionStyles.recordIds.includes(record.id)
+  const record = styleId ? document.getObject(styleId) : undefined
+  const validStyle = record?.kind === 'table-record' && record.type === 'DIM_STYLE' && !record.erased && document.getTable('dimensionStyles')?.records.some(style => style.id === record.id)
   const style = validStyle ? record.payload : {}
   const inputNumber = (value: unknown): number | null => typeof value === 'number' && Number.isFinite(value) ? value : null
   const base = {
@@ -286,7 +287,7 @@ function dimensionAnnotation(entity: KJReadonlyObjectRecord, geometry: Record<st
   return { ...base, status: 'projected', reason: null, measurement: projection.measurement, label: projection.label, effectiveStyle }
 }
 
-function nativeGeometry(entity: KJReadonlyObjectRecord, state: ReturnType<KJDocument['snapshot']>): Pick<KJDrawingContextEntity, 'geometry' | 'geometryOmittedReason'> {
+function nativeGeometry(entity: KJReadonlyObjectRecord, document: KJDocument): Pick<KJDrawingContextEntity, 'geometry' | 'geometryOmittedReason'> {
   const shape = Object.hasOwn(GEOMETRY, entity.type) ? GEOMETRY[entity.type] : undefined
   if (!shape) return { geometry: null, geometryOmittedReason: 'unsupported-type' }
   try {
@@ -302,7 +303,7 @@ function nativeGeometry(entity: KJReadonlyObjectRecord, state: ReturnType<KJDocu
       // Renaming the cache and adding the annotation consume the SAME geometry
       // budget. If either does not fit, omit the whole geometry atomically.
       budget.charge((hadCache ? 'cachedMeasurement'.length - 'measurement'.length : '"cachedMeasurement":null'.length + (Object.keys(geometry).length > 1 ? 1 : 0)) + ',"annotation":'.length)
-      geometry.annotation = project(dimensionAnnotation(entity, geometry, state), annotationShape, budget)
+      geometry.annotation = project(dimensionAnnotation(entity, geometry, document), annotationShape, budget)
     }
     return { geometry, geometryOmittedReason: null }
   } catch (error) {
@@ -321,7 +322,7 @@ function checkIdentity(value: string | null, maxBytes: number): void {
 
 /** Read a bounded layout catalog without exposing raw payloads, external resource
  * names or native output preferences. This does not expand/project viewports or
- * authorize edits. Limits cover output bytes, not snapshot allocation/scan time. */
+ * authorize edits. Limits cover output bytes, not layout scan time. */
 export function createLayoutContext(document: KJDocument, options: KJLayoutContextOptions = {}): KJLayoutContext {
   if (!options || typeof options !== 'object' || Array.isArray(options)) throw new KJValidationError('Layout context options must be an object')
   for (const key of Object.keys(options)) if (!['expectedRevision', 'offset', 'limit', 'maxBytes'].includes(key)) throw new KJValidationError('Unknown layout context option')
@@ -331,7 +332,7 @@ export function createLayoutContext(document: KJDocument, options: KJLayoutConte
   if (offset && revision === undefined) throw new KJValidationError('Layout context continuation requires expectedRevision')
   if (!document || typeof document.snapshot !== 'function') throw new KJValidationError('Layout context requires a KJDocument')
   if (revision !== undefined && revision !== document.revision) throw new KJRevisionConflictError(revision, document.revision)
-  const state = document.snapshot()
+  const state = { revision: document.revision, documentId: document.id, spaces: document.spaces, header: document.header }
   if (revision !== undefined && revision !== state.revision) throw new KJRevisionConflictError(revision, state.revision)
   checkIdentity(state.documentId, maxBytes)
   const layouts: KJLayoutContextEntry[] = []
@@ -340,13 +341,13 @@ export function createLayoutContext(document: KJDocument, options: KJLayoutConte
     pageSemantics: { physicalUnits: 'millimeter' as const, rotation: 'quarter-turns-counterclockwise' as const, windowCoordinates: 'drawing-units' as const, resourceNamesIncluded: false as const },
     limits: { limit, maxBytes },
   }
-  const live = state.spaces.layoutIds.filter(id => state.objects[id]?.kind === 'layout' && !state.objects[id]?.erased)
+  const live = state.spaces.layoutIds.filter(id => document.getObject(id)?.kind === 'layout')
   const fits = (entry?: KJLayoutContextEntry) => jsonBytes({ ...result, layouts: entry ? [...layouts, entry] : layouts, nextOffset: Number.MAX_SAFE_INTEGER, truncated: false }) <= maxBytes
   if (!fits()) throw new KJValidationError('Layout context document identity cannot fit the response budget')
   let cursor = offset
   while (cursor < live.length && layouts.length < limit) {
-    const layout = state.objects[live[cursor]!]!, spaceId = layout.payload.blockRecordId
-    if (typeof spaceId !== 'string' || state.objects[spaceId]?.kind !== 'block-record' || state.objects[spaceId]!.erased) throw new KJValidationError('Layout context requires a live owner space')
+    const layout = document.getObject(live[cursor]!)!, spaceId = layout.payload.blockRecordId
+    if (typeof spaceId !== 'string' || document.getObject(spaceId)?.kind !== 'block-record') throw new KJValidationError('Layout context requires a live owner space')
     for (const value of [layout.id, spaceId]) checkIdentity(value, maxBytes)
     const omitted: ('name' | 'page-settings')[] = []
     let name = layout.name
@@ -374,13 +375,14 @@ export function createLayoutContext(document: KJDocument, options: KJLayoutConte
   }
   result.nextOffset = cursor < live.length ? cursor : null
   result.truncated = result.nextOffset !== null || layouts.some(layout => layout.omitted.length > 0)
+  if (document.revision !== state.revision) throw new KJRevisionConflictError(state.revision, document.revision)
   return deepFreeze(result)
 }
 
 /**
  * Build a model-neutral, immutable read result for a host's tool wrapper. This
- * reads a single KJDocument snapshot and never executes commands. The output
- * budget does not bound the document's initial snapshot allocation or scan time.
+ * reads immutable records at one revision and never executes commands. The output
+ * budget does not bound filter scan time. No full drawing snapshot is required.
  * spaceId identifies the owner; stored coordinates may be OCS or block-local.
  * normal/extrusionDirection are retained without world-coordinate conversion.
  * DIMENSION annotation is computed only for supported native local XY geometry;
@@ -406,12 +408,12 @@ export function createDrawingContext(document: KJDocument, options: KJDrawingCon
   const layerIds = filterStrings(options.layerIds, 'layerIds')
   if (options.spaceId !== undefined) filterStrings([options.spaceId], 'spaceId')
   if (!document || typeof document.snapshot !== 'function') throw new KJValidationError('Drawing context requires a KJDocument')
-  // Reject stale reads before allocating a fresh document snapshot.
+  // Only resolve live immutable records needed for this page, never clone the drawing.
   if (expectedRevision !== undefined && document.revision !== expectedRevision) throw new KJRevisionConflictError(expectedRevision, document.revision)
-  const state = document.snapshot()
+  const state = { revision: document.revision, documentId: document.id, spaces: document.spaces, header: document.header }
   if (expectedRevision !== undefined && state.revision !== expectedRevision) throw new KJRevisionConflictError(expectedRevision, state.revision)
   const spaceId = options.spaceId ?? state.spaces.modelSpaceId
-  const space = Object.hasOwn(state.objects, spaceId) ? state.objects[spaceId] : undefined
+  const space = document.getObject(spaceId)
   if (!space || space.erased || space.kind !== 'block-record') throw new KJValidationError('Drawing context spaceId must identify a live block record')
   for (const value of [state.documentId, state.header.units, spaceId]) checkIdentity(value, maxBytes)
   const result: DrawingContextBuilder = {
@@ -430,11 +432,11 @@ export function createDrawingContext(document: KJDocument, options: KJDrawingCon
   }
   let matched = 0
   if (limit > 0) for (const id of ids ?? space.payload.entityIds ?? []) {
-    const entity = Object.hasOwn(state.objects, id) ? state.objects[id] : undefined
+    const entity = document.getObject(id)
     if (!entity || entity.erased || entity.kind !== 'entity' || entity.ownerId !== spaceId) continue
     const layerId = entity.payload.layerId ?? null
     if (types && !types.has(entity.type) || layerIds && (layerId === null || !layerIds.has(layerId))) continue
-    const layer = layerId !== null && Object.hasOwn(state.objects, layerId) ? state.objects[layerId] : undefined
+    const layer = layerId !== null ? document.getObject(layerId) : undefined
     const visible = entity.payload.visible !== false && layer?.payload.visible !== false && layer?.payload.frozen !== true
     if (!visible && !options.includeHidden) continue
     const spatialMatch = bounds ? classifyEntityInBox(document, entity, bounds) : undefined
@@ -442,7 +444,7 @@ export function createDrawingContext(document: KJDocument, options: KJDrawingCon
     if (matched++ < offset) continue
     if (result.entities.length >= limit) { result.nextOffset = matched - 1; reasons.add('entity-limit'); break }
     for (const value of [entity.id, entity.handle, entity.type, entity.ownerId, layerId]) checkIdentity(value, maxBytes)
-    const item: DrawingContextEntityBuilder = { id: entity.id, handle: entity.handle, type: entity.type, ownerId: entity.ownerId, coordinateSpace: 'owner-local', layerId, visible, editable: visible && layer?.payload.locked !== true, ...nativeGeometry(entity, state), ...(spatialMatch ? { spatialMatch } : {}) }
+    const item: DrawingContextEntityBuilder = { id: entity.id, handle: entity.handle, type: entity.type, ownerId: entity.ownerId, coordinateSpace: 'owner-local', layerId, visible, editable: visible && layer?.payload.locked !== true, ...nativeGeometry(entity, document), ...(spatialMatch ? { spatialMatch } : {}) }
     const nextCounts = Object.fromEntries(Object.entries(result.pageEntityCounts))
     Object.defineProperty(nextCounts, entity.type, { value: (Object.hasOwn(nextCounts, entity.type) ? nextCounts[entity.type]! : 0) + 1, enumerable: true, writable: true, configurable: true })
     const countBytes = jsonBytes(nextCounts) - jsonBytes(result.pageEntityCounts)
@@ -462,8 +464,8 @@ export function createDrawingContext(document: KJDocument, options: KJDrawingCon
     addReason(item.geometryOmittedReason)
   }
   let matchedLayers = 0
-  if (maxLayers > 0) for (const id of state.tables.layers.recordIds) {
-    const layer = state.objects[id]
+  if (maxLayers > 0) for (const layer of document.getTable('layers')?.records ?? []) {
+    const id = layer.id
     if (!layer || layer.erased || layerIds && !layerIds.has(id)) continue
     if (matchedLayers++ < layerOffset) continue
     if (result.layers.length >= maxLayers) { result.nextLayerOffset = matchedLayers - 1; reasons.add('layer-limit'); break }

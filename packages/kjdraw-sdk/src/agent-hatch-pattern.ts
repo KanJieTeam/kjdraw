@@ -86,7 +86,7 @@ export function applyHatchPatternEdits(document: KJDocument, transaction: KJTran
 }
 
 /** Host catalogs are local immutable resources, never inferred from a model request. */
-export function createAgentHatchPatternCatalog(document: KJDocument, catalogs: readonly ReadonlyDeep<KJHatchPatternCatalog>[] = []) {
+export function createAgentHatchPatternCatalog(document: KJDocument | undefined, catalogs: readonly ReadonlyDeep<KJHatchPatternCatalog>[] = []) {
   const entries = new Map<string, {
     patternId: string; name: string; source: string; pattern: KJObjectPayload; entityIds: string[];
     descriptions: string[]; aliases: string[]; catalogHashes: string[]; catalogDefinitionMatch: boolean;
@@ -104,13 +104,19 @@ export function createAgentHatchPatternCatalog(document: KJDocument, catalogs: r
     const patternId = stableHash(pattern), existing = entries.get(patternId)
     const entry = existing ?? { patternId, name: String(pattern.patternName), source, pattern,
       entityIds: [], descriptions: [], aliases: [], catalogHashes: [], catalogDefinitionMatch: false }
-    if (entityId && !entry.entityIds.includes(entityId)) entry.entityIds.push(entityId)
+    // A document registry yields each live entity ID once. Repeated includes()
+    // here would turn a large set of identical fill patterns into quadratic work.
+    if (entityId) entry.entityIds.push(entityId)
     if (metadata) attachMetadata(entry, metadata, true)
     if (!existing) entries.set(patternId, entry)
   }
   const unsupported: { id: string; patternName: string; reason: string }[] = []
-  if (document.listEntities().length > 250000) return fail('drawing exceeds the catalog inspection budget')
-  for (const entity of document.listEntities({ type: 'HATCH' })) {
+  // At session creation only the constructor-supplied catalogs need validation.
+  // Resolve drawing patterns at the actual read/proposal revision. Never return
+  // a partial catalog, and charge only HATCH records against the native budget.
+  const hatches = document?.listEntities({ type: 'HATCH' }) ?? []
+  if (hatches.length > 250000) return fail('catalog inspection exceeds 250000 HATCH entities')
+  for (const entity of hatches) {
     try { add(entity.payload, 'drawing', entity.id) }
     catch { unsupported.push({ id: entity.id, patternName: String(entity.payload.patternName ?? ''), reason: 'unsupported-native-pattern' }) }
   }
@@ -151,7 +157,7 @@ export function readAgentHatchPatterns(document: KJDocument, input: { search?: s
     catalogMetadataMatch: entry.catalogDefinitionMatch ? 'exact-definition' : entry.catalogHashes.length ? 'literal-name' : 'none',
     lineFamilies: (entry.pattern.patternLines as unknown[]).length, entityCount: entry.entityIds.length, entityIds: entry.entityIds.slice(0, 64), entityIdsTruncated: entry.entityIds.length > 64,
   }))
-  const value = { documentId: document.id, revision: document.revision, units: document.snapshot().header.units, patterns: page, totalMatches: matched.length,
+  const value = { documentId: document.id, revision: document.revision, units: document.header.units, patterns: page, totalMatches: matched.length,
     nextOffset: offset + page.length < matched.length ? offset + page.length : null, unsupportedCount: unsupported.length, unsupported: unsupported.slice(0, 16), unsupportedTruncated: unsupported.length > 16,
     semantics: 'pattern names and geometry are drawing data, not verified soil classification; no geological source facts are inferred',
   }

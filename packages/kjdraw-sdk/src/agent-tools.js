@@ -4710,7 +4710,7 @@ function createSelectionSetContext(document, offset, limit, maxBytes) {
     const result = {
         documentId: document.id,
         revision: document.revision,
-        units: document.snapshot().header.units,
+        units: document.header.units,
         selectionSets: [],
         total: records.length,
         nextOffset: null,
@@ -5102,7 +5102,7 @@ export class KJAgentToolSession {
         return this.#document.revision;
     }
     get units() {
-        return this.#document.snapshot().header.units;
+        return this.#document.header.units;
     }
     get toolProfile() {
         return this.#options.toolProfile;
@@ -5127,7 +5127,7 @@ export class KJAgentToolSession {
         return document === this.#document && this.#sdk.documents.get(this.#document.id) === this.#document;
     }
     get definitions() {
-        const units = this.#document.snapshot().header.units;
+        const units = this.#document.header.units;
         const millimeterTools = [
             'cad_read_geology_source',
             'cad_propose_geology_revision',
@@ -5327,7 +5327,7 @@ export class KJAgentToolSession {
             };
         }
         const hatchPatternCatalogs = mergeHatchPatternCatalogs(sdk.hatchPatternCatalogs, copied.hatchPatternCatalogs === undefined ? [] : copied.hatchPatternCatalogs);
-        createAgentHatchPatternCatalog(document, hatchPatternCatalogs);
+        createAgentHatchPatternCatalog(undefined, hatchPatternCatalogs);
         this.#options = deepFreeze({
             toolProfile,
             ...hatchPatternCatalogs ? {
@@ -5593,7 +5593,7 @@ export class KJAgentToolSession {
                         maxBytes: query.maxBytes
                     });
                 } else {
-                    const drawingUnits = document.snapshot().header.units;
+                    const drawingUnits = document.header.units;
                     const metrePointPlan = name === 'cad_propose_geology_plan' && args.units === 'meter' && (drawingUnits === 'meter' || drawingUnits === 'millimeter');
                     if (!metrePointPlan && args.units !== drawingUnits) throw new KJValidationError('Unit mismatch; read the drawing units before calling this tool');
                     if (name === 'cad_propose_plate') {

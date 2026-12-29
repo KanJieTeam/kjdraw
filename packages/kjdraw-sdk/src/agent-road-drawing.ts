@@ -74,11 +74,11 @@ function snapshot(value: unknown): KJAgentRoadDrawingInput {
  * A trusted host must preview the full CREATEBATCH and require approval before executing it.
  */
 export function buildAgentRoadDrawing(document: KJDocument, input: KJAgentRoadDrawingInput): ReadonlyDeep<KJAgentRoadDrawingProposal> {
-  const data = snapshot(input), state = document.snapshot()
+  const data = snapshot(input), state = document.fork()
   if (!Number.isSafeInteger(data.expectedRevision) || data.expectedRevision < 0) fail('expectedRevision must be a nonnegative safe integer')
   if (document.revision !== data.expectedRevision) throw new KJRevisionConflictError(data.expectedRevision, document.revision)
   if (data.units !== 'meter' || state.header.units !== 'meter') fail('input and document must both use meter units')
-  const ownerId = state.spaces.modelSpaceId, owner = state.objects[ownerId]
+  const ownerId = state.spaces.modelSpaceId, owner = document.getObject(ownerId)
   if (!owner || owner.erased || owner.kind !== 'block-record' || owner.payload.isSpace !== true) fail('a valid document model space is required')
   if (!Array.isArray(data.sections) || data.sections.length < 2 || data.sections.length > 64) fail('supply 2–64 explicitly defined cross sections')
   if (data.sections.reduce((count, section) => count + (Array.isArray(section?.ground) ? section.ground.length : 4097), 0) > 4096) fail('ground data exceeds the 4096-point agent budget')
@@ -88,10 +88,10 @@ export function buildAgentRoadDrawing(document: KJDocument, input: KJAgentRoadDr
   const drawing = buildRoadDrawing(designParameters.input, designParameters.options)
   if (drawing.entities.length > 512) fail('proposal exceeds the 512 entity limit')
   const prefix = `road:${drawingId}:`
-  if (Object.keys(state.objects).some(id => id.startsWith(prefix))) fail('drawingId already has document objects; choose a new drawingId for a new drawing')
+  if (document.listObjects({ includeErased: true }).some(record => record.id.startsWith(prefix))) fail('drawingId already has document objects; choose a new drawingId for a new drawing')
   for (const table of ['linetypes', 'layers'] as const) {
     const existing = new Set(document.getTable(table)!.records.map(record => String(record.name).toUpperCase()))
-    if (drawing.resources[table].some(resource => Object.hasOwn(state.objects, resource.id) || existing.has(resource.name.toUpperCase()))) fail('drawing resource IDs or names already exist')
+    if (drawing.resources[table].some(resource => document.getObject(resource.id, { includeErased: true }) || existing.has(resource.name.toUpperCase()))) fail('drawing resource IDs or names already exist')
   }
   const commandArgs = {
     entities: drawing.entities.map(entity => ({ ...structuredClone(entity), options: { id: entity.options.id, ownerId } })),
@@ -100,6 +100,6 @@ export function buildAgentRoadDrawing(document: KJDocument, input: KJAgentRoadDr
   const evidence: KJAgentRoadDrawingProposal['evidence'] = { drawingId, units, expectedRevision: data.expectedRevision, entityCount: drawing.entities.length, designParameters, calculation: drawing.calculation, frames: structuredClone(drawing.frames), bounds: [...drawing.bounds], projections: structuredClone(drawing.projections), limitations: drawing.limitations }
   if (new TextEncoder().encode(JSON.stringify(commandArgs)).length > 4194304) fail('command data exceeds 4 MiB')
   if (new TextEncoder().encode(JSON.stringify(evidence)).length > 262144) fail('calculation evidence exceeds 256 KiB')
-  if (document.snapshot() !== state || document.revision !== data.expectedRevision) throw new KJRevisionConflictError(data.expectedRevision, document.revision)
+  if (!document.sharesStateWith(state) || document.revision !== data.expectedRevision) throw new KJRevisionConflictError(data.expectedRevision, document.revision)
   return deepFreeze({ commandArgs, evidence })
 }

@@ -46,10 +46,9 @@ function counts(receipt) {
     };
 }
 export async function buildAgentRoadRevision(document, input, registered) {
-    const data = parse(input), source = document.snapshot(), revision = document.revision;
+    const data = parse(input), source = document.fork(), revision = document.revision;
     if (data.expectedRevision !== revision) throw new KJRevisionConflictError(data.expectedRevision, revision);
     if (registered.revision !== revision || registered.documentId !== document.id) fail('registered recipe is stale; host must restore and register it again');
-    if (Object.keys(source.objects).length > 250000) fail('document exceeds 250000 objects');
     const restored = await restoreRoadDrawingRecipe(document, registered.recipe);
     if (restored.recipe.options.drawingId !== data.drawingId) fail('drawingId does not match the host-registered recipe');
     const previous = restored.drawing, nextInput = structuredClone(restored.recipe.input);
@@ -78,6 +77,7 @@ export async function buildAgentRoadRevision(document, input, registered) {
     const draft = document.fork(), receipt = await applyRoadDrawingRevision(draft, previous, next, {
         expectedRevision: revision
     });
+    if (!document.sharesStateWith(source) || document.revision !== revision) throw new KJRevisionConflictError(revision, document.revision);
     if (!receipt.updatedIds.length && !receipt.createdIds.length && !receipt.removedIds.length) fail('requested deltas make no representable geometry change');
     const project = (doc, id)=>{
         const entity = doc.getObject(id);
@@ -128,7 +128,6 @@ export async function buildAgentRoadRevision(document, input, registered) {
         limitations: next.limitations
     };
     if (new TextEncoder().encode(JSON.stringify(evidence)).length > 262144) fail('calculation evidence exceeds 256 KiB');
-    if (document.snapshot() !== source || document.revision !== revision) throw new KJRevisionConflictError(revision, document.revision);
     return deepFreeze({
         previous,
         next,

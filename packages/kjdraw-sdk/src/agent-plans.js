@@ -1,4 +1,5 @@
 // Generated from agent-plans.ts by scripts/build-typescript.mjs. Do not edit directly.
+import { KJDocument } from './document.js';
 import { KJValidationError } from './errors.js';
 import { validateCommandEnvelope } from './product-contract.js';
 import { clone, deepFreeze } from './utils.js';
@@ -110,6 +111,7 @@ function createBindingContent(envelope, planId, documentFingerprint, documentCon
     return canonicalizeAgentPlanBinding(payload);
 }
 async function digestDocument(document) {
+    if (document instanceof KJDocument && document.serialize === KJDocument.prototype.serialize) return document.contentDigest();
     const serialized = document.serialize({
         pretty: false,
         includeRevisions: true
@@ -152,10 +154,10 @@ export class KJAgentPlanRegistry {
         if (!Number.isFinite(ttlMs) || ttlMs <= 0) throw new KJValidationError('Agent plan TTL must be positive');
         if (this.#plans.has(envelope.id) || this.#registering.has(envelope.id)) throw new KJValidationError(`Agent plan already registered: ${envelope.id}`);
         const expectedRevision = envelope.expectedRevision;
-        const documentFingerprint = String(document.fingerprint());
         this.#registering.add(envelope.id);
         try {
             const documentContentDigest = await digestDocument(document);
+            const documentFingerprint = String(document.fingerprint());
             const canonicalContent = createBindingContent(envelope, envelope.id, documentFingerprint, documentContentDigest);
             const context = createBindingContext('create', envelope, envelope.id);
             const binding = assertBinding(await this.#bindingProvider.create(canonicalContent, context));
