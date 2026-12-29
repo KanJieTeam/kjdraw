@@ -36,7 +36,19 @@ const reporters = process.env.GITHUB_ACTIONS === 'true'
 const concurrency = [`--test-concurrency=${testConcurrency}`]
 const isolated = spawnSync(process.execPath, ['--test', '--test-concurrency=1', ...reporters, isolatedTest], { cwd: root, stdio: 'inherit' })
 // A first-phase failure must remain a failure, but must not omit the other tests.
-const result = remainingTests.length
-  ? spawnSync(process.execPath, ['--test', ...concurrency, ...reporters, ...remainingTests], { cwd: root, stdio: 'inherit' })
-  : { status: 0 }
-process.exit(isolated.status !== 0 ? isolated.status ?? 1 : result.status ?? 1)
+// Windows limits CreateProcess to 32,767 UTF-16 units. Reserve space for
+// the executable, reporters and quoting, while preserving inventory order.
+const budget = process.platform === 'win32' ? 27000 : Infinity
+let status = isolated.status ?? 1
+for (let start = 0; start < remainingTests.length;) {
+  let end = start, length = 0
+  do {
+    length += remainingTests[end++].length + 3
+  } while (end < remainingTests.length && length + remainingTests[end].length + 3 <= budget)
+  const batch = remainingTests.slice(start, end)
+  const result = spawnSync(process.execPath, ['--test', ...concurrency, ...reporters, ...batch], { cwd: root, stdio: 'inherit' })
+  if (result.error) console.error(result.error)
+  if (status === 0) status = result.status ?? 1
+  start = end
+}
+process.exit(status)

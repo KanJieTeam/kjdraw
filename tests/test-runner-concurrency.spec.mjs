@@ -22,14 +22,14 @@ for (const input of cases) {
   let exitCode, thrown
   const exit = Symbol('exit')
   const context = vm.createContext({ URL, console: { error: text => errors.push(text) }, process: {
-    execPath: '/synthetic/node', env: input.env ?? {}, exit(code) { exitCode = code; throw exit },
+    execPath: '/synthetic/node', platform: input.platform, env: input.env ?? {}, exit(code) { exitCode = code; throw exit },
   } })
   const modules = {
     'node:fs/promises': { readdir: async directory => {
       enumerations.push(directory.href)
       return directory.href.includes('/packages/kjdraw-sdk/test/')
         ? input.sdkFiles ?? ['alpha.test.mjs', 'agent-geology-section.test.mjs', 'not-a-test.txt', 'beta.test.mjs']
-        : input.integrationFiles ?? ['one.spec.mjs', 'not-a-test.mjs', 'two.spec.mjs']
+        : input.longList ? Array.from({ length: 1200 }, (_, i) => 'geometry-regression-' + i + '.spec.mjs') : input.integrationFiles ?? ['one.spec.mjs', 'not-a-test.mjs', 'two.spec.mjs']
     } },
     'node:child_process': { spawnSync: (executable, args, options) => {
       launches.push({ executable, args, cwd: options.cwd, stdio: options.stdio })
@@ -175,4 +175,14 @@ test('section assertion keeps its exact 5000 ms boundary and exposes actual work
       error.message.includes('availableParallelism=8') && error.message.includes('unchanged 5000 ms budget'))
   }
   assert.doesNotMatch(runnerSource, /--test-(?:skip|name)-pattern/)
+})
+
+test('Windows batches preserve the full inventory and first failure', () => {
+  const [run] = execute([{ parallelism: 4, platform: 'win32', longList: true, statuses: [0, 0, 0, 7, 0] }])
+  const batches = run.launches.slice(3).map(launch => launch.args.slice(2))
+  assert.equal(batches.length, 2)
+  assert.ok(batches.every(batch => batch.join(' ').length <= 27000))
+  assert.deepEqual(batches.flat(), [...remainingInventory.slice(0, 2),
+    ...Array.from({ length: 1200 }, (_, i) => 'tests/geometry-regression-' + i + '.spec.mjs')])
+  assert.equal(run.exitCode, 7)
 })
