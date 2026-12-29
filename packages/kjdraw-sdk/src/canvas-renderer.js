@@ -2579,7 +2579,7 @@ export class KJCanvasRenderer {
                             'ATTDEF'
                         ].includes(child.type) ? child : {
                             ...child,
-                            payload: transformEntityPayload(child.type, structuredClone(child.payload), matrix)
+                            payload: transformEntityPayload(child.type, child.payload, matrix)
                         };
                         const byBlock = child.payload.trueColor == null && (child.payload.color === 0 || /^byblock$/i.test(String(child.payload.color)));
                         const effectiveLayer = childLayer?.name === '0' ? layerPayload : childLayer?.payload;
@@ -2808,7 +2808,7 @@ export class KJCanvasRenderer {
                 try {
                     const transformed = {
                         ...model,
-                        payload: transformEntityPayload(model.type, structuredClone(model.payload), matrix)
+                        payload: transformEntityPayload(model.type, model.payload, matrix)
                     };
                     const identity = {
                         payload: model.payload,

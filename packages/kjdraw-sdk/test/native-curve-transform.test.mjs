@@ -113,3 +113,21 @@ print(json.dumps({'points':[list(p) for p in e.vertices(params)],'startTangent':
     nearPoint(independentlyRead.startTangent, expectedSpline.startTangent); nearPoint(independentlyRead.endTangent, expectedSpline.endTangent)
   }
 })
+
+test('projected block geometry preserves elevation and owns all mutable source data', () => {
+  const matrix = [2, 0, 0, 2, 3, 4]
+  const line = { start: [1, 2, 7], end: [3, 4, -1], extra: { values: [1] } }
+  const projected = transformEntityPayload('LINE', line, matrix)
+  assert.deepEqual(projected.start, [5, 8, 7])
+  assert.deepEqual(projected.end, [9, 12, -1])
+  projected.extra.values[0] = 2
+  projected.start[2] = 10
+  assert.deepEqual(line.extra.values, [1])
+  assert.equal(line.start[2], 7)
+  assert.deepEqual(transformVector3(matrix, [1, 2, 7]), [2, 4, 7])
+  for (const transform of [transformPoint3, transformVector3]) {
+    const input = [1, 2, { value: 3 }]
+    transform(matrix, input)[2].value = 4
+    assert.equal(input[2].value, 3)
+  }
+})

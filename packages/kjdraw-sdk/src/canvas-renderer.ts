@@ -1904,7 +1904,8 @@ export class KJCanvasRenderer {
           const childLayer = this.#document?.getObject(String(child.payload.layerId ?? ''))
           if (attributeHidden(child) || child.payload.visible === false || childLayer?.payload.visible === false || childLayer?.payload.frozen === true) continue
           try {
-            const transformed = ['INSERT','DIMENSION','TEXT','MTEXT','ATTRIB','ATTDEF'].includes(child.type) ? child : { ...child, payload: transformEntityPayload(child.type, structuredClone(child.payload) as KJObjectPayload, matrix) }
+            // transformEntityPayload already clones its source before projection.
+            const transformed = ['INSERT','DIMENSION','TEXT','MTEXT','ATTRIB','ATTDEF'].includes(child.type) ? child : { ...child, payload: transformEntityPayload(child.type, child.payload as KJObjectPayload, matrix) }
             const byBlock = child.payload.trueColor == null && (child.payload.color === 0 || /^byblock$/i.test(String(child.payload.color)))
             const effectiveLayer = childLayer?.name === '0' ? layerPayload : childLayer?.payload
             const childColor = overrideColor || byBlock ? color : this.#color(child, effectiveLayer)
@@ -2013,7 +2014,7 @@ export class KJCanvasRenderer {
         const layer = document.getObject(String(model.payload.layerId ?? ''))?.payload
         if (model.payload.visible === false || layer?.visible === false || layer?.frozen === true || this.#plotMode && layer?.plottable === false || this.#viewportState.frozen.has(String(model.payload.layerId ?? ''))) { diagnostic.hidden++; continue }
         try {
-          const transformed = { ...model, payload: transformEntityPayload(model.type, structuredClone(model.payload) as KJObjectPayload, matrix) }
+          const transformed = { ...model, payload: transformEntityPayload(model.type, model.payload as KJObjectPayload, matrix) }
           const identity: HatchProjectionIdentity = { payload: model.payload, instanceKey: `viewport:${entity.id};${matrix.join(',')}`, matrix, ...(model.type === 'DIMENSION' ? this.#dimensionInView(model, matrix) : {}) }
           const before = diagnostic.unsupported
           if (!this.#drawEntity(transformed, this.#color(model, layer), depth + 1, false, identity)) { complete = false; if (diagnostic.unsupported === before) diagnostic.unsupported++ }
