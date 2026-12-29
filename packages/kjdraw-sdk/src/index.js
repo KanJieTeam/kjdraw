@@ -55,6 +55,8 @@ export * from './svg-adapter.js';
 export * from './print-export.js';
 export * from './editing.js';
 export * from './planar-contours.js';
+export * from './planar-regions.js';
+export * from './planar-region-fill.js';
 export * from './planar-export.js';
 export * from './planar-boundaries.js';
 export * from './planar-boundary-edit.js';
