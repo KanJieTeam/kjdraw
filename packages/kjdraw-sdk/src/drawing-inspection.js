@@ -7,12 +7,15 @@ import { previewPlanarContourEdit } from './planar-contours.js';
 const panelCss = `
 dialog.kj-inspect {
   --ki-bg:#fff;--ki-text:#152439;--ki-sub:#53657d;--ki-line:#d8e0eb;--ki-soft:#f3f6fb;--ki-accent:#215fe2;--ki-danger:#a63324;
-  color-scheme:light;position:fixed;inset:0;margin:auto;padding:0;width:min(580px,94vw);max-width:94vw;
-  max-height:90vh;max-height:90dvh;overflow:auto;border:1px solid var(--ki-line);border-radius:12px;
-  background:var(--ki-bg);color:var(--ki-text);font:14px/1.5 system-ui,sans-serif;text-align:left;
+  color-scheme:light;box-sizing:border-box;position:fixed;inset:0;margin:auto;padding:0;width:min(580px,94vw);max-width:94vw;
+  min-width:0;min-height:0;height:auto;max-height:90vh;max-height:90dvh;overflow:auto;overscroll-behavior:contain;border:1px solid var(--ki-line);border-radius:12px;
+  background:var(--ki-bg);color:var(--ki-text);font:14px/1.5 system-ui,sans-serif;text-align:left;letter-spacing:normal;text-transform:none;white-space:normal;
   box-shadow:0 16px 64px #08193433;
 }
-dialog.kj-inspect[open]{display:block}
+dialog.kj-inspect[open]{display:flex;flex-direction:column}
+dialog.kj-inspect > :is(.ki-top,.ki-tabs,.ki-bottom){flex:none}
+dialog.kj-inspect .ki-body{min-height:0;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
+dialog.kj-inspect .ki-selection{display:none}
 dialog.kj-inspect[data-mode=dark]{--ki-bg:#162133;--ki-text:#edf3ff;--ki-sub:#b4c1d4;--ki-line:#39495e;--ki-soft:#202e43;--ki-accent:#90b7ff;--ki-danger:#ffa99a;color-scheme:dark}
 dialog.kj-inspect::backdrop{background:rgb(5 17 36 / 38%)}
 dialog.kj-inspect *{box-sizing:border-box}
@@ -22,7 +25,7 @@ dialog.kj-inspect .ki-top{justify-content:space-between;padding-bottom:12px}
 dialog.kj-inspect strong{font-size:17px;font-weight:600}
 dialog.kj-inspect .ki-sub{color:var(--ki-sub);font-size:13px;line-height:1.6;overflow-wrap:anywhere}
 dialog.kj-inspect .ki-tabs{display:flex;overflow-x:auto;border-bottom:1px solid var(--ki-line);padding:0 14px}
-dialog.kj-inspect :is(button,select,input){display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:0;min-height:36px;height:auto;width:auto;padding:7px 12px;border:1px solid var(--ki-line);border-radius:6px;background:var(--ki-bg);color:var(--ki-text);font:inherit;line-height:1.35}
+dialog.kj-inspect :is(button,select,input){display:inline-flex;align-items:center;justify-content:center;gap:5px;position:static;margin:0;min-width:0;max-width:100%;min-height:36px;height:auto;width:auto;padding:7px 12px;border:1px solid var(--ki-line);border-radius:6px;background:var(--ki-bg);color:var(--ki-text);font:inherit;line-height:1.35;letter-spacing:normal;text-transform:none}
 dialog.kj-inspect button{cursor:pointer;white-space:nowrap}
 dialog.kj-inspect .ki-tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--ki-sub);min-width:max-content;padding:10px}
 dialog.kj-inspect .ki-tabs button[aria-pressed=true]{color:var(--ki-accent);border-bottom-color:currentColor}
@@ -41,14 +44,40 @@ dialog.kj-inspect .ki-stat{flex:1;min-width:70px;font-size:12px;color:var(--ki-s
 dialog.kj-inspect .ki-stat:last-child{flex:1.6}
 dialog.kj-inspect .ki-stat b{display:block;color:var(--ki-text);font:600 21px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
 dialog.kj-inspect .ki-bottom{justify-content:flex-end;border-top:1px solid var(--ki-line);padding:14px 22px}
-dialog.kj-inspect .ki-result svg{display:block;width:100%;height:168px;background:var(--ki-soft);color:var(--ki-accent);border-radius:8px;margin-bottom:12px}
+dialog.kj-inspect .ki-result svg{display:block;position:static;width:100%;max-width:none;height:168px;max-height:none;background:var(--ki-soft);color:var(--ki-accent);border-radius:8px;margin-bottom:12px}
+dialog.kj-inspect svg path{fill:currentColor;stroke:currentColor;fill-rule:evenodd;vector-effect:non-scaling-stroke}
 dialog.kj-inspect svg.ki-map{cursor:crosshair}
 dialog.kj-inspect .ki-map path{fill-opacity:.025;stroke:var(--ki-sub);stroke-width:1.25}
 dialog.kj-inspect .ki-map path[data-selected=true]{fill-opacity:.24;stroke:currentColor;stroke-width:2}
 dialog.kj-inspect select.ki-region{display:block;width:100%;text-overflow:ellipsis;margin:6px 0}
 dialog.kj-inspect ol{padding-left:20px;max-height:180px;overflow:auto}
 dialog.kj-inspect li{margin-bottom:5px}
-@media(max-width:500px){dialog.kj-inspect .ki-stat b{font-size:17px}dialog.kj-inspect .ki-stat{min-width:56px}dialog.kj-inspect .ki-stat:last-child{flex:2.3;min-width:132px}dialog.kj-inspect .ki-box{padding:14px}dialog.kj-inspect .ki-tabs{padding:0 6px}dialog.kj-inspect .ki-tabs button{padding:9px 6px;font-size:13px}}
+@media(max-width:500px){
+  dialog.kj-inspect .ki-stat b{font-size:17px}
+  dialog.kj-inspect .ki-stat{min-width:56px}
+  dialog.kj-inspect .ki-stat:last-child{flex:2.3;min-width:132px}
+  dialog.kj-inspect .ki-stats-4{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px}
+  dialog.kj-inspect .ki-stats-4 .ki-stat{min-width:0}
+  dialog.kj-inspect .ki-box{padding:12px 14px}
+  dialog.kj-inspect .ki-bottom{padding:10px;gap:6px}
+  dialog.kj-inspect .ki-bottom button{padding:8px;font-size:13px}
+  dialog.kj-inspect .ki-selection:not(:empty){display:block}
+  dialog.kj-inspect .ki-tabs{padding:0 6px}
+  dialog.kj-inspect .ki-tabs button{padding:9px 6px;font-size:13px}
+}
+@media(max-width:400px){
+  dialog.kj-inspect .ki-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  dialog.kj-inspect .ki-tabs button{min-width:0;white-space:normal;padding:6px}
+}
+@media(max-height:440px){
+  dialog.kj-inspect{max-height:96vh;max-height:96dvh}
+  dialog.kj-inspect .ki-box,dialog.kj-inspect .ki-bottom{padding:6px 12px}
+  dialog.kj-inspect .ki-tabs button{padding-block:5px}
+  dialog.kj-inspect .ki-result svg{height:120px}
+}
+@media(max-height:280px){
+  dialog.kj-inspect .ki-body{flex:none;overflow:visible}
+}
 `;
 const inspectorSheets = new WeakMap();
 function attachStyle(root, dialog) {
@@ -178,7 +207,7 @@ export function openDrawingInspection(options) {
     dialog.setAttribute('aria-label', title);
     const head = node('div', '', 'ki-box ki-row ki-top');
     head.append(node('strong', title), node('span', t(ids.length + ' selected', '已选 ' + ids.length + ' 项') + ' · REV ' + revision, 'ki-sub'));
-    const tabs = node('div', '', 'ki-tabs'), body = node('div', '', 'ki-box');
+    const tabs = node('div', '', 'ki-tabs'), body = node('div', '', 'ki-box ki-body');
     const hint = node('div', '', 'ki-sub');
     const controls = node('div', '', 'ki-controls ki-row');
     const result = node('div', '', 'ki-result');
@@ -248,7 +277,9 @@ export function openDrawingInspection(options) {
     }
     function reset() {
         clear();
+        const focused = controls.querySelector(':focus');
         controls.replaceChildren();
+        body.scrollTop = 0;
         hint.textContent = ({
             network: t('Select lines, arcs, circles or 2D polylines in one space. Open gaps stay open.', '请在同一空间选择直线、圆弧、圆或二维多段线。开口不会自动闭合。'),
             contours: t('Use closed lightweight polylines or circles with matching styles and explicit units.', '请选择样式一致的闭合轻量多段线或圆，并确保图纸已设置单位。'),
@@ -270,10 +301,11 @@ export function openDrawingInspection(options) {
                 controls.append(node('span', '#' + a + ' − #' + b), reverse);
             }
         }
+        if (focused && controls.contains(focused)) focused.focus();
         for (const tab of tabs.querySelectorAll('button'))tab.setAttribute('aria-pressed', String(tab.dataset.inspection === view));
     }
     function stats(values) {
-        const row = node('div', '', 'ki-row');
+        const row = node('div', '', values.length === 4 ? 'ki-row ki-stats-4' : 'ki-row');
         for (const [name, value] of values){
             const cell = node('div', name, 'ki-stat');
             cell.append(node('b', String(value)));
@@ -333,6 +365,7 @@ export function openDrawingInspection(options) {
             item.value = region.id;
             list.append(item);
         }
+        const summary = node('div', '', 'ki-selection');
         const note = node('div', '', 'ki-sub');
         let active;
         function choose(index, message = '') {
@@ -350,6 +383,7 @@ export function openDrawingInspection(options) {
                 report,
                 id: region.id
             } : undefined;
+            summary.textContent = list.options[index]?.text ?? '';
             note.textContent = message || t('Pick a region in the preview or list.', '点选预览图或从列表选择区域。');
             if (selected && options.apply) {
                 foot.append(fill);
@@ -379,7 +413,7 @@ export function openDrawingInspection(options) {
                 choose(-1, t('Pick inside a region, away from its edge.', '请避开边界，点在区域内部。'));
             }
         });
-        result.append(svg, list, note);
+        result.append(svg, list, summary, note);
         choose(0);
     }
     async function commitFill() {
@@ -399,10 +433,11 @@ export function openDrawingInspection(options) {
             setBusy(false);
         }
     }
-    async function analyze() {
+    async function analyze(followFocus) {
         if (!doc) return;
         const job = pending = new AbortController();
         run.replaceWith(cancel);
+        if (followFocus) cancel.focus();
         const changed = ()=>job.abort(new Error(stale));
         const off = doc.on('document:change', changed);
         const timer = setInterval(()=>{
@@ -438,13 +473,14 @@ export function openDrawingInspection(options) {
     }
     async function calculate() {
         if (busy || !doc) return;
+        const followFocus = dialog.matches(':focus-within');
         clear();
         setBusy(true);
         result.textContent = t('Checking…', '正在检查…');
         try {
             if (!current()) throw new Error(stale);
             if (view === 'network') {
-                await analyze();
+                await analyze(followFocus);
             } else if (view === 'contours') {
                 const op = operation.value;
                 if (units === 'unitless') throw new Error(t('Set drawing units before generating contours.', '请先设置图纸单位，再进行轮廓运算。'));
@@ -533,6 +569,10 @@ export function openDrawingInspection(options) {
             failed(error);
         } finally{
             setBusy(false);
+            if (followFocus && dialog.open && (!dialog.matches(':focus-within') || dialog.matches(':focus'))) {
+                const next = result.querySelector('select.ki-region') ?? run;
+                next.focus();
+            }
         }
     }
     async function commit() {

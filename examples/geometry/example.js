@@ -1,4 +1,6 @@
-import { createKJDrawEditor, createKJDrawSDK } from '../../packages/kjdraw-sdk/src/index.js'
+import {
+  createKJDrawEditor, createKJDrawSDK, extractRegions, fillRegion,
+} from '../../packages/kjdraw-sdk/src/index.js'
 
 const zh = new URLSearchParams(location.search).get('lang') === 'zh'
 const $ = id => document.getElementById(id)
@@ -26,7 +28,18 @@ async function start() {
   await editor.ready
   editor.fit()
   const original = doc.listEntities().map(e => e.id)
-  function sync() {
+  const format = new Intl.NumberFormat(zh ? 'zh-CN' : 'en-US', { maximumFractionDigits: 4 })
+  const fillLabel = $('fill').textContent
+  let preview, hatchId, filling = false, request = 0
+
+  function updateFill() {
+    const filled = editor.document === doc && hatchId && doc.getObject(hatchId)
+    $('fill').disabled = !preview || filling || !!filled
+    $('fill').textContent = filled ? (zh ? '已填充' : 'Filled') : fillLabel
+  }
+
+  async function sync() {
+    const current = ++request
     const drawing = editor.document
     $('status').textContent = (zh ? '图元 ' : 'Entities ') + drawing.listEntities().length + '   ·   REV ' + drawing.revision
     $('undo').disabled = !drawing.history.canUndo
@@ -34,13 +47,46 @@ async function start() {
     $('network').disabled = drawing !== doc || !original.every(id => drawing.getObject(id))
     $('washer').disabled = drawing !== doc || !circles.every(id => drawing.getObject(id))
     $('check').disabled = false
+    preview = null
+    updateFill()
+    $('area').textContent = '—'
+    $('holes').textContent = ''
+    if ($('washer').disabled) return
+    try {
+      // The centerline participates in Analyze regions only. Resolve the
+      // annulus from its hole on every revision, never by a saved face index.
+      const report = await extractRegions(doc, { ids: circles, expectedRevision: doc.revision })
+      if (request !== current || editor.document !== doc || report.revision !== doc.revision) return
+      const ring = report.regions.find(r => r.holes.length === 1)
+      if (!ring) return
+      const unit = report.units === 'millimeter' ? 'mm' : report.units
+      $('area').textContent = format.format(ring.netArea) + ' ' + unit + '²'
+      $('holes').textContent = ring.holes.length + (zh ? ' 孔' : ' hole')
+      preview = { report, id: ring.id }
+      updateFill()
+    } catch (error) {
+      if (request === current) $('status').textContent = error.message
+    }
   }
+
   function action(id, task) {
     $(id).onclick = async () => {
-      try { await task(); sync() }
+      try { await task() }
       catch (error) { $('status').textContent = error.message }
     }
   }
+  action('fill', async () => {
+    if (!preview || editor.document !== doc || filling) return
+    filling = true
+    updateFill()
+    try {
+      const result = await fillRegion(doc, preview.report, preview.id)
+      hatchId = result.hatchId
+    } finally {
+      filling = false
+      updateFill()
+    }
+  })
   action('washer', async () => {
     await editor.setSelection(circles)
     editor.workbench.openInspection({ view: 'contours', operation: 'difference', preview: true })
@@ -54,6 +100,6 @@ async function start() {
   action('redo', () => editor.redo())
   editor.on('change', sync)
   editor.on('documentchange', sync)
-  sync()
+  await sync()
 }
 start().catch(error => { $('status').textContent = error.message })

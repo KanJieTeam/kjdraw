@@ -55,8 +55,31 @@
         <div class="tabs">
           <button id="summary" aria-pressed="true" data-zh="图纸统计">Drawing summary</button>
           <button id="entities" aria-pressed="false" data-zh="图元查找">Find entities</button>
+          <button id="area" aria-pressed="false" data-zh="净面积">Net area</button>
         </div>
         <div id="widget"></div>
+        <section id="area-panel" aria-labelledby="area" hidden>
+          <div class="bar">
+            <div class="segments" role="group" aria-label="Projection" data-area-options>
+              <button id="through" aria-pressed="true" data-zh="通孔投影">Through holes</button>
+              <button id="recess" aria-pressed="false" data-zh="沉孔面投影">Counterbores</button>
+            </div>
+          </div>
+          <p id="area-state" role="status"></p>
+          <div id="area-values" aria-live="polite" hidden>
+            <p class="caption" data-zh="投影净面积">Net projected area</p>
+            <div class="area-total"><output id="net"></output> mm²</div>
+            <dl>
+              <div><dt data-zh="外轮廓">Outer profile</dt><dd id="gross"></dd></div>
+              <div><dt data-zh="扣除 7 孔">7 openings</dt><dd id="deduct"></dd></div>
+            </dl>
+          </div>
+          <p class="note" data-zh="外缘以内扣除中心孔和六个安装孔。切换投影可比较沉孔扩径的影响。">Excludes the central bore and six mounting holes. Switch projections to see the effect of the wider recesses.</p>
+          <div class="bar area-actions">
+            <button id="select-rings" class="outline" disabled data-zh="选中轮廓">Select rings</button>
+            <button id="inspect-rings" class="primary" disabled data-zh="区域分析">Inspect regions</button>
+          </div>
+        </section>
       </aside>
     </div>
     <footer class="bar starters">
