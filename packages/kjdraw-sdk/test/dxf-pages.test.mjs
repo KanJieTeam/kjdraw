@@ -88,9 +88,9 @@ test('paged primitive checks reject the same invalid geometry as synchronous gra
   }
 })
 
-async function largeModel() {
+async function largeModel(count = 8192) {
   const file = '0\nSECTION\n2\nENTITIES\n' +
-    '0\nLINE\n10\n0\n20\n0\n11\n4\n21\n2\n'.repeat(8192) +
+    '0\nLINE\n10\n0\n20\n0\n11\n4\n21\n2\n'.repeat(count) +
     '0\nENDSEC\n0\nEOF'
   const source = await createDXFFileAdapter().read(file)
   const { objects, ...metadata } = source.toJSON()
@@ -138,6 +138,41 @@ test('ordered page imports own nested data and retain entity membership through 
   assert.equal(inModel().at(-1).id, 'finish')
   await doc.undo()
   assert.deepEqual(inModel().map(record => record.id), ids)
+})
+
+test('interleaved model and paper pages retain independent ordering, frozen records and complete graph checks', async () => {
+  const { open, model, objects, ids, records } = await largeModel(8194)
+  const paper = records.find(record => record.kind === 'block-record' && record.id !== model.id)
+  const original = ids.slice()
+  const last = ids.pop(), [first] = ids.splice(512, 1)
+  const paperIds = paper.payload.entityIds
+  paperIds.push(first, last)
+  objects[first].ownerId = objects[last].ownerId = paper.id
+  const doc = await open()
+  const query = { ownerId: paper.id }
+  const all = doc.listEntities()
+  assert.deepEqual(all.map(row => row.id), original)
+  assert.deepEqual(doc.listEntities({ ownerId: model.id }).map(row => row.id), ids)
+  assert.deepEqual(doc.listEntities(query).map(row => row.id), paperIds)
+  assert.equal(doc.listEntities(query)[0], all[512])
+  assert.throws(() => { all[512].payload.end[0] = 42 }, TypeError)
+  assert.throws(() => { all.pop() }, TypeError)
+  await doc.transact('edit paper', tx => tx.updateObject(first, { payload: { end: [8, 3, 0] } }))
+  assert.equal(doc.listEntities(query)[0].payload.end[0], 8)
+  await doc.undo()
+  assert.equal(doc.listEntities(query)[0].payload.end[0], 4)
+
+  // A duplicate suffix must not turn into a duplicate query result. A
+  // missing member is restored by the general owner index in handle order.
+  paperIds.push(first)
+  assert.deepEqual((await open()).listEntities(query).map(row => row.id), [first, last])
+  paperIds.splice(0, 3, last)
+  assert.deepEqual((await open()).listEntities(query).map(row => row.id), [last, first])
+  paperIds.push(ids[0])
+  await assert.rejects(open(), /validation/)
+  paperIds.splice(0, 2, first, last)
+  objects[last].handle = objects[ids[0]].handle
+  await assert.rejects(open(), /validation/)
 })
 
 test('large page assembly falls back on reordered, erased and missing members and rejects malformed links', async () => {

@@ -2,8 +2,8 @@ import { KJValidationError } from './errors.js'
 import { createChunkHash } from './hash-chunks.js'
 import { yieldImportTask } from './import-scheduler.js'
 import { envelope, lookupRecord, registryKeys } from './object-registry.js'
-import type { KJDocumentState } from './schema.js'
-import { canonicalStringify } from './utils.js'
+import type { KJDocumentState, KJObjectRecord } from './schema.js'
+import { canonicalize, canonicalStringify } from './utils.js'
 
 // Canonical JSON orders ordinary keys lexically, but JSON.stringify enumerates
 // array-index property names first, in numeric order, even after sorting.
@@ -19,9 +19,10 @@ function orderedIds(state: KJDocumentState): string[] {
   return integers.length ? integers.sort((a, b) => Number(a) - Number(b)).concat(ids) : ids
 }
 
-// A compact LINE arrives in canonical key order. Verify recursively rather
-// than trusting its source metadata. Edited or extended records can always
-// fall back to the ordinary serializer, including integer property names.
+type FrozenRecords = WeakMap<KJObjectRecord, 'frozen' | 'canonical'>
+
+// Other LINE records can also arrive in canonical order. Check them recursively
+// before using the page serializer without sorting nested fields.
 function orderedJson(value: unknown): boolean {
   if (value === null || typeof value !== 'object') return true
   if (Array.isArray(value)) return value.every(orderedJson)
@@ -37,7 +38,7 @@ function orderedJson(value: unknown): boolean {
 
 // Same bytes as canonicalStringify(state). Only the three history fields
 // differ for contentForFingerprint. Never materialize or clone the registry.
-export function* documentParts(state: KJDocumentState): Generator<[string, string?]> {
+export function* documentParts(state: KJDocumentState, frozen?: FrozenRecords): Generator<[string, string?]> {
   const fields = envelope(state)
   const keys = [...Object.keys(fields), 'objects'].sort()
   let comma = '{'
@@ -47,14 +48,16 @@ export function* documentParts(state: KJDocumentState): Generator<[string, strin
       const ids = orderedIds(state)
       yield [prefix + '{']
       for (let i = 0; i < ids.length; i += 512) {
-        const entries: string[] = []
+        // Serialize the whole page in one call. The null prototype keeps
+        // special IDs like "__proto__" as ordinary own properties. Canonical
+        // ordering is already fixed across page boundaries by orderedIds.
+        const page: Record<string, unknown> = Object.create(null)
         for (let j = i; j < Math.min(i + 512, ids.length); j++) {
           const id = ids[j]!
           const record = lookupRecord(state, id)!
-          const json = record.type === 'LINE' && orderedJson(record) ? JSON.stringify(record) : canonicalStringify(record)
-          entries.push(JSON.stringify(id) + ':' + json)
+          page[id] = record.type === 'LINE' && (frozen?.get(record) === 'canonical' || orderedJson(record)) ? record : canonicalize(record)
         }
-        yield [(i ? ',' : '') + entries.join(',')]
+        yield [(i ? ',' : '') + JSON.stringify(page).slice(1, -1)]
       }
       yield ['}']
     } else {
@@ -69,22 +72,22 @@ export function* documentParts(state: KJDocumentState): Generator<[string, strin
   yield ['}']
 }
 
-export function documentFingerprint(state: KJDocumentState): string {
+export function documentFingerprint(state: KJDocumentState, frozen?: FrozenRecords): string {
   const hash = createChunkHash(), encoder = new TextEncoder()
-  for (const [value, identity] of documentParts(state)) hash.update(encoder.encode(identity ?? value))
+  for (const [value, identity] of documentParts(state, frozen)) hash.update(encoder.encode(identity ?? value))
   return hash.finish()
 }
 
 // Web Crypto requires one contiguous byte buffer. Build it from UTF-8 pages,
 // retaining neither a complete JSON string nor a second graph. The digest
 // covers the exact same bytes, including revisions, as the public serializer.
-export async function planContent(state: KJDocumentState) {
+export async function planContent(state: KJDocumentState, frozen?: FrozenRecords) {
   const subtle = globalThis.crypto?.subtle
   if (!subtle) throw new KJValidationError('Agent plan SHA-256 binding requires the Web Crypto API')
   const hash = createChunkHash(), encoder = new TextEncoder()
   const pages: Uint8Array[] = []
   let length = 0, deadline = performance.now() + 12
-  for (const [value, identity] of documentParts(state)) {
+  for (const [value, identity] of documentParts(state, frozen)) {
     const data = encoder.encode(value)
     length += data.byteLength
     if (length > 1024 ** 3) throw new KJValidationError('Agent document binding exceeds 1 GiB')

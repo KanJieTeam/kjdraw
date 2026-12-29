@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { KJDocument, createDXFFileAdapter, stableHash } from '../src/index.js'
@@ -43,6 +44,30 @@ test('compact LINE pages retain resource order, operation digest, frozen ownersh
   assert.deepEqual(document.listEntities()[0].payload.start, [0,1,0])
   assert.equal(await document.redo(), true)
   assert.deepEqual(document.listEntities()[0].payload.start, [3,2,1])
+})
+
+test('compact LINE approval binds every byte after edits, forks and undo', async () => {
+  const { packet } = await collect(fixture())
+  const document = await open(packet)
+  const branch = document.fork()
+  async function verify(doc) {
+    const state = doc.toJSON()
+    const expected = createHash('sha256').update(doc.serialize()).digest('hex')
+    assert.equal(await doc.contentDigest(), expected)
+    assert.equal(doc.fingerprint(), stableHash({ ...state, revision: 0, revisions: [],
+      metadata: { ...state.metadata, modifiedAt: null } }))
+    return expected
+  }
+  const original = await verify(document)
+  const last = branch.listEntities().at(-1)
+  await branch.transact('replace last', tx => tx.updateObject(last.id, {
+    payload: { start: [7, 9, 3], custom: { z: 1, a: '圆' } },
+  }))
+  assert.notEqual(await verify(branch), original)
+  assert.equal(await document.contentDigest(), original)
+  assert.equal(await branch.undo(), true)
+  assert.notEqual(await verify(branch), original, 'history still binds the new revision')
+  assert.equal(branch.fingerprint(), document.fingerprint())
 })
 
 test('packed layer, XYZ, negative zero and source handle parity against the ordinary JSON page path', async () => {

@@ -3,7 +3,7 @@ import { KJValidationError } from './errors.js';
 import { createChunkHash } from './hash-chunks.js';
 import { yieldImportTask } from './import-scheduler.js';
 import { envelope, lookupRecord, registryKeys } from './object-registry.js';
-import { canonicalStringify } from './utils.js';
+import { canonicalize, canonicalStringify } from './utils.js';
 function orderedIds(state) {
     const ids = registryKeys(state).sort();
     const integers = [];
@@ -27,7 +27,7 @@ function orderedJson(value) {
     }
     return true;
 }
-export function* documentParts(state) {
+export function* documentParts(state, frozen) {
     const fields = envelope(state);
     const keys = [
         ...Object.keys(fields),
@@ -42,15 +42,14 @@ export function* documentParts(state) {
                 prefix + '{'
             ];
             for(let i = 0; i < ids.length; i += 512){
-                const entries = [];
+                const page = Object.create(null);
                 for(let j = i; j < Math.min(i + 512, ids.length); j++){
                     const id = ids[j];
                     const record = lookupRecord(state, id);
-                    const json = record.type === 'LINE' && orderedJson(record) ? JSON.stringify(record) : canonicalStringify(record);
-                    entries.push(JSON.stringify(id) + ':' + json);
+                    page[id] = record.type === 'LINE' && (frozen?.get(record) === 'canonical' || orderedJson(record)) ? record : canonicalize(record);
                 }
                 yield [
-                    (i ? ',' : '') + entries.join(',')
+                    (i ? ',' : '') + JSON.stringify(page).slice(1, -1)
                 ];
             }
             yield [
@@ -74,18 +73,18 @@ export function* documentParts(state) {
         '}'
     ];
 }
-export function documentFingerprint(state) {
+export function documentFingerprint(state, frozen) {
     const hash = createChunkHash(), encoder = new TextEncoder();
-    for (const [value, identity] of documentParts(state))hash.update(encoder.encode(identity ?? value));
+    for (const [value, identity] of documentParts(state, frozen))hash.update(encoder.encode(identity ?? value));
     return hash.finish();
 }
-export async function planContent(state) {
+export async function planContent(state, frozen) {
     const subtle = globalThis.crypto?.subtle;
     if (!subtle) throw new KJValidationError('Agent plan SHA-256 binding requires the Web Crypto API');
     const hash = createChunkHash(), encoder = new TextEncoder();
     const pages = [];
     let length = 0, deadline = performance.now() + 12;
-    for (const [value, identity] of documentParts(state)){
+    for (const [value, identity] of documentParts(state, frozen)){
         const data = encoder.encode(value);
         length += data.byteLength;
         if (length > 1024 ** 3) throw new KJValidationError('Agent document binding exceeds 1 GiB');

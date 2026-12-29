@@ -1,16 +1,20 @@
 export function createChunkHash() {
-  // FNV's 64-bit prime is 2^40 + 435. Two unsigned words preserve exactly the
-  // existing modulo-2^64 result without allocating BigInts for every UTF-8 byte.
-  let high = 0xcbf29ce4, low = 0x84222325
+  // FNV's 64-bit prime is 2^40 + 435. Split the low word into 16-bit
+  // limbs to compute the carry without converting the hot loop to doubles.
+  // The largest intermediate is 65535 * 435 + 434, well below 2^31.
+  let high = 0xcbf29ce4 | 0, low = 0x84222325 | 0
   function update(bytes: Uint8Array): void {
-    for (const byte of bytes) {
-      low = (low ^ byte) >>> 0
-      const carry = Math.floor(low * 435 / 0x100000000)
-      high = (Math.imul(high, 435) + (low << 8) + carry) >>> 0
-      low = Math.imul(low, 435) >>> 0
+    let hi = high, lo = low
+    for (let i = 0; i < bytes.length; i++) {
+      lo ^= bytes[i]!
+      const carry = (Math.imul(lo >>> 16, 435) + (Math.imul(lo & 65535, 435) >>> 16)) >>> 16
+      hi = (Math.imul(hi, 435) + (lo << 8) + carry) | 0
+      lo = Math.imul(lo, 435)
     }
+    high = hi
+    low = lo
   }
-  const finish = () => high.toString(16).padStart(8, '0') + low.toString(16).padStart(8, '0')
+  const finish = () => (high >>> 0).toString(16).padStart(8, '0') + (low >>> 0).toString(16).padStart(8, '0')
   return { update, finish }
 }
 

@@ -333,7 +333,9 @@ export class KJDocument {
   #headerCache: ReadonlyDeep<KJDocumentState['header']> | null = null
   #fingerprintCache: string | null = null
   #planContent: ReturnType<typeof planContent> | null = null
-  #frozenRecords = new WeakSet<KJObjectRecord>()
+  // Identity, never DXF metadata, certifies the frozen canonical LINE layout.
+  // An edit replaces the record and automatically loses that fast path.
+  #frozenRecords = new WeakMap<KJObjectRecord, 'frozen' | 'canonical'>()
   #queryCache = new Map<string, ReadonlyArray<KJReadonlyObjectRecord>>()
   #tableCache = new Map<string, Readonly<KJDocumentTableView> | null>()
   #ownerEntityIndex: Map<string, readonly string[]> | null = null
@@ -361,12 +363,15 @@ export class KJDocument {
     if (!state || typeof state !== 'object' || Array.isArray(state) || Object.hasOwn(state, 'objects')) throw new KJValidationError('Invalid object page metadata')
     state.objects = Object.create(null)
     const document = KJDocument.create()
-    // DXF usually writes the model block before all its entities, in exactly
-    // the same order. Verify that invariant as each detached page arrives.
-    // If it fails, rebuild the general multi-owner index after validation.
+    // DXF usually writes a block before its entities, in membership order.
+    // Check each block separately, even when records from several blocks are
+    // interleaved. Only model-only drawings can share both query results.
     const model = state.spaces?.modelSpaceId
-    let ordered = objectCount >= 8192 && typeof model === 'string'
+    const large = objectCount >= 8192 && typeof model === 'string'
+    let ordered = large
     const entities: KJReadonlyObjectRecord[] = [], other: string[] = []
+    const blockCounts = new Map<string, number>()
+    let all: KJReadonlyObjectRecord[] | undefined
     let loaded = 0
     signal?.throwIfAborted()
     for await (const page of pages) {
@@ -379,23 +384,34 @@ export class KJDocument {
         const record = records[id]
         if (!record || record.id !== id || Object.hasOwn(state.objects, id)) throw new KJValidationError('Invalid or duplicate object page ID')
         state.objects[id] = record
+        if (large && record.kind === 'entity' && !record.erased) {
+          // Even unordered JSON pages are alias-free. Avoid a second walk
+          // with per-record cycle tracking in the general index builder.
+          freezeParsedTree(record)
+          document.#frozenRecords.set(record, 'frozen')
+        }
         if (!ordered) continue
         // Integer index keys can enumerate ahead of earlier pages.
         if (id.length <= 10 && /^\d+$/.test(id)) ordered = false
         else if (record.kind !== 'entity') other.push(id)
-        else if (record.ownerId !== model || record.erased ||
-            state.objects[model]?.payload?.entityIds?.[entities.length] !== id) ordered = false
+        else if (record.erased || typeof record.ownerId !== 'string') ordered = false
         else {
-          freezeParsedTree(record)
-          document.#frozenRecords.add(record)
-          entities.push(record)
+          const owner = record.ownerId
+          const index = owner === model ? entities.length : blockCounts.get(owner) ?? 0
+          if (state.objects[owner]?.payload?.entityIds?.[index] !== id) ordered = false
+          else if (owner === model) entities.push(record)
+          else {
+            all ??= entities.slice()
+            blockCounts.set(owner, index + 1)
+          }
+          all?.push(record)
         }
       }
     }
     if (pages instanceof DxfLinePages) {
       const { prefix, coordinates, handles, startHandle, layers } = pages.packet
       const members = state.objects[model]?.payload.entityIds
-      if (!ordered || !members || members.length || entities.length ||
+      if (!ordered || all || !members || members.length || entities.length ||
           !prefix.startsWith('entity-') || (handles && handles.length !== objectCount - loaded)) {
         throw new KJValidationError('Invalid DXF line resources')
       }
@@ -439,7 +455,7 @@ export class KJDocument {
             type: 'LINE',
           }
           Object.freeze(record)
-          document.#frozenRecords.add(record)
+          document.#frozenRecords.set(record, 'canonical')
           state.objects[id] = record
           members.push(id)
           entities.push(record)
@@ -452,13 +468,21 @@ export class KJDocument {
     document.#adoptState(state)
     document.#historyBaselineRevision = state.revision
     const members = state.objects[model]?.payload.entityIds
+    const byOwner = new Map<string, readonly string[]>()
+    if (ordered) {
+      for (const [owner, count] of blockCounts) {
+        const ids = state.objects[owner]?.payload.entityIds
+        if (!Array.isArray(ids) || ids.length !== count) { ordered = false; break }
+        byOwner.set(owner, ids)
+      }
+    }
     if (ordered && Array.isArray(members) && members.length === entities.length && members.length >= 8192) {
       // Membership is copy-on-write. Cache IDs separately from the records so
       // replacing one primitive can invalidate geometry without losing order.
-      document.#ownerEntityIndex = new Map([[model, members]])
+      document.#ownerEntityIndex = byOwner.set(model, members)
       document.#nonEntityIds = other
       document.#queryCache.set('entity||' + model + '|0', Object.freeze(entities))
-      document.#queryCache.set('entity|||0', entities)
+      document.#queryCache.set('entity|||0', all ? Object.freeze(all) : entities)
     } else {
       await document.#prepareLargeDrawing(signal)
     }
@@ -491,6 +515,7 @@ export class KJDocument {
   fork(): KJDocument {
     const branch = KJDocument.create({ historyLimit: this.#historyLimit })
     branch.#state = this.#state
+    branch.#frozenRecords = this.#frozenRecords
     branch.#historyBaselineRevision = this.#state.revision
     branch.#snapshotCache = this.#snapshotCache
     branch.#fingerprintCache = this.#fingerprintCache
@@ -689,14 +714,14 @@ export class KJDocument {
   }
   serialize({ pretty = false, includeRevisions = true }: { pretty?: boolean; includeRevisions?: boolean } = {}): string { return canonicalStringify(this.toJSON({ includeRevisions }), pretty ? 2 : 0) ?? '' }
   fingerprint(): string {
-    this.#fingerprintCache ??= documentFingerprint(this.#state)
+    this.#fingerprintCache ??= documentFingerprint(this.#state, this.#frozenRecords)
     return this.#fingerprintCache
   }
   /** SHA-256 of the complete canonical document, including revisions.
    * Cached only for this immutable state. Reject a concurrent replacement. */
   async contentDigest(): Promise<string> {
     const state = this.#state
-    const pending = this.#planContent ??= planContent(state)
+    const pending = this.#planContent ??= planContent(state, this.#frozenRecords)
     try {
       const result = await pending
       if (this.#state !== state) throw new KJValidationError('Document changed during content binding')
@@ -767,7 +792,7 @@ export class KJDocument {
     if (!object || object.id !== String(id) || (object.erased && !includeErased)) return null
     if (!this.#frozenRecords.has(object)) {
       deepFreeze(object)
-      this.#frozenRecords.add(object)
+      this.#frozenRecords.set(object, 'frozen')
     }
     return object
   }

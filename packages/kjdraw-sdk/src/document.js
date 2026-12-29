@@ -180,7 +180,7 @@ export class KJDocument {
     #headerCache = null;
     #fingerprintCache = null;
     #planContent = null;
-    #frozenRecords = new WeakSet();
+    #frozenRecords = new WeakMap();
     #queryCache = new Map();
     #tableCache = new Map();
     #ownerEntityIndex = null;
@@ -206,8 +206,11 @@ export class KJDocument {
         state.objects = Object.create(null);
         const document = KJDocument.create();
         const model = state.spaces?.modelSpaceId;
-        let ordered = objectCount >= 8192 && typeof model === 'string';
+        const large = objectCount >= 8192 && typeof model === 'string';
+        let ordered = large;
         const entities = [], other = [];
+        const blockCounts = new Map();
+        let all;
         let loaded = 0;
         signal?.throwIfAborted();
         for await (const page of pages){
@@ -220,21 +223,31 @@ export class KJDocument {
                 const record = records[id];
                 if (!record || record.id !== id || Object.hasOwn(state.objects, id)) throw new KJValidationError('Invalid or duplicate object page ID');
                 state.objects[id] = record;
+                if (large && record.kind === 'entity' && !record.erased) {
+                    freezeParsedTree(record);
+                    document.#frozenRecords.set(record, 'frozen');
+                }
                 if (!ordered) continue;
                 if (id.length <= 10 && /^\d+$/.test(id)) ordered = false;
                 else if (record.kind !== 'entity') other.push(id);
-                else if (record.ownerId !== model || record.erased || state.objects[model]?.payload?.entityIds?.[entities.length] !== id) ordered = false;
+                else if (record.erased || typeof record.ownerId !== 'string') ordered = false;
                 else {
-                    freezeParsedTree(record);
-                    document.#frozenRecords.add(record);
-                    entities.push(record);
+                    const owner = record.ownerId;
+                    const index = owner === model ? entities.length : blockCounts.get(owner) ?? 0;
+                    if (state.objects[owner]?.payload?.entityIds?.[index] !== id) ordered = false;
+                    else if (owner === model) entities.push(record);
+                    else {
+                        all ??= entities.slice();
+                        blockCounts.set(owner, index + 1);
+                    }
+                    all?.push(record);
                 }
             }
         }
         if (pages instanceof DxfLinePages) {
             const { prefix, coordinates, handles, startHandle, layers } = pages.packet;
             const members = state.objects[model]?.payload.entityIds;
-            if (!ordered || !members || members.length || entities.length || !prefix.startsWith('entity-') || handles && handles.length !== objectCount - loaded) {
+            if (!ordered || all || !members || members.length || entities.length || !prefix.startsWith('entity-') || handles && handles.length !== objectCount - loaded) {
                 throw new KJValidationError('Invalid DXF line resources');
             }
             const seed = fromHexHandle(startHandle);
@@ -305,7 +318,7 @@ export class KJDocument {
                         type: 'LINE'
                     };
                     Object.freeze(record);
-                    document.#frozenRecords.add(record);
+                    document.#frozenRecords.set(record, 'canonical');
                     state.objects[id] = record;
                     members.push(id);
                     entities.push(record);
@@ -318,16 +331,22 @@ export class KJDocument {
         document.#adoptState(state);
         document.#historyBaselineRevision = state.revision;
         const members = state.objects[model]?.payload.entityIds;
+        const byOwner = new Map();
+        if (ordered) {
+            for (const [owner, count] of blockCounts){
+                const ids = state.objects[owner]?.payload.entityIds;
+                if (!Array.isArray(ids) || ids.length !== count) {
+                    ordered = false;
+                    break;
+                }
+                byOwner.set(owner, ids);
+            }
+        }
         if (ordered && Array.isArray(members) && members.length === entities.length && members.length >= 8192) {
-            document.#ownerEntityIndex = new Map([
-                [
-                    model,
-                    members
-                ]
-            ]);
+            document.#ownerEntityIndex = byOwner.set(model, members);
             document.#nonEntityIds = other;
             document.#queryCache.set('entity||' + model + '|0', Object.freeze(entities));
-            document.#queryCache.set('entity|||0', entities);
+            document.#queryCache.set('entity|||0', all ? Object.freeze(all) : entities);
         } else {
             await document.#prepareLargeDrawing(signal);
         }
@@ -356,6 +375,7 @@ export class KJDocument {
             historyLimit: this.#historyLimit
         });
         branch.#state = this.#state;
+        branch.#frozenRecords = this.#frozenRecords;
         branch.#historyBaselineRevision = this.#state.revision;
         branch.#snapshotCache = this.#snapshotCache;
         branch.#fingerprintCache = this.#fingerprintCache;
@@ -600,12 +620,12 @@ export class KJDocument {
         }), pretty ? 2 : 0) ?? '';
     }
     fingerprint() {
-        this.#fingerprintCache ??= documentFingerprint(this.#state);
+        this.#fingerprintCache ??= documentFingerprint(this.#state, this.#frozenRecords);
         return this.#fingerprintCache;
     }
     async contentDigest() {
         const state = this.#state;
-        const pending = this.#planContent ??= planContent(state);
+        const pending = this.#planContent ??= planContent(state, this.#frozenRecords);
         try {
             const result = await pending;
             if (this.#state !== state) throw new KJValidationError('Document changed during content binding');
@@ -674,7 +694,7 @@ export class KJDocument {
         if (!object || object.id !== String(id) || object.erased && !includeErased) return null;
         if (!this.#frozenRecords.has(object)) {
             deepFreeze(object);
-            this.#frozenRecords.add(object);
+            this.#frozenRecords.set(object, 'frozen');
         }
         return object;
     }
