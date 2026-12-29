@@ -3,7 +3,7 @@
   "package": "@kanjieteam/kjdraw",
   "version": "1.2.0",
   "source": "packages/kjdraw-sdk/types",
-  "sourceDigest": "sha256:605775c9616300aee32a5c2641561b35de1911d64c90630dad6e52c44e733205",
+  "sourceDigest": "sha256:072f77b4b0c77f5b72f96cfa04975d47d2f973d562e0d13704aaf29443c6d472",
   "modules": [
     {
       "exportPath": "./planar-boundaries",
@@ -135,14 +135,14 @@
         {
           "name": "computeAlgebraicNetwork",
           "kind": "function",
-          "declaration": "export declare function computeAlgebraicNetwork(input: readonly KJNetworkSource[], options?: KJContourBackendOptions): Promise<KJAlgebraicNetwork>;",
+          "declaration": "export declare function computeAlgebraicNetwork(input: readonly KJNetworkSource[], options?: KJNetworkOptions): Promise<KJAlgebraicNetwork>;",
           "source": "planar-contours.d.ts",
           "anchor": "planar-contours-function-computealgebraicnetwork"
         },
         {
           "name": "computeAlgebraicNetworkRegion",
           "kind": "function",
-          "declaration": "export declare function computeAlgebraicNetworkRegion(input: KJNetworkRegionRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicNetworkRegion>;",
+          "declaration": "export declare function computeAlgebraicNetworkRegion(input: KJNetworkRegionRequest, options?: KJNetworkOptions): Promise<KJAlgebraicNetworkRegion>;",
           "source": "planar-contours.d.ts",
           "anchor": "planar-contours-function-computealgebraicnetworkregion"
         },
@@ -159,6 +159,20 @@
           "declaration": "export declare function computeAlgebraicSequence(input: KJAlgebraicSequenceRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicSequence>;",
           "source": "planar-contours.d.ts",
           "anchor": "planar-contours-function-computealgebraicsequence"
+        },
+        {
+          "name": "computeAuditedAlgebraicNetwork",
+          "kind": "function",
+          "declaration": "export declare function computeAuditedAlgebraicNetwork(input: readonly KJNetworkSource[], options?: KJNetworkOptions): Promise<Readonly<{\n    network: KJAlgebraicNetwork;\n    audit: Readonly<import(\"./geometry/algebraic-boundary.js\").KJNetworkContactAudit>;\n    embedding: Readonly<{\n        components: number;\n        halfEdges: number;\n        faces: number;\n        sections: number;\n        visits: number;\n        method: 'fan-and-sections';\n    }> | Readonly<{\n        components: number;\n        halfEdges: number;\n        faces: number;\n        sections: number;\n        visits: number;\n        method: 'fan-and-witnesses';\n        witnessColumns: number;\n    }>;\n}>>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-function-computeauditedalgebraicnetwork"
+        },
+        {
+          "name": "computeJoinedAlgebraicNetwork",
+          "kind": "function",
+          "declaration": "export declare function computeJoinedAlgebraicNetwork(input: readonly KJNetworkSource[], options: KJNetworkJoinOptions): Promise<Readonly<{\n    network: KJAlgebraicNetwork;\n    blocks: number;\n}>>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-function-computejoinedalgebraicnetwork"
         },
         {
           "name": "computePlanarContourApproximation",
@@ -191,7 +205,7 @@
         {
           "name": "default",
           "kind": "type",
-          "declaration": "export type { KJNetworkOperand, KJNetworkRegionRequest, KJAlgebraicNetworkRegion, KJAlgebraicCircle, KJRegionSource, KJNetworkSource, KJNetworkUse, KJNetworkArc, KJArcEndpointBounds, KJAlgebraicNetwork, KJNetworkCurve, KJAlgebraicBoundary, KJAlgebraicEdge, KJAlgebraicPoint, KJRegionFillRule, KJRegionOperation, KJRegionOperand, KJAlgebraicRegion, KJAlgebraicRegionRequest, KJRegionStep, KJAlgebraicSequence, KJAlgebraicSequenceRequest, } from './geometry/algebraic-boundary.js';\nexport type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js';\nexport type { KJPlanarApproximation, KJPlanarRationalBound } from './geometry/rounding.js';\nexport type { KJContourBackendOptions } from './geometry/contour-wasm.js';",
+          "declaration": "export type { KJNetworkOperand, KJNetworkRegionRequest, KJAlgebraicNetworkRegion, KJAlgebraicCircle, KJRegionSource, KJNetworkSource, KJNetworkUse, KJNetworkContactAudit, KJNetworkArc, KJArcEndpointBounds, KJAlgebraicNetwork, KJNetworkCurve, KJAlgebraicBoundary, KJAlgebraicEdge, KJAlgebraicPoint, KJRegionFillRule, KJRegionOperation, KJRegionOperand, KJAlgebraicRegion, KJAlgebraicRegionRequest, KJRegionStep, KJAlgebraicSequence, KJAlgebraicSequenceRequest, } from './geometry/algebraic-boundary.js';\nexport type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js';\nexport type { KJPlanarApproximation, KJPlanarRationalBound } from './geometry/rounding.js';\nexport type { KJContourBackendOptions } from './geometry/contour-wasm.js';",
           "source": "planar-contours.d.ts",
           "anchor": "planar-contours-type-default"
         },
@@ -222,6 +236,27 @@
           "declaration": "export interface KJAlgebraicPreviewRequest {\n    readonly expectedRevision: number;\n    readonly operation: KJRegionOperation;\n    readonly operands: readonly [KJRegionSelection, KJRegionSelection];\n}",
           "source": "planar-contours.d.ts",
           "anchor": "planar-contours-interface-kjalgebraicpreviewrequest"
+        },
+        {
+          "name": "KJNetworkBlock",
+          "kind": "type",
+          "declaration": "export type KJNetworkBlock = Awaited<ReturnType<typeof computeAuditedAlgebraicNetwork>> & {\n    readonly sourceIds: readonly number[];\n    readonly pointBase: number;\n    readonly edgeBase: number;\n    readonly walkBase: number;\n    /** Add only to positive face indices. All local faces zero share one exterior. */\n    readonly faceBase: number;\n};",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-type-kjnetworkblock"
+        },
+        {
+          "name": "KJNetworkJoinOptions",
+          "kind": "interface",
+          "declaration": "export interface KJNetworkJoinOptions extends KJNetworkOptions {\n    /** Split along constant X or constant Y. Cuts are strictly increasing. */\n    readonly axis: 'x' | 'y';\n    readonly cuts: readonly number[];\n    /** True adds an exact midpoint to every bounded gap (at least two cuts).\n     * Adaptive adds rational fences only in overflowing slabs, including\n     * exterior slabs. Both modes construct one globally audited network. */\n    readonly refineCuts?: boolean | 'adaptive';\n    /** Extra fences allowed only with adaptive refinement. Default 64,\n     * range 0 through 4096. The result counts only actual blocks. */\n    readonly maxExtraCuts?: number;\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-interface-kjnetworkjoinoptions"
+        },
+        {
+          "name": "KJNetworkOptions",
+          "kind": "interface",
+          "declaration": "export interface KJNetworkOptions extends KJContourBackendOptions {\n    /** Initial source spans before splitting. Full circles count twice.\n     * Integer 1 through 1048576. Default 131072. Shared by all blocks.\n     * This does not increase the output or contact search budgets. */\n    readonly maxInputSpans?: number;\n    /** Maximum directed source intervals in the network, counting repeated\n     * and reversed uses separately. Integer 1 through 1048576. Default 131072.\n     * Increasing this can substantially increase memory use. The input\n     * limit, angular precision and contact search budgets are unchanged. */\n    readonly maxSubdivisions?: number;\n    /** Compact mode spends twice the fractional bits internally\n     * to choose a tighter rational within the same output budget. Default dyadic. */\n    readonly angularWitness?: 'dyadic' | 'compact';\n    /** Default support protects even unused ARC extensions. Occupied protects\n     * the input spans and their contacts throughout endpoint motion. */\n    readonly angularContacts?: 'support' | 'occupied';\n    /** Alternative decision paths after batch and local repair in occupied\n     * compact mode. Positive safe integer, or 'all' for a potentially\n     * exponential search. Default scales with input size, at most 64.\n     * Exhausting this budget with a pending branch reports\n     * precision_exhausted with contactSearch set to 'truncated' unless\n     * the optional ranked recovery succeeds. */\n    readonly maxContactBranches?: number | 'all';\n    /** 'ranked' tries joint placement for compact occupied contacts.\n     * 'adjacent' retries neighbouring dyadic sites under support policy.\n     * 'grid' also tries all ordered dyadic sites within the chord budget\n     * at the cap, in a separate audited trial. Disabled by default. */\n    readonly contactRecovery?: 'ranked' | 'adjacent' | 'grid';\n    /** Maximum output fractional bits per non-exact ARC endpoint. Starts at 96,\n     * doubling only for ambiguous comparisons. Default 6144. Exhaustion\n     * refuses the network with precision_exhausted. */\n    readonly maxAngularBits?: 96 | 192 | 384 | 768 | 1536 | 3072 | 6144 | 12288 | 24576;\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-interface-kjnetworkoptions"
         },
         {
           "name": "KJNetworkPreview",
@@ -401,7 +436,7 @@
         {
           "name": "previewAlgebraicNetwork",
           "kind": "function",
-          "declaration": "export declare function previewAlgebraicNetwork(document: KJDocument, input: KJNetworkSelection, options?: KJContourBackendOptions): Promise<KJNetworkPreview>;",
+          "declaration": "export declare function previewAlgebraicNetwork(document: KJDocument, input: KJNetworkSelection, options?: KJNetworkOptions): Promise<KJNetworkPreview>;",
           "source": "planar-contours.d.ts",
           "anchor": "planar-contours-function-previewalgebraicnetwork"
         },
@@ -425,6 +460,13 @@
           "declaration": "export declare function readPlanarContourFrame(data: string, format: KJPlanarContourFileFormat, units: string): Promise<KJPlanarContourFrame>;",
           "source": "planar-contours.d.ts",
           "anchor": "planar-contours-function-readplanarcontourframe"
+        },
+        {
+          "name": "streamAuditedAlgebraicNetwork",
+          "kind": "function",
+          "declaration": "export declare function streamAuditedAlgebraicNetwork(input: readonly KJNetworkSource[], onBlock: (block: KJNetworkBlock) => void | PromiseLike<void>, options?: KJNetworkOptions): Promise<Readonly<{\n    blocks: number;\n    sources: number;\n    points: number;\n    edges: number;\n    walks: number;\n    faces: number;\n    uses: number;\n}>>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-function-streamauditedalgebraicnetwork"
         },
         {
           "name": "verifyPlanarContourApproximation",
@@ -7172,14 +7214,14 @@
         {
           "name": "computeAlgebraicNetwork",
           "kind": "function",
-          "declaration": "export declare function computeAlgebraicNetwork(input: readonly KJNetworkSource[], options?: KJContourBackendOptions): Promise<KJAlgebraicNetwork>;",
+          "declaration": "export declare function computeAlgebraicNetwork(input: readonly KJNetworkSource[], options?: KJNetworkOptions): Promise<KJAlgebraicNetwork>;",
           "source": "planar-contours.d.ts",
           "anchor": "root-function-computealgebraicnetwork"
         },
         {
           "name": "computeAlgebraicNetworkRegion",
           "kind": "function",
-          "declaration": "export declare function computeAlgebraicNetworkRegion(input: KJNetworkRegionRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicNetworkRegion>;",
+          "declaration": "export declare function computeAlgebraicNetworkRegion(input: KJNetworkRegionRequest, options?: KJNetworkOptions): Promise<KJAlgebraicNetworkRegion>;",
           "source": "planar-contours.d.ts",
           "anchor": "root-function-computealgebraicnetworkregion"
         },
@@ -7196,6 +7238,20 @@
           "declaration": "export declare function computeAlgebraicSequence(input: KJAlgebraicSequenceRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicSequence>;",
           "source": "planar-contours.d.ts",
           "anchor": "root-function-computealgebraicsequence"
+        },
+        {
+          "name": "computeAuditedAlgebraicNetwork",
+          "kind": "function",
+          "declaration": "export declare function computeAuditedAlgebraicNetwork(input: readonly KJNetworkSource[], options?: KJNetworkOptions): Promise<Readonly<{\n    network: KJAlgebraicNetwork;\n    audit: Readonly<import(\"./geometry/algebraic-boundary.js\").KJNetworkContactAudit>;\n    embedding: Readonly<{\n        components: number;\n        halfEdges: number;\n        faces: number;\n        sections: number;\n        visits: number;\n        method: 'fan-and-sections';\n    }> | Readonly<{\n        components: number;\n        halfEdges: number;\n        faces: number;\n        sections: number;\n        visits: number;\n        method: 'fan-and-witnesses';\n        witnessColumns: number;\n    }>;\n}>>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-function-computeauditedalgebraicnetwork"
+        },
+        {
+          "name": "computeJoinedAlgebraicNetwork",
+          "kind": "function",
+          "declaration": "export declare function computeJoinedAlgebraicNetwork(input: readonly KJNetworkSource[], options: KJNetworkJoinOptions): Promise<Readonly<{\n    network: KJAlgebraicNetwork;\n    blocks: number;\n}>>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-function-computejoinedalgebraicnetwork"
         },
         {
           "name": "computePlanarContourApproximation",
@@ -7501,7 +7557,7 @@
         {
           "name": "default",
           "kind": "type",
-          "declaration": "export type { KJWorkbenchLayout } from './workbench.js';\nexport type { KJNativeCurveQueryOptions, KJNativeCurveNeighborhoodOptions, KJNativeCurveBoundsPage, KJNativeCurveNeighborhoodPage } from './agent-native-geometry-query.js';\nexport type { KJAgentInputAssetDescriptor, KJAgentInputAssetReference, KJAgentInputAssetRegistration } from './input-assets.js';\nexport type { KJAgentRoadRevisionInput, KJAgentRoadRevisionProposal } from './agent-road-revision.js';\nexport type { KJAgentRoadDrawingInput } from './agent-road-drawing.js';\nexport type { KJAgentTopologyQuery } from './agent-topology-context.js';\nexport type { KJEraseImpact, KJEraseImpactBlocker, KJEraseImpactQuery } from './erase-impact.js';\nexport type { KJAgentDrawingInput, KJAgentPoint } from './agent-drawing.js';\nexport type { KJAgentCompactDrawingInput } from './agent-drawing-compact.js';\nexport type { KJAgentGeometryPreview, KJAgentPreviewEntity } from './agent-preview.js';\nexport type { KJNetworkOperand, KJNetworkRegionRequest, KJAlgebraicNetworkRegion, KJAlgebraicCircle, KJRegionSource, KJNetworkSource, KJNetworkUse, KJNetworkArc, KJArcEndpointBounds, KJAlgebraicNetwork, KJNetworkCurve, KJAlgebraicBoundary, KJAlgebraicEdge, KJAlgebraicPoint, KJRegionFillRule, KJRegionOperation, KJRegionOperand, KJAlgebraicRegion, KJAlgebraicRegionRequest, KJRegionStep, KJAlgebraicSequence, KJAlgebraicSequenceRequest, } from './geometry/algebraic-boundary.js';\nexport type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js';\nexport type { KJPlanarApproximation, KJPlanarRationalBound } from './geometry/rounding.js';\nexport type { KJContourBackendOptions } from './geometry/contour-wasm.js';\nexport type { KJDxfPlotSettings } from './plot-settings.js';\nexport type { KJBoxSelectionMode, KJSpatialSelectionOptions } from './selection-geometry.js';\nexport type { KJBoxSelectionMode, KJSpatialSelectionOptions } from './selection-geometry.js';",
+          "declaration": "export type { KJWorkbenchLayout } from './workbench.js';\nexport type { KJNativeCurveQueryOptions, KJNativeCurveNeighborhoodOptions, KJNativeCurveBoundsPage, KJNativeCurveNeighborhoodPage } from './agent-native-geometry-query.js';\nexport type { KJAgentInputAssetDescriptor, KJAgentInputAssetReference, KJAgentInputAssetRegistration } from './input-assets.js';\nexport type { KJAgentRoadRevisionInput, KJAgentRoadRevisionProposal } from './agent-road-revision.js';\nexport type { KJAgentRoadDrawingInput } from './agent-road-drawing.js';\nexport type { KJAgentTopologyQuery } from './agent-topology-context.js';\nexport type { KJEraseImpact, KJEraseImpactBlocker, KJEraseImpactQuery } from './erase-impact.js';\nexport type { KJAgentDrawingInput, KJAgentPoint } from './agent-drawing.js';\nexport type { KJAgentCompactDrawingInput } from './agent-drawing-compact.js';\nexport type { KJAgentGeometryPreview, KJAgentPreviewEntity } from './agent-preview.js';\nexport type { KJNetworkOperand, KJNetworkRegionRequest, KJAlgebraicNetworkRegion, KJAlgebraicCircle, KJRegionSource, KJNetworkSource, KJNetworkUse, KJNetworkContactAudit, KJNetworkArc, KJArcEndpointBounds, KJAlgebraicNetwork, KJNetworkCurve, KJAlgebraicBoundary, KJAlgebraicEdge, KJAlgebraicPoint, KJRegionFillRule, KJRegionOperation, KJRegionOperand, KJAlgebraicRegion, KJAlgebraicRegionRequest, KJRegionStep, KJAlgebraicSequence, KJAlgebraicSequenceRequest, } from './geometry/algebraic-boundary.js';\nexport type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js';\nexport type { KJPlanarApproximation, KJPlanarRationalBound } from './geometry/rounding.js';\nexport type { KJContourBackendOptions } from './geometry/contour-wasm.js';\nexport type { KJDxfPlotSettings } from './plot-settings.js';\nexport type { KJBoxSelectionMode, KJSpatialSelectionOptions } from './selection-geometry.js';\nexport type { KJBoxSelectionMode, KJSpatialSelectionOptions } from './selection-geometry.js';",
           "source": "editor.d.ts",
           "anchor": "root-type-default"
         },
@@ -7821,11 +7877,25 @@
           "anchor": "root-function-extractkjmodelusage"
         },
         {
+          "name": "extractRegions",
+          "kind": "function",
+          "declaration": "export declare function extractRegions(document: KJDocument, input: KJRegionRequest, options?: KJNetworkOptions): Promise<KJRegionReport>;",
+          "source": "planar-regions.d.ts",
+          "anchor": "root-function-extractregions"
+        },
+        {
           "name": "filletLinePair",
           "kind": "function",
           "declaration": "export declare function filletLinePair(first: KJEditingEntity, second: KJEditingEntity, options?: KJLinePairOptions): KJLinePairEditResult;",
           "source": "editing.d.ts",
           "anchor": "root-function-filletlinepair"
+        },
+        {
+          "name": "fillRegion",
+          "kind": "function",
+          "declaration": "export declare function fillRegion(document: KJDocument, report: KJRegionReport, regionId: string, options?: KJNetworkOptions): Promise<KJRegionFillResult>;",
+          "source": "planar-region-fill.d.ts",
+          "anchor": "root-function-fillregion"
         },
         {
           "name": "findBestSnap",
@@ -7952,6 +8022,13 @@
           "declaration": "export declare function hatchPatternFromKnowledgePack(packSource: unknown, semanticKey: string, options?: {\n    scale?: number;\n    angleDegrees?: number;\n}): Readonly<Record<string, unknown>>;",
           "source": "hatch-pattern-catalog.d.ts",
           "anchor": "root-function-hatchpatternfromknowledgepack"
+        },
+        {
+          "name": "holesOf",
+          "kind": "function",
+          "declaration": "export declare function holesOf(report: KJRegionReport, id: string): readonly KJRegionRing[];",
+          "source": "planar-regions.d.ts",
+          "anchor": "root-function-holesof"
         },
         {
           "name": "identity3",
@@ -10509,6 +10586,13 @@
           "anchor": "root-interface-kjdrawingprintwindowoptions"
         },
         {
+          "name": "KJDrawingRegion",
+          "kind": "interface",
+          "declaration": "export interface KJDrawingRegion extends Checked {\n    readonly id: string;\n    readonly outer: KJRegionRing;\n    readonly outerArea: number;\n    readonly holes: readonly KJRegionRing[];\n    readonly netArea: number;\n}",
+          "source": "planar-regions.d.ts",
+          "anchor": "root-interface-kjdrawingregion"
+        },
+        {
           "name": "KJDrawingTextQuery",
           "kind": "interface",
           "declaration": "export interface KJDrawingTextQuery {\n    expectedRevision: number;\n    search: string;\n    match?: 'contains' | 'exact';\n    caseSensitive?: boolean;\n    spaceId?: string;\n    includeHidden?: boolean;\n    offset?: number;\n    limit?: number;\n    maxBytes?: number;\n}",
@@ -12091,6 +12175,27 @@
           "anchor": "root-interface-kjnearestpointresult"
         },
         {
+          "name": "KJNetworkBlock",
+          "kind": "type",
+          "declaration": "export type KJNetworkBlock = Awaited<ReturnType<typeof computeAuditedAlgebraicNetwork>> & {\n    readonly sourceIds: readonly number[];\n    readonly pointBase: number;\n    readonly edgeBase: number;\n    readonly walkBase: number;\n    /** Add only to positive face indices. All local faces zero share one exterior. */\n    readonly faceBase: number;\n};",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-type-kjnetworkblock"
+        },
+        {
+          "name": "KJNetworkJoinOptions",
+          "kind": "interface",
+          "declaration": "export interface KJNetworkJoinOptions extends KJNetworkOptions {\n    /** Split along constant X or constant Y. Cuts are strictly increasing. */\n    readonly axis: 'x' | 'y';\n    readonly cuts: readonly number[];\n    /** True adds an exact midpoint to every bounded gap (at least two cuts).\n     * Adaptive adds rational fences only in overflowing slabs, including\n     * exterior slabs. Both modes construct one globally audited network. */\n    readonly refineCuts?: boolean | 'adaptive';\n    /** Extra fences allowed only with adaptive refinement. Default 64,\n     * range 0 through 4096. The result counts only actual blocks. */\n    readonly maxExtraCuts?: number;\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-interface-kjnetworkjoinoptions"
+        },
+        {
+          "name": "KJNetworkOptions",
+          "kind": "interface",
+          "declaration": "export interface KJNetworkOptions extends KJContourBackendOptions {\n    /** Initial source spans before splitting. Full circles count twice.\n     * Integer 1 through 1048576. Default 131072. Shared by all blocks.\n     * This does not increase the output or contact search budgets. */\n    readonly maxInputSpans?: number;\n    /** Maximum directed source intervals in the network, counting repeated\n     * and reversed uses separately. Integer 1 through 1048576. Default 131072.\n     * Increasing this can substantially increase memory use. The input\n     * limit, angular precision and contact search budgets are unchanged. */\n    readonly maxSubdivisions?: number;\n    /** Compact mode spends twice the fractional bits internally\n     * to choose a tighter rational within the same output budget. Default dyadic. */\n    readonly angularWitness?: 'dyadic' | 'compact';\n    /** Default support protects even unused ARC extensions. Occupied protects\n     * the input spans and their contacts throughout endpoint motion. */\n    readonly angularContacts?: 'support' | 'occupied';\n    /** Alternative decision paths after batch and local repair in occupied\n     * compact mode. Positive safe integer, or 'all' for a potentially\n     * exponential search. Default scales with input size, at most 64.\n     * Exhausting this budget with a pending branch reports\n     * precision_exhausted with contactSearch set to 'truncated' unless\n     * the optional ranked recovery succeeds. */\n    readonly maxContactBranches?: number | 'all';\n    /** 'ranked' tries joint placement for compact occupied contacts.\n     * 'adjacent' retries neighbouring dyadic sites under support policy.\n     * 'grid' also tries all ordered dyadic sites within the chord budget\n     * at the cap, in a separate audited trial. Disabled by default. */\n    readonly contactRecovery?: 'ranked' | 'adjacent' | 'grid';\n    /** Maximum output fractional bits per non-exact ARC endpoint. Starts at 96,\n     * doubling only for ambiguous comparisons. Default 6144. Exhaustion\n     * refuses the network with precision_exhausted. */\n    readonly maxAngularBits?: 96 | 192 | 384 | 768 | 1536 | 3072 | 6144 | 12288 | 24576;\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-interface-kjnetworkoptions"
+        },
+        {
           "name": "KJNetworkPreview",
           "kind": "interface",
           "declaration": "export interface KJNetworkPreview {\n    readonly revision: number;\n    readonly units: string;\n    /** One ID per graph source, repeated for spans from a polyline. */\n    readonly sourceIds: readonly string[];\n    /** Outgoing polyline vertex index, or zero for a standalone curve. */\n    readonly segmentIndices: readonly number[];\n    readonly graph: KJAlgebraicNetwork;\n}",
@@ -12742,11 +12847,46 @@
           "anchor": "root-type-kjreadonlyobjectrecord"
         },
         {
+          "name": "KJRegionFillResult",
+          "kind": "interface",
+          "declaration": "export interface KJRegionFillResult {\n    readonly hatchId: string;\n    readonly regionId: string;\n    readonly revisionBefore: number;\n    readonly revisionAfter: number;\n}",
+          "source": "planar-region-fill.d.ts",
+          "anchor": "root-interface-kjregionfillresult"
+        },
+        {
+          "name": "KJRegionReport",
+          "kind": "interface",
+          "declaration": "export interface KJRegionReport extends Checked {\n    readonly documentId: string;\n    readonly revision: number;\n    readonly units: string;\n    readonly regions: readonly KJDrawingRegion[];\n    readonly stats: {\n        readonly openEnds: number;\n        readonly vertices: number;\n        readonly edges: number;\n        readonly closedRegions: number;\n    };\n}",
+          "source": "planar-regions.d.ts",
+          "anchor": "root-interface-kjregionreport"
+        },
+        {
+          "name": "KJRegionRequest",
+          "kind": "interface",
+          "declaration": "export interface KJRegionRequest {\n    readonly ids?: readonly string[];\n    readonly expectedRevision: number;\n}",
+          "source": "planar-regions.d.ts",
+          "anchor": "root-interface-kjregionrequest"
+        },
+        {
+          "name": "KJRegionRing",
+          "kind": "interface",
+          "declaration": "export interface KJRegionRing {\n    readonly vertices: readonly KJRegionVertex[];\n    readonly sourceIds: readonly string[];\n    readonly area: number;\n}",
+          "source": "planar-regions.d.ts",
+          "anchor": "root-interface-kjregionring"
+        },
+        {
           "name": "KJRegionSelection",
           "kind": "interface",
           "declaration": "export interface KJRegionSelection {\n    readonly fillRule: KJRegionFillRule;\n    /** A drawing CIRCLE is counterclockwise. Polyline winding is retained. */\n    readonly ids: readonly string[];\n}",
           "source": "planar-contours.d.ts",
           "anchor": "root-interface-kjregionselection"
+        },
+        {
+          "name": "KJRegionVertex",
+          "kind": "interface",
+          "declaration": "export interface KJRegionVertex {\n    readonly x: number;\n    readonly y: number;\n    /** Signed tangent of one quarter of the sweep to the next vertex. */\n    readonly bulge: number;\n}",
+          "source": "planar-regions.d.ts",
+          "anchor": "root-interface-kjregionvertex"
         },
         {
           "name": "KJRegisteredCommand",
@@ -13281,6 +13421,13 @@
           "anchor": "root-function-nearestpointonentity2"
         },
         {
+          "name": "netArea",
+          "kind": "function",
+          "declaration": "export declare function netArea(report: KJRegionReport, id: string): number;",
+          "source": "planar-regions.d.ts",
+          "anchor": "root-function-netarea"
+        },
+        {
           "name": "normalize2",
           "kind": "function",
           "declaration": "export declare function normalize2(value: Point2Input, tolerance?: KJTolerance): Point2;",
@@ -13549,7 +13696,7 @@
         {
           "name": "previewAlgebraicNetwork",
           "kind": "function",
-          "declaration": "export declare function previewAlgebraicNetwork(document: KJDocument, input: KJNetworkSelection, options?: KJContourBackendOptions): Promise<KJNetworkPreview>;",
+          "declaration": "export declare function previewAlgebraicNetwork(document: KJDocument, input: KJNetworkSelection, options?: KJNetworkOptions): Promise<KJNetworkPreview>;",
           "source": "planar-contours.d.ts",
           "anchor": "root-function-previewalgebraicnetwork"
         },
@@ -13650,6 +13797,13 @@
           "declaration": "export declare function reflectionAcrossLine3(start: Point2Input, end: Point2Input): AffineMatrix3;",
           "source": "geometry/matrix3.d.ts",
           "anchor": "root-function-reflectionacrossline3"
+        },
+        {
+          "name": "regionAt",
+          "kind": "function",
+          "declaration": "export declare function regionAt(report: KJRegionReport, point: XY): KJDrawingRegion | null;",
+          "source": "planar-regions.d.ts",
+          "anchor": "root-function-regionat"
         },
         {
           "name": "registerCoreCommands",
@@ -13867,6 +14021,13 @@
           "declaration": "export declare function stableHash(value: unknown): string;",
           "source": "utils.d.ts",
           "anchor": "root-function-stablehash"
+        },
+        {
+          "name": "streamAuditedAlgebraicNetwork",
+          "kind": "function",
+          "declaration": "export declare function streamAuditedAlgebraicNetwork(input: readonly KJNetworkSource[], onBlock: (block: KJNetworkBlock) => void | PromiseLike<void>, options?: KJNetworkOptions): Promise<Readonly<{\n    blocks: number;\n    sources: number;\n    points: number;\n    edges: number;\n    walks: number;\n    faces: number;\n    uses: number;\n}>>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-function-streamauditedalgebraicnetwork"
         },
         {
           "name": "stretchEntityPayload",

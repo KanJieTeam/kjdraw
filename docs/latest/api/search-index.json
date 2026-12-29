@@ -2,7 +2,7 @@
   "schema": "com.kanjie.kjdraw.api-search-index@1",
   "package": "@kanjieteam/kjdraw",
   "version": "1.2.0",
-  "sourceDigest": "sha256:605775c9616300aee32a5c2641561b35de1911d64c90630dad6e52c44e733205",
+  "sourceDigest": "sha256:072f77b4b0c77f5b72f96cfa04975d47d2f973d562e0d13704aaf29443c6d472",
   "entries": [
     {
       "name": "KJPlanarBoundary",
@@ -130,7 +130,7 @@
       "module": "@kanjieteam/kjdraw/planar-contours",
       "href": "./api/reference/#planar-contours-function-computealgebraicnetwork",
       "anchor": "planar-contours-function-computealgebraicnetwork",
-      "summary": "export declare function computeAlgebraicNetwork(input: readonly KJNetworkSource[], options?: KJContourBackendOptions): Promise<KJAlgebraicNetwork>;"
+      "summary": "export declare function computeAlgebraicNetwork(input: readonly KJNetworkSource[], options?: KJNetworkOptions): Promise<KJAlgebraicNetwork>;"
     },
     {
       "name": "computeAlgebraicNetworkRegion",
@@ -138,7 +138,7 @@
       "module": "@kanjieteam/kjdraw/planar-contours",
       "href": "./api/reference/#planar-contours-function-computealgebraicnetworkregion",
       "anchor": "planar-contours-function-computealgebraicnetworkregion",
-      "summary": "export declare function computeAlgebraicNetworkRegion(input: KJNetworkRegionRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicNetworkRegion>;"
+      "summary": "export declare function computeAlgebraicNetworkRegion(input: KJNetworkRegionRequest, options?: KJNetworkOptions): Promise<KJAlgebraicNetworkRegion>;"
     },
     {
       "name": "computeAlgebraicRegion",
@@ -155,6 +155,22 @@
       "href": "./api/reference/#planar-contours-function-computealgebraicsequence",
       "anchor": "planar-contours-function-computealgebraicsequence",
       "summary": "export declare function computeAlgebraicSequence(input: KJAlgebraicSequenceRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicSequence>;"
+    },
+    {
+      "name": "computeAuditedAlgebraicNetwork",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-function-computeauditedalgebraicnetwork",
+      "anchor": "planar-contours-function-computeauditedalgebraicnetwork",
+      "summary": "export declare function computeAuditedAlgebraicNetwork(input: readonly KJNetworkSource[], options?: KJNetworkOptions): Promise<Readonly<{ network: KJAlgebraicNetwork; audit: Readonly<import(\"./geometry/algebraic-boundary"
+    },
+    {
+      "name": "computeJoinedAlgebraicNetwork",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-function-computejoinedalgebraicnetwork",
+      "anchor": "planar-contours-function-computejoinedalgebraicnetwork",
+      "summary": "export declare function computeJoinedAlgebraicNetwork(input: readonly KJNetworkSource[], options: KJNetworkJoinOptions): Promise<Readonly<{ network: KJAlgebraicNetwork; blocks: number; }>>;"
     },
     {
       "name": "computePlanarContourApproximation",
@@ -194,7 +210,7 @@
       "module": "@kanjieteam/kjdraw/planar-contours",
       "href": "./api/reference/#planar-contours-type-default",
       "anchor": "planar-contours-type-default",
-      "summary": "export type { KJNetworkOperand, KJNetworkRegionRequest, KJAlgebraicNetworkRegion, KJAlgebraicCircle, KJRegionSource, KJNetworkSource, KJNetworkUse, KJNetworkArc, KJArcEndpointBounds, KJAlgebraicNetwork, KJNetworkCurve, K"
+      "summary": "export type { KJNetworkOperand, KJNetworkRegionRequest, KJAlgebraicNetworkRegion, KJAlgebraicCircle, KJRegionSource, KJNetworkSource, KJNetworkUse, KJNetworkContactAudit, KJNetworkArc, KJArcEndpointBounds, KJAlgebraicNet"
     },
     {
       "name": "exportPlanarContourApproximation",
@@ -227,6 +243,30 @@
       "href": "./api/reference/#planar-contours-interface-kjalgebraicpreviewrequest",
       "anchor": "planar-contours-interface-kjalgebraicpreviewrequest",
       "summary": "export interface KJAlgebraicPreviewRequest { readonly expectedRevision: number; readonly operation: KJRegionOperation; readonly operands: readonly [KJRegionSelection, KJRegionSelection]; }"
+    },
+    {
+      "name": "KJNetworkBlock",
+      "kind": "type",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-type-kjnetworkblock",
+      "anchor": "planar-contours-type-kjnetworkblock",
+      "summary": "export type KJNetworkBlock = Awaited<ReturnType<typeof computeAuditedAlgebraicNetwork>> & { readonly sourceIds: readonly number[]; readonly pointBase: number; readonly edgeBase: number; readonly walkBase: number; /** Add"
+    },
+    {
+      "name": "KJNetworkJoinOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-interface-kjnetworkjoinoptions",
+      "anchor": "planar-contours-interface-kjnetworkjoinoptions",
+      "summary": "export interface KJNetworkJoinOptions extends KJNetworkOptions { /** Split along constant X or constant Y. Cuts are strictly increasing. */ readonly axis: 'x' | 'y'; readonly cuts: readonly number[]; /** True adds an exa"
+    },
+    {
+      "name": "KJNetworkOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-interface-kjnetworkoptions",
+      "anchor": "planar-contours-interface-kjnetworkoptions",
+      "summary": "export interface KJNetworkOptions extends KJContourBackendOptions { /** Initial source spans before splitting. Full circles count twice. * Integer 1 through 1048576. Default 131072. Shared by all blocks. * This does not "
     },
     {
       "name": "KJNetworkPreview",
@@ -434,7 +474,7 @@
       "module": "@kanjieteam/kjdraw/planar-contours",
       "href": "./api/reference/#planar-contours-function-previewalgebraicnetwork",
       "anchor": "planar-contours-function-previewalgebraicnetwork",
-      "summary": "export declare function previewAlgebraicNetwork(document: KJDocument, input: KJNetworkSelection, options?: KJContourBackendOptions): Promise<KJNetworkPreview>;"
+      "summary": "export declare function previewAlgebraicNetwork(document: KJDocument, input: KJNetworkSelection, options?: KJNetworkOptions): Promise<KJNetworkPreview>;"
     },
     {
       "name": "previewAlgebraicRegion",
@@ -459,6 +499,14 @@
       "href": "./api/reference/#planar-contours-function-readplanarcontourframe",
       "anchor": "planar-contours-function-readplanarcontourframe",
       "summary": "export declare function readPlanarContourFrame(data: string, format: KJPlanarContourFileFormat, units: string): Promise<KJPlanarContourFrame>;"
+    },
+    {
+      "name": "streamAuditedAlgebraicNetwork",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/planar-contours",
+      "href": "./api/reference/#planar-contours-function-streamauditedalgebraicnetwork",
+      "anchor": "planar-contours-function-streamauditedalgebraicnetwork",
+      "summary": "export declare function streamAuditedAlgebraicNetwork(input: readonly KJNetworkSource[], onBlock: (block: KJNetworkBlock) => void | PromiseLike<void>, options?: KJNetworkOptions): Promise<Readonly<{ blocks: number; sourc"
     },
     {
       "name": "verifyPlanarContourApproximation",
@@ -7898,7 +7946,7 @@
       "module": "@kanjieteam/kjdraw",
       "href": "./api/reference/#root-function-computealgebraicnetwork",
       "anchor": "root-function-computealgebraicnetwork",
-      "summary": "export declare function computeAlgebraicNetwork(input: readonly KJNetworkSource[], options?: KJContourBackendOptions): Promise<KJAlgebraicNetwork>;"
+      "summary": "export declare function computeAlgebraicNetwork(input: readonly KJNetworkSource[], options?: KJNetworkOptions): Promise<KJAlgebraicNetwork>;"
     },
     {
       "name": "computeAlgebraicNetworkRegion",
@@ -7906,7 +7954,7 @@
       "module": "@kanjieteam/kjdraw",
       "href": "./api/reference/#root-function-computealgebraicnetworkregion",
       "anchor": "root-function-computealgebraicnetworkregion",
-      "summary": "export declare function computeAlgebraicNetworkRegion(input: KJNetworkRegionRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicNetworkRegion>;"
+      "summary": "export declare function computeAlgebraicNetworkRegion(input: KJNetworkRegionRequest, options?: KJNetworkOptions): Promise<KJAlgebraicNetworkRegion>;"
     },
     {
       "name": "computeAlgebraicRegion",
@@ -7923,6 +7971,22 @@
       "href": "./api/reference/#root-function-computealgebraicsequence",
       "anchor": "root-function-computealgebraicsequence",
       "summary": "export declare function computeAlgebraicSequence(input: KJAlgebraicSequenceRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicSequence>;"
+    },
+    {
+      "name": "computeAuditedAlgebraicNetwork",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-computeauditedalgebraicnetwork",
+      "anchor": "root-function-computeauditedalgebraicnetwork",
+      "summary": "export declare function computeAuditedAlgebraicNetwork(input: readonly KJNetworkSource[], options?: KJNetworkOptions): Promise<Readonly<{ network: KJAlgebraicNetwork; audit: Readonly<import(\"./geometry/algebraic-boundary"
+    },
+    {
+      "name": "computeJoinedAlgebraicNetwork",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-computejoinedalgebraicnetwork",
+      "anchor": "root-function-computejoinedalgebraicnetwork",
+      "summary": "export declare function computeJoinedAlgebraicNetwork(input: readonly KJNetworkSource[], options: KJNetworkJoinOptions): Promise<Readonly<{ network: KJAlgebraicNetwork; blocks: number; }>>;"
     },
     {
       "name": "computePlanarContourApproximation",
@@ -8637,12 +8701,28 @@
       "summary": "export declare function extractKJModelUsage(protocol: KJModelProtocol, response: unknown, { latencyMs }?: { latencyMs?: number | null; }): KJModelUsage;"
     },
     {
+      "name": "extractRegions",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-extractregions",
+      "anchor": "root-function-extractregions",
+      "summary": "export declare function extractRegions(document: KJDocument, input: KJRegionRequest, options?: KJNetworkOptions): Promise<KJRegionReport>;"
+    },
+    {
       "name": "filletLinePair",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
       "href": "./api/reference/#root-function-filletlinepair",
       "anchor": "root-function-filletlinepair",
       "summary": "export declare function filletLinePair(first: KJEditingEntity, second: KJEditingEntity, options?: KJLinePairOptions): KJLinePairEditResult;"
+    },
+    {
+      "name": "fillRegion",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-fillregion",
+      "anchor": "root-function-fillregion",
+      "summary": "export declare function fillRegion(document: KJDocument, report: KJRegionReport, regionId: string, options?: KJNetworkOptions): Promise<KJRegionFillResult>;"
     },
     {
       "name": "findBestSnap",
@@ -8787,6 +8867,14 @@
       "href": "./api/reference/#root-function-hatchpatternfromknowledgepack",
       "anchor": "root-function-hatchpatternfromknowledgepack",
       "summary": "export declare function hatchPatternFromKnowledgePack(packSource: unknown, semanticKey: string, options?: { scale?: number; angleDegrees?: number; }): Readonly<Record<string, unknown>>;"
+    },
+    {
+      "name": "holesOf",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-holesof",
+      "anchor": "root-function-holesof",
+      "summary": "export declare function holesOf(report: KJRegionReport, id: string): readonly KJRegionRing[];"
     },
     {
       "name": "identity3",
@@ -11709,6 +11797,14 @@
       "summary": "export interface KJDrawingPrintWindowOptions extends KJDrawingPrintOptions { /** Window receiving the user gesture; defaults to the current browser window. */ ownerWindow?: Window; /** Host identity guard, checked before"
     },
     {
+      "name": "KJDrawingRegion",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjdrawingregion",
+      "anchor": "root-interface-kjdrawingregion",
+      "summary": "export interface KJDrawingRegion extends Checked { readonly id: string; readonly outer: KJRegionRing; readonly outerArea: number; readonly holes: readonly KJRegionRing[]; readonly netArea: number; }"
+    },
+    {
       "name": "KJDrawingTextQuery",
       "kind": "interface",
       "module": "@kanjieteam/kjdraw",
@@ -13517,6 +13613,30 @@
       "summary": "export interface KJNearestPointResult { point: readonly [number, number, number]; distance: number; parameter: number | null; segmentIndex: number | null; }"
     },
     {
+      "name": "KJNetworkBlock",
+      "kind": "type",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-type-kjnetworkblock",
+      "anchor": "root-type-kjnetworkblock",
+      "summary": "export type KJNetworkBlock = Awaited<ReturnType<typeof computeAuditedAlgebraicNetwork>> & { readonly sourceIds: readonly number[]; readonly pointBase: number; readonly edgeBase: number; readonly walkBase: number; /** Add"
+    },
+    {
+      "name": "KJNetworkJoinOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjnetworkjoinoptions",
+      "anchor": "root-interface-kjnetworkjoinoptions",
+      "summary": "export interface KJNetworkJoinOptions extends KJNetworkOptions { /** Split along constant X or constant Y. Cuts are strictly increasing. */ readonly axis: 'x' | 'y'; readonly cuts: readonly number[]; /** True adds an exa"
+    },
+    {
+      "name": "KJNetworkOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjnetworkoptions",
+      "anchor": "root-interface-kjnetworkoptions",
+      "summary": "export interface KJNetworkOptions extends KJContourBackendOptions { /** Initial source spans before splitting. Full circles count twice. * Integer 1 through 1048576. Default 131072. Shared by all blocks. * This does not "
+    },
+    {
       "name": "KJNetworkPreview",
       "kind": "interface",
       "module": "@kanjieteam/kjdraw",
@@ -14261,12 +14381,52 @@
       "summary": "export type KJReadonlyObjectRecord<TPayload extends KJObjectPayload = KJObjectPayload> = ReadonlyDeep<KJObjectRecord<TPayload>>;"
     },
     {
+      "name": "KJRegionFillResult",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjregionfillresult",
+      "anchor": "root-interface-kjregionfillresult",
+      "summary": "export interface KJRegionFillResult { readonly hatchId: string; readonly regionId: string; readonly revisionBefore: number; readonly revisionAfter: number; }"
+    },
+    {
+      "name": "KJRegionReport",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjregionreport",
+      "anchor": "root-interface-kjregionreport",
+      "summary": "export interface KJRegionReport extends Checked { readonly documentId: string; readonly revision: number; readonly units: string; readonly regions: readonly KJDrawingRegion[]; readonly stats: { readonly openEnds: number;"
+    },
+    {
+      "name": "KJRegionRequest",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjregionrequest",
+      "anchor": "root-interface-kjregionrequest",
+      "summary": "export interface KJRegionRequest { readonly ids?: readonly string[]; readonly expectedRevision: number; }"
+    },
+    {
+      "name": "KJRegionRing",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjregionring",
+      "anchor": "root-interface-kjregionring",
+      "summary": "export interface KJRegionRing { readonly vertices: readonly KJRegionVertex[]; readonly sourceIds: readonly string[]; readonly area: number; }"
+    },
+    {
       "name": "KJRegionSelection",
       "kind": "interface",
       "module": "@kanjieteam/kjdraw",
       "href": "./api/reference/#root-interface-kjregionselection",
       "anchor": "root-interface-kjregionselection",
       "summary": "export interface KJRegionSelection { readonly fillRule: KJRegionFillRule; /** A drawing CIRCLE is counterclockwise. Polyline winding is retained. */ readonly ids: readonly string[]; }"
+    },
+    {
+      "name": "KJRegionVertex",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjregionvertex",
+      "anchor": "root-interface-kjregionvertex",
+      "summary": "export interface KJRegionVertex { readonly x: number; readonly y: number; /** Signed tangent of one quarter of the sweep to the next vertex. */ readonly bulge: number; }"
     },
     {
       "name": "KJRegisteredCommand",
@@ -14877,6 +15037,14 @@
       "summary": "export declare function nearestPointOnEntity2(entity: KJReadonlyObjectRecord, pointInput: KJSnapPointInput): Readonly<KJNearestPointResult>;"
     },
     {
+      "name": "netArea",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-netarea",
+      "anchor": "root-function-netarea",
+      "summary": "export declare function netArea(report: KJRegionReport, id: string): number;"
+    },
+    {
       "name": "normalize2",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -15186,7 +15354,7 @@
       "module": "@kanjieteam/kjdraw",
       "href": "./api/reference/#root-function-previewalgebraicnetwork",
       "anchor": "root-function-previewalgebraicnetwork",
-      "summary": "export declare function previewAlgebraicNetwork(document: KJDocument, input: KJNetworkSelection, options?: KJContourBackendOptions): Promise<KJNetworkPreview>;"
+      "summary": "export declare function previewAlgebraicNetwork(document: KJDocument, input: KJNetworkSelection, options?: KJNetworkOptions): Promise<KJNetworkPreview>;"
     },
     {
       "name": "previewAlgebraicRegion",
@@ -15299,6 +15467,14 @@
       "href": "./api/reference/#root-function-reflectionacrossline3",
       "anchor": "root-function-reflectionacrossline3",
       "summary": "export declare function reflectionAcrossLine3(start: Point2Input, end: Point2Input): AffineMatrix3;"
+    },
+    {
+      "name": "regionAt",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-regionat",
+      "anchor": "root-function-regionat",
+      "summary": "export declare function regionAt(report: KJRegionReport, point: XY): KJDrawingRegion | null;"
     },
     {
       "name": "registerCoreCommands",
@@ -15547,6 +15723,14 @@
       "href": "./api/reference/#root-function-stablehash",
       "anchor": "root-function-stablehash",
       "summary": "export declare function stableHash(value: unknown): string;"
+    },
+    {
+      "name": "streamAuditedAlgebraicNetwork",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-streamauditedalgebraicnetwork",
+      "anchor": "root-function-streamauditedalgebraicnetwork",
+      "summary": "export declare function streamAuditedAlgebraicNetwork(input: readonly KJNetworkSource[], onBlock: (block: KJNetworkBlock) => void | PromiseLike<void>, options?: KJNetworkOptions): Promise<Readonly<{ blocks: number; sourc"
     },
     {
       "name": "stretchEntityPayload",
