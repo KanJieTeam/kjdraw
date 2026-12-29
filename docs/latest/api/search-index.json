@@ -2,7 +2,7 @@
   "schema": "com.kanjie.kjdraw.api-search-index@1",
   "package": "@kanjieteam/kjdraw",
   "version": "1.2.0",
-  "sourceDigest": "sha256:072f77b4b0c77f5b72f96cfa04975d47d2f973d562e0d13704aaf29443c6d472",
+  "sourceDigest": "sha256:319a39d53b828ce2f0ce1a9c2988d631abcb77842500b09a9feb6ddce4e912da",
   "entries": [
     {
       "name": "KJPlanarBoundary",
@@ -4330,7 +4330,7 @@
       "module": "@kanjieteam/kjdraw/core",
       "href": "./api/reference/#core-interface-kjdwgconversionreadoptions",
       "anchor": "core-interface-kjdwgconversionreadoptions",
-      "summary": "export interface KJDwgConversionReadOptions extends KJFileAdapterOptions { fileName?: string; targetFormat?: KJDwgConversionTarget; limits?: Partial<KJDwgConversionLimits>; onConversionProgress?: (progress: Readonly<KJDw"
+      "summary": "export interface KJDwgConversionReadOptions extends KJFileAdapterOptions { fileName?: string; targetFormat?: KJDwgConversionTarget; /** Refuse provider-declared approximations. Undeclared losses cannot be ruled out. */ r"
     },
     {
       "name": "KJDwgConversionRequest",
@@ -5498,7 +5498,7 @@
       "module": "@kanjieteam/kjdraw/core",
       "href": "./api/reference/#core-interface-kjsnapoptions",
       "anchor": "core-interface-kjsnapoptions",
-      "summary": "export interface KJSnapOptions { radius?: number; modes?: readonly string[]; entityIds?: readonly string[]; /** Space whose visible geometry can be used as snap references. Defaults to model space. */ spaceId?: string; /"
+      "summary": "export interface KJSnapOptions { radius?: number; modes?: readonly string[]; entityIds?: readonly string[]; /** Exclusions win over entityIds, including both entities of an intersection. */ excludeEntityIds?: readonly st"
     },
     {
       "name": "KJSnapPoint",
@@ -6019,6 +6019,14 @@
       "href": "./api/reference/#core-type-polylinevertex",
       "anchor": "core-type-polylinevertex",
       "summary": "export type PolylineVertex = readonly unknown[] | BulgedPolylineVertex;"
+    },
+    {
+      "name": "prepareSnapIndex",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/core",
+      "href": "./api/reference/#core-function-preparesnapindex",
+      "anchor": "core-function-preparesnapindex",
+      "summary": "export declare function prepareSnapIndex(document: KJDocument, options?: { spaceId?: string; signal?: AbortSignal; }): Promise<boolean>;"
     },
     {
       "name": "prepareStructuralEdit",
@@ -6626,7 +6634,7 @@
       "module": "@kanjieteam/kjdraw/files",
       "href": "./api/reference/#files-interface-kjdwgconversionreadoptions",
       "anchor": "files-interface-kjdwgconversionreadoptions",
-      "summary": "export interface KJDwgConversionReadOptions extends KJFileAdapterOptions { fileName?: string; targetFormat?: KJDwgConversionTarget; limits?: Partial<KJDwgConversionLimits>; onConversionProgress?: (progress: Readonly<KJDw"
+      "summary": "export interface KJDwgConversionReadOptions extends KJFileAdapterOptions { fileName?: string; targetFormat?: KJDwgConversionTarget; /** Refuse provider-declared approximations. Undeclared losses cannot be ruled out. */ r"
     },
     {
       "name": "KJDwgConversionRequest",
@@ -11970,7 +11978,7 @@
       "module": "@kanjieteam/kjdraw",
       "href": "./api/reference/#root-interface-kjdwgconversionreadoptions",
       "anchor": "root-interface-kjdwgconversionreadoptions",
-      "summary": "export interface KJDwgConversionReadOptions extends KJFileAdapterOptions { fileName?: string; targetFormat?: KJDwgConversionTarget; limits?: Partial<KJDwgConversionLimits>; onConversionProgress?: (progress: Readonly<KJDw"
+      "summary": "export interface KJDwgConversionReadOptions extends KJFileAdapterOptions { fileName?: string; targetFormat?: KJDwgConversionTarget; /** Refuse provider-declared approximations. Undeclared losses cannot be ruled out. */ r"
     },
     {
       "name": "KJDwgConversionRequest",
@@ -14426,7 +14434,7 @@
       "module": "@kanjieteam/kjdraw",
       "href": "./api/reference/#root-interface-kjregionvertex",
       "anchor": "root-interface-kjregionvertex",
-      "summary": "export interface KJRegionVertex { readonly x: number; readonly y: number; /** Signed tangent of one quarter of the sweep to the next vertex. */ readonly bulge: number; }"
+      "summary": "export interface KJRegionVertex { readonly x: number; readonly y: number; /** Signed tangent of one quarter of the sweep to the next vertex. */ readonly bulge: number; /** Original circle [cx,cy,r] or bulge [ax,ay,bx,by,"
     },
     {
       "name": "KJRegisteredCommand",
@@ -14666,7 +14674,7 @@
       "module": "@kanjieteam/kjdraw",
       "href": "./api/reference/#root-interface-kjsnapoptions",
       "anchor": "root-interface-kjsnapoptions",
-      "summary": "export interface KJSnapOptions { radius?: number; modes?: readonly string[]; entityIds?: readonly string[]; /** Space whose visible geometry can be used as snap references. Defaults to model space. */ spaceId?: string; /"
+      "summary": "export interface KJSnapOptions { radius?: number; modes?: readonly string[]; entityIds?: readonly string[]; /** Exclusions win over entityIds, including both entities of an intersection. */ excludeEntityIds?: readonly st"
     },
     {
       "name": "KJSnapPoint",
@@ -15339,6 +15347,14 @@
       "href": "./api/reference/#root-function-preparegeologydrawingrevision",
       "anchor": "root-function-preparegeologydrawingrevision",
       "summary": "export declare function prepareGeologyDrawingRevision(document: KJDocument, previous: ReadonlyDeep<KJGeologyDrawingRecipe>, next: KJGeologyDrawingSource, options: KJGeologyDrawingRevisionOptions): ReadonlyDeep<KJGeologyD"
+    },
+    {
+      "name": "prepareSnapIndex",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-preparesnapindex",
+      "anchor": "root-function-preparesnapindex",
+      "summary": "export declare function prepareSnapIndex(document: KJDocument, options?: { spaceId?: string; signal?: AbortSignal; }): Promise<boolean>;"
     },
     {
       "name": "prepareStructuralEdit",
@@ -18994,7 +19010,7 @@
       "module": "@kanjieteam/kjdraw/snapping",
       "href": "./api/reference/#snapping-interface-kjsnapoptions",
       "anchor": "snapping-interface-kjsnapoptions",
-      "summary": "export interface KJSnapOptions { radius?: number; modes?: readonly string[]; entityIds?: readonly string[]; /** Space whose visible geometry can be used as snap references. Defaults to model space. */ spaceId?: string; /"
+      "summary": "export interface KJSnapOptions { radius?: number; modes?: readonly string[]; entityIds?: readonly string[]; /** Exclusions win over entityIds, including both entities of an intersection. */ excludeEntityIds?: readonly st"
     },
     {
       "name": "KJSnapPoint",
@@ -19019,6 +19035,14 @@
       "href": "./api/reference/#snapping-function-nearestpointonentity2",
       "anchor": "snapping-function-nearestpointonentity2",
       "summary": "export declare function nearestPointOnEntity2(entity: KJReadonlyObjectRecord, pointInput: KJSnapPointInput): Readonly<KJNearestPointResult>;"
+    },
+    {
+      "name": "prepareSnapIndex",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/snapping",
+      "href": "./api/reference/#snapping-function-preparesnapindex",
+      "anchor": "snapping-function-preparesnapindex",
+      "summary": "export declare function prepareSnapIndex(document: KJDocument, options?: { spaceId?: string; signal?: AbortSignal; }): Promise<boolean>;"
     },
     {
       "name": "aciColor",

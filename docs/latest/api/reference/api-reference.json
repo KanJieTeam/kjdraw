@@ -3,7 +3,7 @@
   "package": "@kanjieteam/kjdraw",
   "version": "1.2.0",
   "source": "packages/kjdraw-sdk/types",
-  "sourceDigest": "sha256:072f77b4b0c77f5b72f96cfa04975d47d2f973d562e0d13704aaf29443c6d472",
+  "sourceDigest": "sha256:319a39d53b828ce2f0ce1a9c2988d631abcb77842500b09a9feb6ddce4e912da",
   "modules": [
     {
       "exportPath": "./planar-boundaries",
@@ -1409,7 +1409,7 @@
         {
           "name": "KJAgentToolSession",
           "kind": "class",
-          "declaration": "export declare class KJAgentToolSession {\n    #private;\n    /** Read-only identity used to bind persisted tasks to this exact drawing. */\n    get documentId(): string;\n    get revision(): number;\n    get units(): string;\n    /** Immutable constructor policy. It narrows tools, not read-evidence or caller-intent guarantees. */\n    get toolProfile(): KJAgentToolProfile;\n    get geologyColumnKnowledge(): Readonly<{\n        id: string;\n        version: string;\n        sha256: string;\n    }> | undefined;\n    /** Exact instance/SDK attachment check for trusted host orchestration. */\n    get geologySectionKnowledge(): Readonly<{\n        id: string;\n        version: string;\n        sha256: string;\n    }> | undefined;\n    isBoundTo(document: KJDocument): boolean;\n    /** Bind unit schemas to the drawing so models see its canonical unit name. */\n    get definitions(): readonly KJAgentToolDefinition[];\n    constructor(sdk: KJDrawSDK, document: KJDocument, options?: KJAgentToolSessionOptions);\n    /** Trusted host operation: verify saved parameters against all current generated objects.\n     * Registration is bound to this exact document revision and is not model-callable. */\n    registerRoadDrawingRecipe(recipe: unknown): Promise<ReadonlyDeep<KJRestoredRoadDrawingRecipe>>;\n    /** Host-only registration of explicitly selected data. Assets belong to this\n     * exact session/document instance; they are never loaded by model paths or URLs. */\n    registerInputAsset(input: unknown): Promise<ReadonlyDeep<KJAgentInputAssetDescriptor>>;\n    call(name: string, input: unknown): Promise<KJAgentToolResult>;\n    /** Bind one in-memory reviewed proposal to the exact persisted running task. Host-only. */\n    bindTaskProposal(planId: string, input: KJAgentTaskProposalBinding): void;\n    /** Approve an exact task-bound mutation; geometry, checks and task receipt commit atomically. */\n    approveTask(planId: string, reviewerId: string, at: string): Promise<KJAgentToolResult>;\n    /** Invoke only after an authenticated host collected review of these exact arguments. */\n    approve(planId: string, reviewerId: string): Promise<KJAgentToolResult>;\n    reject(planId: string, reviewerId: string): KJAgentToolResult;\n}",
+          "declaration": "export declare class KJAgentToolSession {\n    #private;\n    /** Read-only identity used to bind persisted tasks to this exact drawing. */\n    get documentId(): string;\n    get revision(): number;\n    get units(): string;\n    /** Immutable constructor policy. It narrows tools, not read-evidence or caller-intent guarantees. */\n    get toolProfile(): KJAgentToolProfile;\n    get geologyColumnKnowledge(): Readonly<{\n        id: string;\n        version: string;\n        sha256: string;\n    }> | undefined;\n    /** Exact instance/SDK attachment check for trusted host orchestration. */\n    get geologySectionKnowledge(): Readonly<{\n        id: string;\n        version: string;\n        sha256: string;\n    }> | undefined;\n    isBoundTo(document: KJDocument): boolean;\n    /** Bind unit schemas to the drawing so models see its canonical unit name. */\n    get definitions(): readonly KJAgentToolDefinition[];\n    constructor(sdk: KJDrawSDK, document: KJDocument, options?: KJAgentToolSessionOptions);\n    /** Trusted host operation: verify saved parameters against all current generated objects.\n     * Registration is bound to this exact document revision and is not model-callable. */\n    registerRoadDrawingRecipe(recipe: unknown): Promise<ReadonlyDeep<KJRestoredRoadDrawingRecipe>>;\n    /** Host-only registration of explicitly selected data. Assets belong to this\n     * exact session/document instance; they are never loaded by model paths or URLs. */\n    registerInputAsset(input: unknown): Promise<ReadonlyDeep<KJAgentInputAssetDescriptor>>;\n    call(name: string, input: unknown): Promise<KJAgentToolResult>;\n    /** Bind one in-memory reviewed proposal to the exact persisted running task. Host-only. */\n    bindTaskProposal(planId: string, input: KJAgentTaskProposalBinding): void;\n    /** Approve an exact task-bound mutation; geometry, checks and task receipt commit atomically. */\n    approveTask(planId: string, reviewerId: string, at: string): Promise<KJAgentToolResult>;\n    /** Host-only. Build a fresh proposal from the original explicit request.\n     * No implicit approval, stale plan reuse or transfer of task bindings. */\n    repreview(planId: string, expectedRevision: number): Promise<KJAgentToolResult>;\n    /** Invoke only after an authenticated host collected review of these exact arguments. */\n    approve(planId: string, reviewerId: string): Promise<KJAgentToolResult>;\n    reject(planId: string, reviewerId: string): KJAgentToolResult;\n}",
           "source": "agent-tools.d.ts",
           "anchor": "agent-tools-class-kjagenttoolsession"
         },
@@ -4002,7 +4002,7 @@
         {
           "name": "KJDwgConversionReadOptions",
           "kind": "interface",
-          "declaration": "export interface KJDwgConversionReadOptions extends KJFileAdapterOptions {\n    fileName?: string;\n    targetFormat?: KJDwgConversionTarget;\n    limits?: Partial<KJDwgConversionLimits>;\n    onConversionProgress?: (progress: Readonly<KJDwgConversionProgress>) => void;\n}",
+          "declaration": "export interface KJDwgConversionReadOptions extends KJFileAdapterOptions {\n    fileName?: string;\n    targetFormat?: KJDwgConversionTarget;\n    /** Refuse provider-declared approximations. Undeclared losses cannot be ruled out. */\n    rejectApproximations?: boolean;\n    limits?: Partial<KJDwgConversionLimits>;\n    onConversionProgress?: (progress: Readonly<KJDwgConversionProgress>) => void;\n}",
           "source": "dwg-conversion.d.ts",
           "anchor": "core-interface-kjdwgconversionreadoptions"
         },
@@ -5024,7 +5024,7 @@
         {
           "name": "KJSnapOptions",
           "kind": "interface",
-          "declaration": "export interface KJSnapOptions {\n    radius?: number;\n    modes?: readonly string[];\n    entityIds?: readonly string[];\n    /** Space whose visible geometry can be used as snap references. Defaults to model space. */\n    spaceId?: string;\n    /** Last accepted construction point used by perpendicular and tangent snaps. */\n    referencePoint?: KJSnapPointInput;\n    maxIntersectionPairs?: number;\n}",
+          "declaration": "export interface KJSnapOptions {\n    radius?: number;\n    modes?: readonly string[];\n    entityIds?: readonly string[];\n    /** Exclusions win over entityIds, including both entities of an intersection. */\n    excludeEntityIds?: readonly string[];\n    /** Space whose visible geometry can be used as snap references. Defaults to model space. */\n    spaceId?: string;\n    /** Last accepted construction point used by perpendicular and tangent snaps. */\n    referencePoint?: KJSnapPointInput;\n    maxIntersectionPairs?: number;\n}",
           "source": "snapping.d.ts",
           "anchor": "core-interface-kjsnapoptions"
         },
@@ -5482,6 +5482,13 @@
           "declaration": "export type PolylineVertex = readonly unknown[] | BulgedPolylineVertex;",
           "source": "geometry/measure.d.ts",
           "anchor": "core-type-polylinevertex"
+        },
+        {
+          "name": "prepareSnapIndex",
+          "kind": "function",
+          "declaration": "export declare function prepareSnapIndex(document: KJDocument, options?: {\n    spaceId?: string;\n    signal?: AbortSignal;\n}): Promise<boolean>;",
+          "source": "snapping.d.ts",
+          "anchor": "core-function-preparesnapindex"
         },
         {
           "name": "prepareStructuralEdit",
@@ -6019,7 +6026,7 @@
         {
           "name": "KJDwgConversionReadOptions",
           "kind": "interface",
-          "declaration": "export interface KJDwgConversionReadOptions extends KJFileAdapterOptions {\n    fileName?: string;\n    targetFormat?: KJDwgConversionTarget;\n    limits?: Partial<KJDwgConversionLimits>;\n    onConversionProgress?: (progress: Readonly<KJDwgConversionProgress>) => void;\n}",
+          "declaration": "export interface KJDwgConversionReadOptions extends KJFileAdapterOptions {\n    fileName?: string;\n    targetFormat?: KJDwgConversionTarget;\n    /** Refuse provider-declared approximations. Undeclared losses cannot be ruled out. */\n    rejectApproximations?: boolean;\n    limits?: Partial<KJDwgConversionLimits>;\n    onConversionProgress?: (progress: Readonly<KJDwgConversionProgress>) => void;\n}",
           "source": "dwg-conversion.d.ts",
           "anchor": "files-interface-kjdwgconversionreadoptions"
         },
@@ -9125,7 +9132,7 @@
         {
           "name": "KJAgentToolSession",
           "kind": "class",
-          "declaration": "export declare class KJAgentToolSession {\n    #private;\n    /** Read-only identity used to bind persisted tasks to this exact drawing. */\n    get documentId(): string;\n    get revision(): number;\n    get units(): string;\n    /** Immutable constructor policy. It narrows tools, not read-evidence or caller-intent guarantees. */\n    get toolProfile(): KJAgentToolProfile;\n    get geologyColumnKnowledge(): Readonly<{\n        id: string;\n        version: string;\n        sha256: string;\n    }> | undefined;\n    /** Exact instance/SDK attachment check for trusted host orchestration. */\n    get geologySectionKnowledge(): Readonly<{\n        id: string;\n        version: string;\n        sha256: string;\n    }> | undefined;\n    isBoundTo(document: KJDocument): boolean;\n    /** Bind unit schemas to the drawing so models see its canonical unit name. */\n    get definitions(): readonly KJAgentToolDefinition[];\n    constructor(sdk: KJDrawSDK, document: KJDocument, options?: KJAgentToolSessionOptions);\n    /** Trusted host operation: verify saved parameters against all current generated objects.\n     * Registration is bound to this exact document revision and is not model-callable. */\n    registerRoadDrawingRecipe(recipe: unknown): Promise<ReadonlyDeep<KJRestoredRoadDrawingRecipe>>;\n    /** Host-only registration of explicitly selected data. Assets belong to this\n     * exact session/document instance; they are never loaded by model paths or URLs. */\n    registerInputAsset(input: unknown): Promise<ReadonlyDeep<KJAgentInputAssetDescriptor>>;\n    call(name: string, input: unknown): Promise<KJAgentToolResult>;\n    /** Bind one in-memory reviewed proposal to the exact persisted running task. Host-only. */\n    bindTaskProposal(planId: string, input: KJAgentTaskProposalBinding): void;\n    /** Approve an exact task-bound mutation; geometry, checks and task receipt commit atomically. */\n    approveTask(planId: string, reviewerId: string, at: string): Promise<KJAgentToolResult>;\n    /** Invoke only after an authenticated host collected review of these exact arguments. */\n    approve(planId: string, reviewerId: string): Promise<KJAgentToolResult>;\n    reject(planId: string, reviewerId: string): KJAgentToolResult;\n}",
+          "declaration": "export declare class KJAgentToolSession {\n    #private;\n    /** Read-only identity used to bind persisted tasks to this exact drawing. */\n    get documentId(): string;\n    get revision(): number;\n    get units(): string;\n    /** Immutable constructor policy. It narrows tools, not read-evidence or caller-intent guarantees. */\n    get toolProfile(): KJAgentToolProfile;\n    get geologyColumnKnowledge(): Readonly<{\n        id: string;\n        version: string;\n        sha256: string;\n    }> | undefined;\n    /** Exact instance/SDK attachment check for trusted host orchestration. */\n    get geologySectionKnowledge(): Readonly<{\n        id: string;\n        version: string;\n        sha256: string;\n    }> | undefined;\n    isBoundTo(document: KJDocument): boolean;\n    /** Bind unit schemas to the drawing so models see its canonical unit name. */\n    get definitions(): readonly KJAgentToolDefinition[];\n    constructor(sdk: KJDrawSDK, document: KJDocument, options?: KJAgentToolSessionOptions);\n    /** Trusted host operation: verify saved parameters against all current generated objects.\n     * Registration is bound to this exact document revision and is not model-callable. */\n    registerRoadDrawingRecipe(recipe: unknown): Promise<ReadonlyDeep<KJRestoredRoadDrawingRecipe>>;\n    /** Host-only registration of explicitly selected data. Assets belong to this\n     * exact session/document instance; they are never loaded by model paths or URLs. */\n    registerInputAsset(input: unknown): Promise<ReadonlyDeep<KJAgentInputAssetDescriptor>>;\n    call(name: string, input: unknown): Promise<KJAgentToolResult>;\n    /** Bind one in-memory reviewed proposal to the exact persisted running task. Host-only. */\n    bindTaskProposal(planId: string, input: KJAgentTaskProposalBinding): void;\n    /** Approve an exact task-bound mutation; geometry, checks and task receipt commit atomically. */\n    approveTask(planId: string, reviewerId: string, at: string): Promise<KJAgentToolResult>;\n    /** Host-only. Build a fresh proposal from the original explicit request.\n     * No implicit approval, stale plan reuse or transfer of task bindings. */\n    repreview(planId: string, expectedRevision: number): Promise<KJAgentToolResult>;\n    /** Invoke only after an authenticated host collected review of these exact arguments. */\n    approve(planId: string, reviewerId: string): Promise<KJAgentToolResult>;\n    reject(planId: string, reviewerId: string): KJAgentToolResult;\n}",
           "source": "agent-tools.d.ts",
           "anchor": "root-class-kjagenttoolsession"
         },
@@ -10553,7 +10560,7 @@
         {
           "name": "KJDrawingInspectionOptions",
           "kind": "interface",
-          "declaration": "export interface KJDrawingInspectionOptions {\n    root: HTMLElement;\n    getDocument: () => KJDocument | null;\n    getSelection: () => readonly string[];\n    locale?: 'en' | 'zh-CN';\n    theme?: 'light' | 'dark';\n    view?: KJInspectionView;\n    operation?: KJPlanarContourOperation;\n    /** Start the displayed check on open. Applying contours always requires confirmation. */\n    preview?: boolean;\n    backend?: KJContourBackendOptions;\n    signal?: AbortSignal;\n    apply?: (request: KJPlanarContourEditRequest) => Promise<unknown>;\n}",
+          "declaration": "export interface KJDrawingInspectionOptions {\n    root: HTMLElement;\n    getDocument: () => KJDocument | null;\n    getSelection: () => readonly string[];\n    locale?: 'en' | 'zh-CN';\n    theme?: 'light' | 'dark';\n    view?: KJInspectionView;\n    operation?: KJPlanarContourOperation;\n    /** Start the displayed check on open. Applying contours always requires confirmation. */\n    preview?: boolean;\n    /** Auto at 64 selected entities or estimated vertices. True requires a\n     * module worker. False always computes on the host thread. */\n    regionWorker?: boolean;\n    backend?: KJContourBackendOptions;\n    signal?: AbortSignal;\n    apply?: (request: KJPlanarContourEditRequest) => Promise<unknown>;\n}",
           "source": "drawing-inspection.d.ts",
           "anchor": "root-interface-kjdrawinginspectionoptions"
         },
@@ -10735,7 +10742,7 @@
         {
           "name": "KJDwgConversionReadOptions",
           "kind": "interface",
-          "declaration": "export interface KJDwgConversionReadOptions extends KJFileAdapterOptions {\n    fileName?: string;\n    targetFormat?: KJDwgConversionTarget;\n    limits?: Partial<KJDwgConversionLimits>;\n    onConversionProgress?: (progress: Readonly<KJDwgConversionProgress>) => void;\n}",
+          "declaration": "export interface KJDwgConversionReadOptions extends KJFileAdapterOptions {\n    fileName?: string;\n    targetFormat?: KJDwgConversionTarget;\n    /** Refuse provider-declared approximations. Undeclared losses cannot be ruled out. */\n    rejectApproximations?: boolean;\n    limits?: Partial<KJDwgConversionLimits>;\n    onConversionProgress?: (progress: Readonly<KJDwgConversionProgress>) => void;\n}",
           "source": "dwg-conversion.d.ts",
           "anchor": "root-interface-kjdwgconversionreadoptions"
         },
@@ -12884,7 +12891,7 @@
         {
           "name": "KJRegionVertex",
           "kind": "interface",
-          "declaration": "export interface KJRegionVertex {\n    readonly x: number;\n    readonly y: number;\n    /** Signed tangent of one quarter of the sweep to the next vertex. */\n    readonly bulge: number;\n}",
+          "declaration": "export interface KJRegionVertex {\n    readonly x: number;\n    readonly y: number;\n    /** Signed tangent of one quarter of the sweep to the next vertex. */\n    readonly bulge: number;\n    /** Original circle [cx,cy,r] or bulge [ax,ay,bx,by,m] for boundary picks. */\n    readonly nativeArc?: readonly [number, number, number] | readonly [number, number, number, number, number];\n}",
           "source": "planar-regions.d.ts",
           "anchor": "root-interface-kjregionvertex"
         },
@@ -13094,7 +13101,7 @@
         {
           "name": "KJSnapOptions",
           "kind": "interface",
-          "declaration": "export interface KJSnapOptions {\n    radius?: number;\n    modes?: readonly string[];\n    entityIds?: readonly string[];\n    /** Space whose visible geometry can be used as snap references. Defaults to model space. */\n    spaceId?: string;\n    /** Last accepted construction point used by perpendicular and tangent snaps. */\n    referencePoint?: KJSnapPointInput;\n    maxIntersectionPairs?: number;\n}",
+          "declaration": "export interface KJSnapOptions {\n    radius?: number;\n    modes?: readonly string[];\n    entityIds?: readonly string[];\n    /** Exclusions win over entityIds, including both entities of an intersection. */\n    excludeEntityIds?: readonly string[];\n    /** Space whose visible geometry can be used as snap references. Defaults to model space. */\n    spaceId?: string;\n    /** Last accepted construction point used by perpendicular and tangent snaps. */\n    referencePoint?: KJSnapPointInput;\n    maxIntersectionPairs?: number;\n}",
           "source": "snapping.d.ts",
           "anchor": "root-interface-kjsnapoptions"
         },
@@ -13685,6 +13692,13 @@
           "declaration": "export declare function prepareGeologyDrawingRevision(document: KJDocument, previous: ReadonlyDeep<KJGeologyDrawingRecipe>, next: KJGeologyDrawingSource, options: KJGeologyDrawingRevisionOptions): ReadonlyDeep<KJGeologyDrawingRevision>;",
           "source": "geology-drawing-update.d.ts",
           "anchor": "root-function-preparegeologydrawingrevision"
+        },
+        {
+          "name": "prepareSnapIndex",
+          "kind": "function",
+          "declaration": "export declare function prepareSnapIndex(document: KJDocument, options?: {\n    spaceId?: string;\n    signal?: AbortSignal;\n}): Promise<boolean>;",
+          "source": "snapping.d.ts",
+          "anchor": "root-function-preparesnapindex"
         },
         {
           "name": "prepareStructuralEdit",
@@ -17049,7 +17063,7 @@
         {
           "name": "KJSnapOptions",
           "kind": "interface",
-          "declaration": "export interface KJSnapOptions {\n    radius?: number;\n    modes?: readonly string[];\n    entityIds?: readonly string[];\n    /** Space whose visible geometry can be used as snap references. Defaults to model space. */\n    spaceId?: string;\n    /** Last accepted construction point used by perpendicular and tangent snaps. */\n    referencePoint?: KJSnapPointInput;\n    maxIntersectionPairs?: number;\n}",
+          "declaration": "export interface KJSnapOptions {\n    radius?: number;\n    modes?: readonly string[];\n    entityIds?: readonly string[];\n    /** Exclusions win over entityIds, including both entities of an intersection. */\n    excludeEntityIds?: readonly string[];\n    /** Space whose visible geometry can be used as snap references. Defaults to model space. */\n    spaceId?: string;\n    /** Last accepted construction point used by perpendicular and tangent snaps. */\n    referencePoint?: KJSnapPointInput;\n    maxIntersectionPairs?: number;\n}",
           "source": "snapping.d.ts",
           "anchor": "snapping-interface-kjsnapoptions"
         },
@@ -17073,6 +17087,13 @@
           "declaration": "export declare function nearestPointOnEntity2(entity: KJReadonlyObjectRecord, pointInput: KJSnapPointInput): Readonly<KJNearestPointResult>;",
           "source": "snapping.d.ts",
           "anchor": "snapping-function-nearestpointonentity2"
+        },
+        {
+          "name": "prepareSnapIndex",
+          "kind": "function",
+          "declaration": "export declare function prepareSnapIndex(document: KJDocument, options?: {\n    spaceId?: string;\n    signal?: AbortSignal;\n}): Promise<boolean>;",
+          "source": "snapping.d.ts",
+          "anchor": "snapping-function-preparesnapindex"
         }
       ]
     },
@@ -17127,7 +17148,7 @@
         {
           "name": "KJCanvasRenderer",
           "kind": "class",
-          "declaration": "export declare class KJCanvasRenderer {\n    #private;\n    readonly canvas: HTMLCanvasElement;\n    readonly context: CanvasRenderingContext2D;\n    readonly camera: KJCanvasCamera;\n    constructor(canvas: HTMLCanvasElement, options?: KJCanvasRendererOptions);\n    get document(): KJDocument | null;\n    get spaceId(): string | null;\n    get theme(): KJCanvasTheme;\n    get grid(): boolean;\n    get selection(): readonly string[];\n    get report(): Readonly<KJCanvasRenderReport>;\n    /** Prepare the default spatial index without changing the displayed drawing.\n     * Attach with setDocument when ready. A changed revision or space invalidates it. */\n    prepareDocument(document: KJDocument, options?: {\n        spaceId?: string | null;\n        signal?: AbortSignal;\n    }): Promise<void>;\n    /** Optionally fit the incoming drawing before painting the first frame. */\n    setDocument(document: KJDocument | null, options?: {\n        fit?: boolean;\n        spaceId?: string | null;\n    }): this;\n    setTheme(theme: KJCanvasTheme): this;\n    setGrid(enabled: boolean): this;\n    setBackground(background: string | null): this;\n    setSelection(ids?: readonly string[]): this;\n    setSpace(spaceId: string | null): this;\n    setSceneProvider(provider: KJCanvasSceneProvider | null): this;\n    resize(width?: number, height?: number): this;\n    worldToScreen(input: Point2): Point2;\n    screenToWorld(input: Point2): Point2;\n    panBy(screenDx: number, screenDy: number): this;\n    zoomAt(factor: number, screenPoint?: Point2, options?: {\n        render?: boolean;\n    }): this;\n    fit(): this;\n    hitTest(screenPoint: Point2, tolerancePixels?: number, options?: KJCanvasSelectionOptions): KJCanvasHit | null;\n    /** Screen-coordinate box query. Left to right defaults to window; right to left to crossing. */\n    selectBox(first: Point2, second: Point2, options?: KJCanvasBoxSelectionOptions): readonly string[];\n    selectFence(points: readonly Point2[], options?: KJCanvasSelectionOptions): readonly string[];\n    selectAll(options?: KJCanvasSelectionOptions): readonly string[];\n    /** Returns editable model-space handles without changing selection or document history. */\n    getGrips(ids?: readonly string[]): readonly KJEntityGrip[];\n    hitGrip(screenPoint: Point2, tolerancePixels?: number): KJEntityGrip | null;\n    /** Optional handle overlay; render() clears it, leaving inspect/read-only hosts in control. */\n    drawGrips(hoverId?: string): this;\n    render(): Readonly<KJCanvasRenderReport>;\n    drawPreview(entities: readonly KJCanvasPreviewEntity[], color?: string, offset?: Point2, resources?: readonly KJCanvasPreviewResource[]): this;\n    dispose(): void;\n}",
+          "declaration": "export declare class KJCanvasRenderer {\n    #private;\n    readonly canvas: HTMLCanvasElement;\n    readonly context: CanvasRenderingContext2D;\n    readonly camera: KJCanvasCamera;\n    constructor(canvas: HTMLCanvasElement, options?: KJCanvasRendererOptions);\n    get document(): KJDocument | null;\n    get spaceId(): string | null;\n    get theme(): KJCanvasTheme;\n    get grid(): boolean;\n    get selection(): readonly string[];\n    get report(): Readonly<KJCanvasRenderReport>;\n    /** Prepare the default spatial index without changing the displayed drawing.\n     * Attach with setDocument when ready. A changed revision or space invalidates it. */\n    prepareDocument(document: KJDocument, options?: {\n        spaceId?: string | null;\n        signal?: AbortSignal;\n    }): Promise<void>;\n    /** Optionally fit the incoming drawing before painting the first frame. */\n    setDocument(document: KJDocument | null, options?: {\n        fit?: boolean;\n        spaceId?: string | null;\n    }): this;\n    setTheme(theme: KJCanvasTheme): this;\n    setGrid(enabled: boolean): this;\n    setBackground(background: string | null): this;\n    setSelection(ids?: readonly string[]): this;\n    setSpace(spaceId: string | null): this;\n    setSceneProvider(provider: KJCanvasSceneProvider | null): this;\n    resize(width?: number, height?: number): this;\n    worldToScreen(input: Point2): Point2;\n    screenToWorld(input: Point2): Point2;\n    panBy(screenDx: number, screenDy: number): this;\n    zoomAt(factor: number, screenPoint?: Point2, options?: {\n        render?: boolean;\n    }): this;\n    fit(): this;\n    hitTest(screenPoint: Point2, tolerancePixels?: number, options?: KJCanvasSelectionOptions): KJCanvasHit | null;\n    /** Screen-coordinate box query. Left to right defaults to window; right to left to crossing. */\n    selectBox(first: Point2, second: Point2, options?: KJCanvasBoxSelectionOptions): readonly string[];\n    selectFence(points: readonly Point2[], options?: KJCanvasSelectionOptions): readonly string[];\n    selectAll(options?: KJCanvasSelectionOptions): readonly string[];\n    /** Returns editable model-space handles without changing selection or document history. */\n    getGrips(ids?: readonly string[]): readonly KJEntityGrip[];\n    hitGrip(screenPoint: Point2, tolerancePixels?: number): KJEntityGrip | null;\n    /** Optional handle overlay; render() clears it, leaving inspect/read-only hosts in control. */\n    drawGrips(hoverId?: string): this;\n    render(): Readonly<KJCanvasRenderReport>;\n    /** Paint temporary geometry. An optional overlay uses the same camera and\n     * backing dimensions as the scene. Its owner clears it between frames. */\n    drawPreview(entities: readonly KJCanvasPreviewEntity[], color?: string, offset?: Point2, resources?: readonly KJCanvasPreviewResource[], overlay?: CanvasRenderingContext2D): this;\n    dispose(): void;\n}",
           "source": "canvas-renderer.d.ts",
           "anchor": "renderer-canvas-class-kjcanvasrenderer"
         },
