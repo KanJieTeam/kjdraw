@@ -2,7 +2,7 @@
   "schema": "com.kanjie.kjdraw.docs-site@1",
   "package": "@kanjieteam/kjdraw",
   "version": "1.2.0",
-  "sourceDigest": "sha256:b399592b34da9f60186bb3c2b521829c97c1398205421bd4de194cf2b712510f",
+  "sourceDigest": "sha256:8b6afc0962848cbabf2a918610c61705d9e2fd53e424ec8512f8e81acf33dfa4",
   "locales": [
     "en",
     "zh"

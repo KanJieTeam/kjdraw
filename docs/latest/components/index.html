@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#0b1220">
   <link rel="canonical" href="https://kanjieteam.github.io/kjdraw/docs/latest/components/">
   <link rel="icon" href="../../assets/mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="../style.css?v=b399592b34da9f60">
+  <link rel="stylesheet" href="../style.css?v=8b6afc0962848cba">
   <title>Embed drawing panels · KJDraw Docs</title>
 </head>
 <body>
@@ -73,6 +73,7 @@
           <header class="page-hero"><p class="eyebrow">KJDRAW / EMBED DRAWING PANELS</p><h1>Embed drawing panels</h1><p class="lead">Connect a drawing summary, searchable entity list and local inspection to one editor.</p></header>
           <h2 id="en-components-try">Try the panels</h2>
 <p><a href="../../../examples/components/index.html">Open the interactive example</a>. Select the six holes, locate a circle in the list and inspect the selection. Try a narrower window or switch the theme. Read-only mode keeps the drawing available for inspection.</p>
+<p>In <strong>Net area</strong>, switch from <strong>Through holes</strong> to <strong>Counterbores</strong>. The center hole stays the same. The six wider openings leave less material on the counterbored face. Select the eight circles to see which outlines were measured. This is a projected area, not the volume removed.</p>
 <ul>
 <li><strong>Drawing summary</strong> counts the drawing&#39;s live entities, including entities in block definitions. It shows units, revision, selection size and the distribution by type and layer.</li>
 <li><strong>Find entities</strong> lists visible entities in the active space. Filter by type and layer or search for text and handles. Each page has up to 20 results. Choose one to replace the selection and center its bounds without changing the zoom. Unbounded objects may have no center.</li>
@@ -102,6 +103,7 @@ function unmount() {
           <header class="page-hero"><p class="eyebrow">KJDRAW / 嵌入图纸组件</p><h1>嵌入图纸组件</h1><p class="lead">给网页中的同一个编辑器接入图纸统计、图元查找和图纸分析。</p></header>
           <h2 id="zh-components-try">试用组件</h2>
 <p><a href="../../../examples/components/index.html?lang=zh">打开组件示例</a>。选中六个孔，从列表定位一个圆，再分析当前选择。可以缩窄窗口、切换主题，或在只读模式下检查图纸。</p>
+<p>在 <strong>净面积</strong> 中从 <strong>通孔投影</strong> 切换到 <strong>沉孔面投影</strong>。中心孔不变，周围六个开孔的直径变大，正面剩余的材料面积随之减小。选中八个圆就能核对本次计算用到的外缘、中心孔和六个开孔。这里计算的是投影面积，不涉及孔深。</p>
 <ul>
 <li><strong>图纸统计</strong> 统计整张图中的有效图元，包括块定义内部的图元。查看单位、修订号、选中数量以及图元类型和图层分布。</li>
 <li><strong>图元查找</strong> 列出当前空间可见的图元。可按类型和图层筛选，按文字和编号搜索。每页最多 20 项，点击一项会替换当前选择，并将图元范围居中，保持缩放比例。无界对象可能没有可定位的中心。</li>
@@ -133,6 +135,6 @@ function unmount() {
     </main>
   </div>
   <dialog id="search-dialog"><form method="dialog"><div class="search-head"><span aria-hidden="true">⌕</span><input id="search" type="search" autocomplete="off" placeholder="Search KJDraw docs"><button aria-label="Close">Esc</button></div><div id="results" role="listbox"></div><p id="search-stats" class="search-foot"><span class="lang-en">Guides, Editor API and complete type reference</span><span class="lang-zh">指南、Editor API 与完整类型参考</span></p></form></dialog>
-  <script type="module" src="../app.js?v=b399592b34da9f60"></script>
+  <script type="module" src="../app.js?v=8b6afc0962848cba"></script>
 </body>
 </html>

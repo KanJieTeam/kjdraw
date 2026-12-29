@@ -24,7 +24,8 @@ async function snapAt(document, point, scale, signal) {
 
 In an interactive host call `prepareSnapIndex` once per revision and use
 `findSnapCandidates` directly for pointer events. The built-in workbench
-already schedules preparation for large documents. See also
+reuses the renderer index for eligible line scenes. It schedules separate
+preparation for other large documents. See also
 [region inspection](drawing-regions.md), [DWG import](dwg-conversion.md) and
 [agent handoff](agent-handoff.md).
 
@@ -50,24 +51,63 @@ The default import limit remains 250,000 entities. Set explicit per-input
 budgets only after assessing memory requirements. Browser tab memory,
 hardware and drawing density affect results.
 
-## One local Chrome run
+## Reusing a prepared scene
 
-Windows, headless Chrome, 1,278 × 610 CSS pixel canvas, 8× fit scale,
-eight default snap modes, 10 pixel aperture. Per drawing the test records
-one initial query, 120 more hover events around one endpoint, a separate
-120-frame sweep and 120 animation frames each of renderer pan and zoom.
-The sweep dispatches pointer events. Pan and zoom call the renderer directly.
-Frame rates measure animation callbacks, not physical display presentation.
+The built-in workbench queries the existing canvas grid for ordinary LINE
+drawings. It still evaluates snaps in document order, including the same layer,
+selection and exclusion rules. Curves can have snap points outside the visible
+stroke. Mixed geometry, tiny segments, extreme coordinates, custom providers
+and stale scenes fall back to SDK snapping.
 
-| Input | First query ms | Warm snap P95 ms | Pointer handler P95 ms | Sweep / pan / zoom FPS |
+For local views, the renderer reuses an expanded window of cells. It tests
+exact bounds every frame. It packs at most 131,072 same-style lines per window.
+The fast paint path needs visible, unselected solid lines with ordinary
+compositing. Disjoint butt-cap strokes can share a path. Lines covering a common
+device column start separate strokes. A browser may antialias grouped paths
+differently from individual ones. The index does not simplify the source drawing.
+
+## Local Chrome measurements
+
+Windows, headless Chrome 159, 1,278 × 610 CSS pixels, 8× fit scale, grid off,
+eight default snap modes and a 10 pixel aperture. Each run imports a DXF and
+mounts a fresh workbench. The first query measures the SDK call after the
+initial render. Import and mount are timed separately. Each run then samples
+120 warm queries, a 120-frame pointer sweep and 120 frames per camera trace.
+Pan and zoom call the renderer. The last trace also dispatches a pointer move
+at a known endpoint on every pan. All 120 combined queries must hit and every
+camera step must publish a fresh render report.
+
+The last two columns list **pan / zoom / pan with snapping**. The same-machine
+baseline at `b4f82bda` predates the combined trace. The earlier
+[development run](https://github.com/KanJieTeam/kjdraw/blob/b4f82bdac2e36e39481e6c5a7068632df9dcae72/docs/interactive-performance.md)
+measured a different baseline. System load affects these results.
+
+| Input | First query ms | Warm query P95 ms | Callbacks/s | P95 frame interval ms |
 | --- | ---: | ---: | ---: | ---: |
-| Lower Manhattan, 107,213 lines | 29.7 | 0.5 | 1.4 | 60.0 / 60.0 / 60.0 |
-| Synthetic, 500,000 lines | 146.9 | 0.6 | 1.5 | 60.0 / 60.0 / 60.0 |
-| Synthetic, 1,000,000 lines | 313.7 | 0.6 | 1.2 | 60.0 / 50.7 / 52.9 |
+| Before, 1M | 537.5 | 1.7 | 19.3 / 21.8 | 66.8 / 66.7 |
+| Lower Manhattan, 107,213 | 2.2 | 0.3 | 60.0 / 60.0 / 60.0 | 16.8 / 16.8 / 16.9 |
+| Synthetic, 500,000 | 1.9 | 0.5 | 60.0 / 60.0 / 60.0 | 16.8 / 16.8 / 16.8 |
+| Synthetic, 1M · 1 | 2.0 | 0.5 | 60.0 / 60.0 / 60.0 | 16.9 / 16.8 / 16.8 |
+| Synthetic, 1M · 2 | 4.5 | 1.9 | 60.0 / 60.0 / 60.0 | 17.6 / 17.0 / 16.8 |
+| Synthetic, 1M · 3 | 3.3 | 1.8 | 59.7 / 60.0 / 60.0 | 16.9 / 17.0 / 16.9 |
 
-On the first two drawings the P95 frame interval was 16.8 ms in all three
-traces. The million-line pan and zoom reached 33.4 and 33.3 ms at P95.
-The first pointer query can arrive while the index is still building.
-This run does not cover fit-to-screen navigation, all snap modes, mixed
-curves at this scale, or every device. Correctness comparisons against an
-ordered full scan are in `tests/sdk-snap-index.spec.mjs`.
+For the million-line fixtures, DXF import and workbench mount together
+took 26.4 to 43.5 seconds before interaction. The cold-query
+numbers exclude that cost. All 360 moving endpoint queries hit.
+
+In the three million-line runs, 5 of 1,080 camera frame intervals exceeded
+20 ms. The longest was 27.4 ms. The camera traces rendered between
+21,016 and 31,494 lines per frame. The synthetic fixture is a regular array of short
+segments on one layer. The real city drawing has 107,213 lines.
+
+The city and half-million rows were recorded in isolation. During a separate
+run while WebKit tests were active, combined pan and snap averaged
+54.1 and
+60.0 callbacks/s respectively.
+The JSON includes both conditions.
+
+[Timing reports](interactive-performance.json) include import and mount,
+pointer handlers, synchronous action time, render counts and frame outliers.
+Animation callbacks do not measure physical display presentation. These runs
+do not establish a frame rate for fit-to-screen navigation, arbitrary mixed
+geometry, very dense intersections, other browsers or other devices.

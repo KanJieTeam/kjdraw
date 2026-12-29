@@ -18,6 +18,8 @@ The chat displays drawing reads, measurements and proposal activity. A proposed 
 
 [Inspect a drawing](../../latest/geometry/) to count regions, preview a cut or check a DXF before delivery.
 
+For a large DXF, zoom in on the part you want to edit. Start a line and hover near a visible endpoint. Check the snap marker before placing the first point. The [browser benchmark](https://github.com/KanJieTeam/kjdraw/blob/main/docs/interactive-performance.md) describes the tested view, snap settings and file limits.
+
 Open the Live Demo and choose an industry drawing, or choose **Open** to load a DXF, KJD or KJP file. You can also drag a supported file onto the canvas. The embedded editor opens DXF and KJD; the Demo project workspace also opens multi-drawing KJP packages.
 
 The active drawing appears in the title area. Choose **Fit view** after opening a file if the geometry is outside the current view. Opening a file replaces the current Demo workspace, so save edits you want to keep first.
@@ -225,6 +227,8 @@ editor.setLayout('compact')
 ## 打开图纸 {#open}
 
 使用[图纸分析](../../latest/geometry/?lang=zh)统计区域、预览开孔，或在交付前检查 DXF 回读。
+
+打开大型 DXF 后，先放大要编辑的部分。启动直线工具，把鼠标移到可见的线段端点附近，确认捕捉标记后再落点。[浏览器性能测试](https://github.com/KanJieTeam/kjdraw/blob/main/docs/interactive-performance.md)列出了测试视野、捕捉设置和文件限制。
 
 进入在线 Demo 后，可以选择一张行业图纸，也可以点击**打开**载入 DXF、KJD、KJP 文件；还可以把支持的文件直接拖到画布。嵌入式编辑器支持 DXF、KJD，Demo 工程工作区还支持包含多张图纸的 KJP 包。
 
