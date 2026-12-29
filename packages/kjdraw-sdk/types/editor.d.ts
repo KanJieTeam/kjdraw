@@ -2,7 +2,7 @@ import { KJDrawWorkbench } from './workbench.js';
 import type { KJDocument } from './document.js';
 import type { KJDrawSDK, KJSDKCommandEnvelopeReceipt } from './sdk.js';
 import type { KJCommandArguments } from './commands.js';
-import type { KJWorkbenchLayout, KJWorkbenchLocale, KJWorkbenchTheme, KJWorkbenchTool, KJWorkbenchOpenOptions, KJDrawWorkbenchChange } from './workbench.js';
+import type { KJDrawWorkbenchOptions, KJWorkbenchLayout, KJWorkbenchLocale, KJWorkbenchTheme, KJWorkbenchTool, KJWorkbenchOpenOptions, KJDrawWorkbenchChange } from './workbench.js';
 import type { KJFileAdapterOptions } from './file-adapters.js';
 export type { KJWorkbenchLayout } from './workbench.js';
 /** Options for an embedded CAD editor. Give the container a height before mounting. */
@@ -31,6 +31,8 @@ export interface KJDrawEditorOptions {
     title?: string;
     /** Maximum input file size in bytes. Default: 20 MiB. */
     maxFileBytes?: number;
+    /** Ask the host before expanding limits for one DXF selected in the toolbar. */
+    confirmLargeDxf?: NonNullable<KJDrawWorkbenchOptions['confirmLargeDxf']>;
     onReady?: (editor: KJDrawEditor) => void;
     onChange?: (event: KJDrawWorkbenchChange) => void;
     onSelectionChange?: (event: KJDrawEditorSelectionEvent) => void;

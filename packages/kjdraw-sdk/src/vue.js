@@ -56,6 +56,10 @@ export const KJDraw = defineComponent({
             type: Number,
             default: undefined
         },
+        confirmLargeDxf: {
+            type: Function,
+            default: undefined
+        },
         onReady: {
             type: Function,
             default: undefined
@@ -105,6 +109,9 @@ export const KJDraw = defineComponent({
                 },
                 ...props.maxFileBytes === undefined ? {} : {
                     maxFileBytes: props.maxFileBytes
+                },
+                ...props.confirmLargeDxf === undefined ? {} : {
+                    confirmLargeDxf: (request)=>props.confirmLargeDxf?.(request) ?? false
                 },
                 onReady: (instance)=>props.onReady?.(instance),
                 onChange: (event)=>props.onChange?.(event),

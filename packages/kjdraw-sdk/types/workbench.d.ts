@@ -26,6 +26,14 @@ export interface KJDrawWorkbenchOptions {
     title?: string;
     /** Browser-side ceiling checked before a selected file is read into memory. */
     maxFileBytes?: number;
+    /** Opt into a request from the built-in file picker. Only true allows one
+     * larger DXF read. The host byte ceiling and document authority still apply. */
+    confirmLargeDxf?: (request: Readonly<{
+        fileName: string;
+        bytes: number;
+        reason: 'size' | 'entity' | 'tag';
+        signal: AbortSignal;
+    }>) => boolean | Promise<boolean>;
     onChange?: (event: KJDrawWorkbenchChange) => void;
     onError?: (error: unknown) => void;
 }
@@ -36,6 +44,10 @@ export interface KJDrawWorkbenchChange {
 }
 export interface KJWorkbenchOpenOptions extends KJFileAdapterOptions {
     fileName?: string;
+    /** Authorize this DXF read only (64 MiB, 1M entities, 8M tags). Requires
+     * a module Worker by default. Explicit lower limits still apply. The SDK
+     * releases this import when its last editor switches or is disposed. */
+    largeDxf?: boolean;
 }
 export interface KJWorkbenchSaveOptions extends KJFileAdapterOptions {
     fileName?: string;

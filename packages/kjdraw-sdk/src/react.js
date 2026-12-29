@@ -5,19 +5,21 @@ function assignEditorRef(ref, value) {
     if (typeof ref === 'function') ref(value);
     else if (ref) ref.current = value;
 }
-export const KJDraw = forwardRef(function KJDraw({ className, style, id, document, sdk, locale, theme, layout, readonly, grid, toolbar, layers, properties, title, maxFileBytes, onReady, onChange, onSelectionChange, onError }, forwardedRef) {
+export const KJDraw = forwardRef(function KJDraw({ className, style, id, document, sdk, locale, theme, layout, readonly, grid, toolbar, layers, properties, title, maxFileBytes, confirmLargeDxf, onReady, onChange, onSelectionChange, onError }, forwardedRef) {
     const containerRef = useRef(null);
     const editorRef = useRef(null);
     const remountRef = useRef(()=>{});
     const mountedDocumentRef = useRef(document);
     const forwardedRefRef = useRef(forwardedRef);
     const callbacksRef = useRef({
+        confirmLargeDxf,
         onReady,
         onChange,
         onSelectionChange,
         onError
     });
     callbacksRef.current = {
+        confirmLargeDxf,
         onReady,
         onChange,
         onSelectionChange,
@@ -60,6 +62,9 @@ export const KJDraw = forwardRef(function KJDraw({ className, style, id, documen
         },
         ...maxFileBytes === undefined ? {} : {
             maxFileBytes
+        },
+        ...confirmLargeDxf === undefined ? {} : {
+            confirmLargeDxf: (request)=>callbacksRef.current.confirmLargeDxf?.(request) ?? false
         },
         onReady: (instance)=>callbacksRef.current.onReady?.(instance),
         onChange: (event)=>callbacksRef.current.onChange?.(event),

@@ -127,7 +127,22 @@ requires a fresh binding. The canonical UTF-8 input for approval is capped
 at 1 GiB and requires contiguous memory for Web Crypto. Manual editing stays
 available if an Agent operation is declined.
 
-The embedded SDK workbench keeps its usual import limits. It displays
+### Embedded editors
+
+After the user chooses a trusted large file, call
+`await editor.open(file, { largeDxf: true, signal })`. The built-in DXF reader
+requires a Worker by default for this option. It uses at most 64 MiB, 1,000,000
+entities and 8,000,000 tags for this read. Smaller explicit budgets and a
+configured native document authority still apply. The last editor releases a
+large import when switching documents or disposing. Save edits first.
+
+For the built-in picker, pass `confirmLargeDxf` when creating the editor.
+Only a return value of `true` grants a one-file increase. The callback receives
+`fileName`, `bytes`, `reason` (size, entity or tag) and a cancellation signal.
+Unconfigured hosts retain their defaults. The reader still parses the complete
+file. A sampled preview can appear before editing is available.
+
+The embedded SDK workbench displays
 progress for each phase, labels sampled previews and supports cancellation
 during import and spatial indexing. The entity count can finish before
 document validation and indexing are complete.

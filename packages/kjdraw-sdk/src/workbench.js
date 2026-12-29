@@ -1,4 +1,5 @@
 // Generated from workbench.ts by scripts/build-typescript.mjs. Do not edit directly.
+import { KJAdapterError, KJValidationError } from './errors.js';
 import { sceneCursor } from './snap-scene.js';
 import { openDrawingInspection } from './drawing-inspection.js';
 import { aciColor, KJCanvasRenderer } from './canvas-renderer.js';
@@ -1037,6 +1038,33 @@ function sourceByteLength(source) {
     if (typeof Blob !== 'undefined' && source instanceof Blob) return source.size;
     return null;
 }
+const largeDxfCeiling = {
+    maxBytes: 64 * 1024 ** 2,
+    maxEntities: 1_000_000,
+    maxTags: 8_000_000
+};
+function largeDxfReadOptions(options, hostLimit) {
+    const limits = {
+        ...largeDxfCeiling,
+        maxBytes: Math.min(hostLimit, largeDxfCeiling.maxBytes)
+    };
+    const nested = options.limits;
+    for (const key of Object.keys(limits)){
+        for (const value of [
+            options[key],
+            nested?.[key]
+        ]){
+            if (value == null) continue;
+            if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) throw new RangeError(`Invalid DXF limit: ${key}`);
+            limits[key] = Math.min(limits[key], value);
+        }
+    }
+    return {
+        ...options,
+        limits,
+        dxfWorker: options.dxfWorker ?? true
+    };
+}
 function entityIdsFromCommandResult(value) {
     const ids = new Set();
     const seen = new WeakSet();
@@ -1552,13 +1580,70 @@ export class KJDrawWorkbench {
             throw error;
         }
     }
+    async #openPickedFile(file) {
+        const confirm = this.#options.confirmLargeDxf;
+        const regular = ()=>this.open(file, {
+                fileName: file.name
+            });
+        if (!confirm || file.size > Math.min(this.#maxFileBytes, largeDxfCeiling.maxBytes) || formatFromName(file.name, this.sdk) !== 'DXF' || this.sdk.fileAdapters.find({
+            format: 'DXF'
+        })?.id !== 'kanjie.dxf.ascii') {
+            await regular();
+            return;
+        }
+        let reason = 'size';
+        if (file.size <= 20 * 1024 ** 2) {
+            try {
+                await regular();
+                return;
+            } catch (error) {
+                if (!(error instanceof KJAdapterError) || !(error.cause instanceof KJValidationError)) throw error;
+                const match = /^DXF (tag|entity) count exceeds the [0-9]+ read limit$/.exec(error.cause.message);
+                if (!match) throw error;
+                reason = match[1] === 'tag' ? 'tag' : 'entity';
+            }
+        }
+        this.#fileReadAbort?.abort();
+        const request = new AbortController();
+        this.#fileReadAbort = request;
+        try {
+            const approved = await confirm(Object.freeze({
+                fileName: file.name,
+                bytes: file.size,
+                reason,
+                signal: request.signal
+            }));
+            if (request.signal.aborted || this.#abort.signal.aborted) return;
+            if (approved !== true) {
+                this.#setMessage(this.#t('openCancelled'));
+                return;
+            }
+        } finally{
+            if (this.#fileReadAbort === request) this.#fileReadAbort = null;
+        }
+        await this.open(file, {
+            fileName: file.name,
+            largeDxf: true
+        });
+    }
     async open(source, options = {}) {
         if (this.#abort.signal.aborted) throw new Error('KJDraw workbench has been disposed');
         const byteLength = sourceByteLength(source);
         if (byteLength != null && byteLength > this.#maxFileBytes) throw new RangeError(`${this.#t('fileTooLarge')}: ${byteLength.toLocaleString()} > ${this.#maxFileBytes.toLocaleString()} bytes`);
         if (options.signal?.aborted) throw new DOMException('Open aborted', 'AbortError');
         const fileName = options.fileName ?? (typeof File !== 'undefined' && source instanceof File ? source.name : undefined);
-        const format = options.format ?? formatFromName(options.fileName ?? '', this.sdk);
+        const large = options.largeDxf === true;
+        const format = options.format ?? formatFromName((large ? fileName : options.fileName) ?? '', this.sdk);
+        if (large) {
+            if (format?.toUpperCase() !== 'DXF' || this.sdk.fileAdapters.find({
+                ...options,
+                format,
+                operation: 'read'
+            })?.id !== 'kanjie.dxf.ascii') {
+                throw new TypeError('largeDxf requires the built-in DXF reader and a DXF filename or format');
+            }
+            options = largeDxfReadOptions(options, this.#maxFileBytes);
+        }
         this.#fileReadAbort?.abort();
         const controller = new AbortController();
         this.#fileReadAbort = controller;
@@ -1634,7 +1719,7 @@ export class KJDrawWorkbench {
                 this.#releaseCurrentDocumentLease();
                 this.sdk.closeDocument(drawing.id);
             }
-            await this.setDocument(drawing);
+            await this.#setDocument(drawing, large && !previous);
         } catch (error) {
             if (this.sdk.documents.get(drawing.id) !== drawing) drawing.unbindAuthority();
             if (status && !this.#fileReadAbort) this.#setMessage(this.#t('openFailed'));
@@ -2047,9 +2132,7 @@ export class KJDrawWorkbench {
             if (!file) return;
             void this.#run(async ()=>{
                 try {
-                    await this.open(file, {
-                        fileName: file.name
-                    });
+                    await this.#openPickedFile(file);
                 } catch (error) {
                     if (!(error instanceof DOMException && error.name === 'AbortError')) throw error;
                 } finally{
