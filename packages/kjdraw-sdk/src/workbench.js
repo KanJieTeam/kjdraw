@@ -81,6 +81,11 @@ const copy = {
         pageScaleMode: 'Scale mode',
         pageFit: 'Fit to paper',
         pageCustom: 'Custom ratio',
+        openReadDxf: 'Reading and parsing DXF',
+        openTags: 'tags',
+        openSample: 'Sample preview',
+        openFinalize: 'Finalizing drawing',
+        openIndex: 'Building spatial index',
         open: 'Open',
         openSource: 'Reading file',
         openParse: 'Parsing drawing',
@@ -339,6 +344,11 @@ const copy = {
         pageScaleMode: '比例模式',
         pageFit: '适合纸张',
         pageCustom: '自定义比例',
+        openReadDxf: '正在读取并解析 DXF',
+        openTags: '组码',
+        openSample: '抽样预览',
+        openFinalize: '正在整理图纸',
+        openIndex: '正在建立空间索引',
         open: '打开',
         openSource: '正在读取文件',
         openParse: '正在解析图纸',
@@ -908,6 +918,10 @@ const WORKBENCH_STYLE = `
 .kjwb .navigator{position:absolute;z-index:4;right:12px;top:50%;transform:translateY(-50%);display:grid;gap:2px;padding:3px;border:1px solid var(--border);border-radius:var(--radius);background:#fffffff2;box-shadow:0 7px 22px #17233a24}.kjwb .navigator button{width:32px;height:32px;min-height:32px;padding:6px;display:grid;place-items:center}.kjwb .navigator button.active{background:var(--action-soft);border-color:#c8d8fa}.kjwb .navigator button.active .icon{color:var(--action)}
 .kjwb .draft-actions{position:absolute;z-index:4;left:12px;top:12px;display:flex;gap:4px;padding:3px;border:1px solid var(--border);border-radius:var(--radius);background:#fffffff2;box-shadow:0 6px 18px #17233a1f}.kjwb .draft-actions button{height:32px;padding:0 10px}.kjwb .draft-actions button:disabled{display:none}
 .kjwb .boundary-actions{flex-wrap:wrap;max-width:calc(100% - 24px);align-items:center}.kjwb .boundary-summary{min-width:0;padding:0 7px;font-size:12px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
+.kjwb .open-status{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);z-index:6;width:min(700px,calc(100% - 24px));display:flex;align-items:center;gap:10px;padding:6px 8px 6px 12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--text);box-shadow:0 8px 26px #17233a24;font-variant-numeric:tabular-nums}
+.kjwb .open-status>div{flex:1;min-width:0;overflow-wrap:anywhere}.kjwb .open-status small{display:none;color:var(--muted);margin-right:8px}.kjwb [data-dxf-preview]~.open-status small{display:inline}
+.kjwb .open-status button{flex:none;min-height:36px;padding:0 10px}.kjwb .open-status time{color:var(--muted);white-space:nowrap}
+.kjwb .canvas-wrap:has(.open-status) :is(.command,.hint){display:none}
 .kjwb .hint{position:absolute;left:12px;bottom:12px;max-width:min(540px,calc(100% - 24px));padding:7px 10px;border:1px solid var(--border);border-radius:var(--radius);background:#fffffff2;color:var(--muted);box-shadow:0 4px 16px #17233a14;pointer-events:none}.kjwb .snap{position:absolute;z-index:3;width:9px;height:9px;border:2px solid var(--brand);box-shadow:0 0 0 2px #20293680;transform:translate(-50%,-50%);pointer-events:none;display:none}.kjwb .snap::after{content:attr(data-label);position:absolute;left:12px;top:8px;padding:2px 5px;border-radius:3px;background:#202936e8;color:#fff;font:11px/15px var(--kj-sans,system-ui,sans-serif);white-space:nowrap}
 .kjwb .command{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);width:min(700px,calc(100% - 28px));min-height:40px;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:8px;padding:3px 4px 3px 11px;border:1px solid var(--border);border-radius:var(--radius);background:#fffffff5;box-shadow:0 8px 26px #17233a24}.kjwb .command span{font:12px/16px var(--kj-mono,ui-monospace,SFMono-Regular,Consolas,monospace);font-weight:700;color:var(--muted);letter-spacing:.025em}.kjwb .command input{min-width:0;height:32px;border:0;outline:0;background:transparent;color:var(--text)}.kjwb .command input::placeholder{color:#8b96a6}.kjwb .command button{height:32px;padding:0 14px;background:var(--action);border-color:var(--action);color:#fff}.kjwb .command+.hint{bottom:60px}
 .kjwb .inspector{padding:12px}.kjwb .empty{margin:2px 0;color:var(--muted);line-height:1.65}.kjwb .entity-title{padding-bottom:10px;border-bottom:1px solid var(--border);font-size:16px;font-weight:700;margin-bottom:8px}.kjwb .kv{display:grid;grid-template-columns:82px minmax(0,1fr);gap:9px;padding:8px 0;border-bottom:1px solid var(--surface-subtle)}.kjwb .kv span{color:var(--muted)}.kjwb .kv b{font-weight:600;overflow:hidden;text-overflow:ellipsis}.kjwb .field{display:grid;gap:6px;margin:12px 0}.kjwb .field span{font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.025em}.kjwb .field input,.kjwb .field select{min-width:0;width:100%;height:32px;padding:0 9px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--text);outline:0}.kjwb .field input:focus,.kjwb .field select:focus{border-color:var(--action);box-shadow:0 0 0 2px var(--action-soft)}.kjwb .apply{width:100%;height:32px;background:var(--action);border-color:var(--action);color:#fff}.kjwb .warning{margin-top:12px;padding:9px;border:1px solid #e4b95f;border-radius:var(--radius);background:#fff8e8;color:#76530c;font-size:12px}
@@ -1543,6 +1557,7 @@ export class KJDrawWorkbench {
         const byteLength = sourceByteLength(source);
         if (byteLength != null && byteLength > this.#maxFileBytes) throw new RangeError(`${this.#t('fileTooLarge')}: ${byteLength.toLocaleString()} > ${this.#maxFileBytes.toLocaleString()} bytes`);
         if (options.signal?.aborted) throw new DOMException('Open aborted', 'AbortError');
+        const fileName = options.fileName ?? (typeof File !== 'undefined' && source instanceof File ? source.name : undefined);
         const format = options.format ?? formatFromName(options.fileName ?? '', this.sdk);
         this.#fileReadAbort?.abort();
         const controller = new AbortController();
@@ -1552,7 +1567,12 @@ export class KJDrawWorkbench {
             once: true
         });
         const preview = createDxfPreview(this.#canvas, this.#theme);
-        controller.signal.addEventListener('abort', preview.dispose, {
+        let status = format?.toUpperCase() === 'DXF' ? this.#dxfOpenStatus(controller) : null;
+        const clear = ()=>{
+            preview.dispose();
+            status?.dispose();
+        };
+        controller.signal.addEventListener('abort', clear, {
             once: true
         });
         let drawing;
@@ -1563,17 +1583,29 @@ export class KJDrawWorkbench {
                     format
                 },
                 signal: controller.signal,
+                onProgress: (progress)=>{
+                    if (controller.signal.aborted || this.#fileReadAbort !== controller) return;
+                    if (!format && progress.unit === 'tags') status ??= this.#dxfOpenStatus(controller);
+                    if (status) status.progress(progress);
+                    else if (format) this.#showFileProgress(progress);
+                    options.onProgress?.(progress);
+                },
                 onDxfPreview: (segments)=>{
-                    if (controller.signal.aborted) return;
+                    if (controller.signal.aborted || this.#fileReadAbort !== controller) return;
+                    if (!format) status ??= this.#dxfOpenStatus(controller);
                     preview.push(segments);
                     options.onDxfPreview?.(segments);
                 }
             });
             try {
-                if (format?.toUpperCase() === 'DXF') await this.renderer.prepareDocument(drawing, {
-                    spaceId: null,
-                    signal: controller.signal
-                });
+                if (status) {
+                    controller.signal.throwIfAborted();
+                    status.index();
+                    await this.renderer.prepareDocument(drawing, {
+                        spaceId: null,
+                        signal: controller.signal
+                    });
+                }
                 controller.signal.throwIfAborted();
             } catch (error) {
                 if (this.sdk.documents.get(drawing.id) !== drawing) drawing.unbindAuthority();
@@ -1584,12 +1616,13 @@ export class KJDrawWorkbench {
                 if (this.#fileReadAbort === controller && !this.#abort.signal.aborted) this.#setMessage(this.#t('openCancelled'));
                 throw new DOMException('Open aborted', 'AbortError');
             }
+            if (status) this.#setMessage(this.#t('openFailed'));
             throw error;
         } finally{
             if (this.#fileReadAbort === controller) this.#fileReadAbort = null;
             options.signal?.removeEventListener('abort', abort);
-            controller.signal.removeEventListener('abort', preview.dispose);
-            preview.dispose();
+            controller.signal.removeEventListener('abort', clear);
+            clear();
         }
         try {
             const previous = this.sdk.documents.get(drawing.id);
@@ -1604,9 +1637,10 @@ export class KJDrawWorkbench {
             await this.setDocument(drawing);
         } catch (error) {
             if (this.sdk.documents.get(drawing.id) !== drawing) drawing.unbindAuthority();
+            if (status && !this.#fileReadAbort) this.#setMessage(this.#t('openFailed'));
             throw error;
         }
-        this.#fileName = options.fileName ?? `${drawing.id}.${String(format ?? 'kjd').toLowerCase()}`;
+        this.#fileName = fileName ?? `${drawing.id}.${String(format ?? (status ? 'dxf' : 'kjd')).toLowerCase()}`;
         this.#setMessage(`${this.#t('open')} · ${this.#fileName}`);
         return drawing;
     }
@@ -2014,8 +2048,7 @@ export class KJDrawWorkbench {
             void this.#run(async ()=>{
                 try {
                     await this.open(file, {
-                        fileName: file.name,
-                        onProgress: (progress)=>this.#showFileProgress(progress)
+                        fileName: file.name
                     });
                 } catch (error) {
                     if (!(error instanceof DOMException && error.name === 'AbortError')) throw error;
@@ -7362,6 +7395,50 @@ export class KJDrawWorkbench {
     #syncReadableFileFormats() {
         const file = this.root.querySelector('[data-file]');
         if (file) file.accept = readableFileAccept(this.sdk);
+    }
+    #dxfOpenStatus(controller) {
+        const panel = this.root.ownerDocument.createElement('div');
+        panel.className = 'open-status';
+        panel.innerHTML = `<div><small>${this.#t('openSample')}</small><span role="status"></span></div><time aria-hidden="true"></time><button type="button" data-cancel-open>${this.#t('cancel')}</button>`;
+        this.#canvas.parentElement.append(panel);
+        const label = query(panel, '[role=status]');
+        const elapsed = query(panel, 'time');
+        const cancel = query(panel, '[data-cancel-open]');
+        cancel.title = this.#t('openCancelHint');
+        cancel.onclick = ()=>controller.abort();
+        const start = performance.now();
+        const timer = setInterval(()=>{
+            elapsed.textContent = Math.floor((performance.now() - start) / 1000) + ' s';
+        }, 1000);
+        const count = new Intl.NumberFormat(this.#locale);
+        let bytes = '';
+        const show = (stage, text)=>{
+            panel.dataset.openStage = stage;
+            label.textContent = text;
+            this.#setMessage(text + ' · ' + this.#t('openCancelHint'));
+        };
+        show('source', this.#t('openSource'));
+        return {
+            progress: ({ phase, completed, total, unit })=>{
+                if (phase === 'import' && total !== undefined && completed >= total) {
+                    show('finalize', this.#t('openFinalize'));
+                    return;
+                }
+                const amount = count.format(completed) + (total === undefined ? '' : ' / ' + count.format(total));
+                if (phase === 'import') {
+                    show(phase, this.#t('openImport') + ' · ' + amount + ' ' + this.#t('entities'));
+                    return;
+                }
+                if (unit === 'bytes') bytes = amount + ' B';
+                const detail = bytes || (unit === 'tags' ? amount + ' ' + this.#t('openTags') : '');
+                show(phase, this.#t('openReadDxf') + (detail ? ' · ' + detail : ''));
+            },
+            index: ()=>show('index', this.#t('openIndex')),
+            dispose: ()=>{
+                clearInterval(timer);
+                panel.remove();
+            }
+        };
     }
     #showFileProgress(progress) {
         const label = this.#t(progress.phase === 'source' ? 'openSource' : progress.phase === 'parse' ? 'openParse' : 'openImport');

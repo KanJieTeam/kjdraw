@@ -476,6 +476,9 @@ export class KJCanvasRenderer {
   #fittedCamera: KJCanvasCamera | null = null
   #disposeDocument: (() => void) | null = null
   #observer: ResizeObserver | null = null
+  #backingChanges: MutationObserver | null = null
+  #painted: (KJCanvasCamera & { document: KJDocument; revision: number; pixelRatio: number }) | null = null
+  #invalidatePaint = () => { this.#painted = null }
   #hatchDiagnostics: NonNullable<KJCanvasRenderReport['hatchDiagnostics']>[number][] = []
   #textDrawCount = 0
   #drawnTextTypes = new Set<string>()
@@ -503,8 +506,15 @@ export class KJCanvasRenderer {
     this.#plotMode = options.plotMode ?? false
     this.#sceneProvider = options.sceneProvider ?? null
     this.setDocument(options.document ?? null)
+    // Reassigning even the same width/height clears the backing store.
+    if (typeof MutationObserver !== 'undefined' && canvas.nodeType === 1) {
+      this.#backingChanges = new MutationObserver(this.#invalidatePaint)
+      this.#backingChanges.observe(canvas, { attributes: true, attributeFilter: ['width', 'height'] })
+      canvas.addEventListener('contextlost', this.#invalidatePaint)
+      canvas.addEventListener('contextrestored', this.#invalidatePaint)
+    }
     if (typeof ResizeObserver !== 'undefined') {
-      this.#observer = new ResizeObserver(() => this.resize())
+      this.#observer = new ResizeObserver(() => this.resizeIfNeeded())
       this.#observer.observe(canvas)
     }
     this.resize()
@@ -592,6 +602,16 @@ export class KJCanvasRenderer {
   setSceneProvider(provider: KJCanvasSceneProvider | null): this { this.#sceneProvider = provider; this.#spatialScene = null; this.render(); return this }
 
   resize(width?: number, height?: number): this {
+    return this.#resize(width, height, false)
+  }
+
+  /** For automatic layout notifications. Use render() or resize() to force
+   * a repaint after drawing directly on the host canvas. */
+  resizeIfNeeded(width?: number, height?: number): this {
+    return this.#resize(width, height, true)
+  }
+
+  #resize(width: number | undefined, height: number | undefined, reuse: boolean): this {
     const keepFitted = this.#fittedCamera !== null
       && this.camera.centerX === this.#fittedCamera.centerX
       && this.camera.centerY === this.#fittedCamera.centerY
@@ -605,6 +625,12 @@ export class KJCanvasRenderer {
     const ratio = this.#pixelRatio ?? Math.max(1, globalThis.devicePixelRatio || 1)
     const targetWidth = Math.max(1, Math.round(this.#width * ratio))
     const targetHeight = Math.max(1, Math.round(this.#height * ratio))
+    const frame = this.#painted
+    if (reuse && !viewportChanged && frame && !this.#sceneProvider &&
+        this.canvas.width === targetWidth && this.canvas.height === targetHeight && frame.pixelRatio === ratio &&
+        frame.document === this.#document && frame.revision === this.#document.revision &&
+        frame.centerX === this.camera.centerX && frame.centerY === this.camera.centerY && frame.scale === this.camera.scale &&
+        this.#backingChanges?.takeRecords().length === 0) return this
     if (this.canvas.width !== targetWidth) this.canvas.width = targetWidth
     if (this.canvas.height !== targetHeight) this.canvas.height = targetHeight
     // ResizeObserver may deliver its initial notification after edits or pointerdown.
@@ -629,11 +655,11 @@ export class KJCanvasRenderer {
     ]
   }
 
-  panBy(screenDx: number, screenDy: number): this {
+  panBy(screenDx: number, screenDy: number, options: { render?: boolean } = {}): this {
     this.#fittedCamera = null
     this.camera.centerX -= finite(screenDx) / this.camera.scale
     this.camera.centerY += finite(screenDy) / this.camera.scale
-    this.render()
+    if (options.render !== false) this.render()
     return this
   }
 
@@ -796,6 +822,7 @@ export class KJCanvasRenderer {
 
   /** Optional handle overlay; render() clears it, leaving inspect/read-only hosts in control. */
   drawGrips(hoverId?: string): this {
+    this.#painted = null
     const context = this.context
     context.save(); context.setLineDash([]); context.lineWidth = 1
     for (const grip of this.getGrips()) {
@@ -848,6 +875,8 @@ export class KJCanvasRenderer {
   }
 
   render(): Readonly<KJCanvasRenderReport> {
+    this.#painted = null
+    this.#backingChanges?.takeRecords()
     this.#viewportDiagnostics = []
     this.#textDrawCount = 0; this.#drawnTextTypes.clear()
     this.#viewportWorkRemaining = 100000
@@ -998,6 +1027,10 @@ export class KJCanvasRenderer {
       height: this.#height,
       scale: this.camera.scale,
     })
+    if (!this.#sceneProvider && this.#backingChanges && !context.isContextLost?.()) {
+      this.#painted = { ...this.camera, document, revision: document.revision,
+        pixelRatio: this.#pixelRatio ?? Math.max(1, globalThis.devicePixelRatio || 1) }
+    }
     return this.#report
   }
 
@@ -1009,6 +1042,7 @@ export class KJCanvasRenderer {
    * backing dimensions as the scene. Its owner clears it between frames. */
   drawPreview(entities: readonly KJCanvasPreviewEntity[], color = '#77a7ff', offset: Point2 = [0, 0],
       resources: readonly KJCanvasPreviewResource[] = [], overlay?: CanvasRenderingContext2D): this {
+    if (!overlay || overlay === this.context) this.#painted = null
     const previous = this.#previewResources, target = this.#previewTarget
     // A preview on another surface has its own frame budget. Never deplete
     // the scene's budget, accumulate its diagnostics or switch its context.
@@ -1061,6 +1095,13 @@ export class KJCanvasRenderer {
     this.#disposeDocument = null
     this.#observer?.disconnect()
     this.#observer = null
+    if (this.#backingChanges) {
+      this.#backingChanges.disconnect()
+      this.#backingChanges = null
+      this.canvas.removeEventListener('contextlost', this.#invalidatePaint)
+      this.canvas.removeEventListener('contextrestored', this.#invalidatePaint)
+    }
+    this.#painted = null
     this.#document = null
     this.#spatialScene = null
     this.#boundsCache = new WeakMap()

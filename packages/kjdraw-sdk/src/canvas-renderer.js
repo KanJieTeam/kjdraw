@@ -537,6 +537,11 @@ export class KJCanvasRenderer {
     #fittedCamera = null;
     #disposeDocument = null;
     #observer = null;
+    #backingChanges = null;
+    #painted = null;
+    #invalidatePaint = ()=>{
+        this.#painted = null;
+    };
     #hatchDiagnostics = [];
     #textDrawCount = 0;
     #drawnTextTypes = new Set();
@@ -578,8 +583,20 @@ export class KJCanvasRenderer {
         this.#plotMode = options.plotMode ?? false;
         this.#sceneProvider = options.sceneProvider ?? null;
         this.setDocument(options.document ?? null);
+        if (typeof MutationObserver !== 'undefined' && canvas.nodeType === 1) {
+            this.#backingChanges = new MutationObserver(this.#invalidatePaint);
+            this.#backingChanges.observe(canvas, {
+                attributes: true,
+                attributeFilter: [
+                    'width',
+                    'height'
+                ]
+            });
+            canvas.addEventListener('contextlost', this.#invalidatePaint);
+            canvas.addEventListener('contextrestored', this.#invalidatePaint);
+        }
         if (typeof ResizeObserver !== 'undefined') {
-            this.#observer = new ResizeObserver(()=>this.resize());
+            this.#observer = new ResizeObserver(()=>this.resizeIfNeeded());
             this.#observer.observe(canvas);
         }
         this.resize();
@@ -699,6 +716,12 @@ export class KJCanvasRenderer {
         return this;
     }
     resize(width, height) {
+        return this.#resize(width, height, false);
+    }
+    resizeIfNeeded(width, height) {
+        return this.#resize(width, height, true);
+    }
+    #resize(width, height, reuse) {
         const keepFitted = this.#fittedCamera !== null && this.camera.centerX === this.#fittedCamera.centerX && this.camera.centerY === this.#fittedCamera.centerY && this.camera.scale === this.#fittedCamera.scale;
         const rect = this.canvas.getBoundingClientRect();
         const nextWidth = Math.max(1, finite(width, rect.width || this.canvas.clientWidth || 1));
@@ -709,6 +732,8 @@ export class KJCanvasRenderer {
         const ratio = this.#pixelRatio ?? Math.max(1, globalThis.devicePixelRatio || 1);
         const targetWidth = Math.max(1, Math.round(this.#width * ratio));
         const targetHeight = Math.max(1, Math.round(this.#height * ratio));
+        const frame = this.#painted;
+        if (reuse && !viewportChanged && frame && !this.#sceneProvider && this.canvas.width === targetWidth && this.canvas.height === targetHeight && frame.pixelRatio === ratio && frame.document === this.#document && frame.revision === this.#document.revision && frame.centerX === this.camera.centerX && frame.centerY === this.camera.centerY && frame.scale === this.camera.scale && this.#backingChanges?.takeRecords().length === 0) return this;
         if (this.canvas.width !== targetWidth) this.canvas.width = targetWidth;
         if (this.canvas.height !== targetHeight) this.canvas.height = targetHeight;
         if (keepFitted && viewportChanged && this.#document) return this.fit();
@@ -728,11 +753,11 @@ export class KJCanvasRenderer {
             (this.#height / 2 - input[1]) / this.camera.scale + this.camera.centerY
         ];
     }
-    panBy(screenDx, screenDy) {
+    panBy(screenDx, screenDy, options = {}) {
         this.#fittedCamera = null;
         this.camera.centerX -= finite(screenDx) / this.camera.scale;
         this.camera.centerY += finite(screenDy) / this.camera.scale;
-        this.render();
+        if (options.render !== false) this.render();
         return this;
     }
     zoomAt(factor, screenPoint = [
@@ -1011,6 +1036,7 @@ export class KJCanvasRenderer {
         return best;
     }
     drawGrips(hoverId) {
+        this.#painted = null;
         const context = this.context;
         context.save();
         context.setLineDash([]);
@@ -1071,6 +1097,8 @@ export class KJCanvasRenderer {
         return n === candidates.length ? run : null;
     }
     render() {
+        this.#painted = null;
+        this.#backingChanges?.takeRecords();
         this.#viewportDiagnostics = [];
         this.#textDrawCount = 0;
         this.#drawnTextTypes.clear();
@@ -1252,6 +1280,14 @@ export class KJCanvasRenderer {
             height: this.#height,
             scale: this.camera.scale
         });
+        if (!this.#sceneProvider && this.#backingChanges && !context.isContextLost?.()) {
+            this.#painted = {
+                ...this.camera,
+                document,
+                revision: document.revision,
+                pixelRatio: this.#pixelRatio ?? Math.max(1, globalThis.devicePixelRatio || 1)
+            };
+        }
         return this.#report;
     }
     #previewResources = new Map();
@@ -1263,6 +1299,7 @@ export class KJCanvasRenderer {
         0,
         0
     ], resources = [], overlay) {
+        if (!overlay || overlay === this.context) this.#painted = null;
         const previous = this.#previewResources, target = this.#previewTarget;
         const frame = overlay && {
             hatch: this.#hatchDiagnostics,
@@ -1336,6 +1373,13 @@ export class KJCanvasRenderer {
         this.#disposeDocument = null;
         this.#observer?.disconnect();
         this.#observer = null;
+        if (this.#backingChanges) {
+            this.#backingChanges.disconnect();
+            this.#backingChanges = null;
+            this.canvas.removeEventListener('contextlost', this.#invalidatePaint);
+            this.canvas.removeEventListener('contextrestored', this.#invalidatePaint);
+        }
+        this.#painted = null;
         this.#document = null;
         this.#spatialScene = null;
         this.#boundsCache = new WeakMap();

@@ -126,9 +126,14 @@ export declare class KJCanvasRenderer {
     setSpace(spaceId: string | null): this;
     setSceneProvider(provider: KJCanvasSceneProvider | null): this;
     resize(width?: number, height?: number): this;
+    /** For automatic layout notifications. Use render() or resize() to force
+     * a repaint after drawing directly on the host canvas. */
+    resizeIfNeeded(width?: number, height?: number): this;
     worldToScreen(input: Point2): Point2;
     screenToWorld(input: Point2): Point2;
-    panBy(screenDx: number, screenDy: number): this;
+    panBy(screenDx: number, screenDy: number, options?: {
+        render?: boolean;
+    }): this;
     zoomAt(factor: number, screenPoint?: Point2, options?: {
         render?: boolean;
     }): this;

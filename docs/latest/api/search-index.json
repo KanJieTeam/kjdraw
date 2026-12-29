@@ -2,7 +2,7 @@
   "schema": "com.kanjie.kjdraw.api-search-index@1",
   "package": "@kanjieteam/kjdraw",
   "version": "1.2.0",
-  "sourceDigest": "sha256:acc225a5da9b693c03002f8e5ed2cc24cfc7168f4f9444219ca7115c43028bc6",
+  "sourceDigest": "sha256:37db45137b9fefacadb063dfe49ba85db81991c14fdc7fe4d0333c09f92ac969",
   "entries": [
     {
       "name": "KJPlanarBoundary",
