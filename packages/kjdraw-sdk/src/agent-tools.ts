@@ -12,7 +12,7 @@ import type { KJHatchPatternCatalog } from './hatch-pattern-catalog.js'
 import { queryNativeCurveBounds, queryNativeCurveNeighborhood, type KJNativeCurveQueryOptions, type KJNativeCurveNeighborhoodOptions } from './agent-native-geometry-query.js'
 export type { KJNativeCurveQueryOptions, KJNativeCurveNeighborhoodOptions, KJNativeCurveBoundsPage, KJNativeCurveNeighborhoodPage } from './agent-native-geometry-query.js'
 import { KJDrawError, KJRevisionConflictError, KJValidationError } from './errors.js'
-import { deepFreeze, normalizeName, stableHash } from './utils.js'
+import { canonicalStringify, deepFreeze, normalizeName, stableHash } from './utils.js'
 import { createId } from './ids.js'
 import { expandAgentTextAffixes } from './text-edit.js'
 import { validateAgentSourceText } from './agent-source-text.js'
@@ -238,6 +238,12 @@ const queryFilters: KJAgentToolSchema = { ...object({ ids: queryStrings, types: 
 // previously published unbound and restricted definition tables unchanged.
 const regionScope = { expectedRevision: revision, ids: { ...queryStrings, minItems: 1, maxItems: 4096 } }
 const regionById = objectWithOptional({ ...regionScope, regionId: text }, ['ids'])
+const reviewProposalTool: KJAgentToolDefinition = {
+  name: 'cad_review_proposal', effect: 'read',
+  description: 'Compare a pending geometry preview from this session with the current drawing. Pass its planId and the CURRENT expectedRevision. Lists changed payload fields or missing targets. A stale plan always requires a new preview and host approval.',
+  inputSchema: object({ expectedRevision: revision, planId: text }),
+}
+const repreviewTools = new Set(['cad_propose_move', 'cad_propose_rotate', 'cad_propose_scale', 'cad_propose_set_circle_radius'])
 const regionTools: readonly KJAgentToolDefinition[] = [
   { name: 'cad_extract_regions', effect: 'read',
     description: 'Read closed XY regions, holes, areas and source IDs at the current drawing revision. Omit ids for all eligible geometry or supply an explicit selection. Use the same revision and selection for follow-up queries.',
@@ -1219,7 +1225,7 @@ export class KJAgentToolSession {
     const millimeterTools = ['cad_read_geology_source', 'cad_propose_geology_revision', 'cad_propose_geology_scalar_revision', 'cad_propose_manufacturing_sheet', 'cad_propose_architecture_plan', 'cad_propose_cartesian_chart', 'cad_propose_geology_column', 'cad_propose_geology_section', 'cad_propose_geology_section_example', 'cad_propose_geology_plan_example']
     const sectionPack = this.#geologySectionKnowledge?.pack ?? KJDRAW_GEOLOGY_KNOWLEDGE_PACK
     const sectionRule = sectionPack.rules?.['geology-section-layout'] as Record<string, unknown> | undefined
-    const base = this.#options.toolProfile === 'full' ? [...KJDRAW_AGENT_TOOLS, ...regionTools] : KJDRAW_AGENT_TOOLS
+    const base = this.#options.toolProfile === 'full' ? [...KJDRAW_AGENT_TOOLS, ...regionTools, reviewProposalTool] : KJDRAW_AGENT_TOOLS
     const tools = this.#plateCommand && units === 'millimeter' && this.#plateCommand === plateCommandFor(this.#sdk)
       ? [...base, ...plateTools] : base
     return deepFreeze(tools.filter(tool => this.#options.toolProfile === 'full' || KJDRAW_GEOLOGY_SCALAR_TOOL_NAMES.includes(tool.name)).filter(tool => !millimeterTools.includes(tool.name) || units === 'millimeter').filter(tool => tool.name !== 'cad_propose_site_plan' || units === 'meter').map(tool => {
@@ -1271,7 +1277,7 @@ export class KJAgentToolSession {
   #sdk: KJDrawSDK
   #document: KJDocument
   #options: ReadonlyDeep<KJAgentToolSessionOptions & { toolProfile: KJAgentToolProfile }>
-  #pending = new Map<string, { envelope: Readonly<KJCommandEnvelope>; preview: KJAgentGeometryPreview; definition: KJRegisteredCommand; sourceToolName: string; sourceAsset?: ReadonlyDeep<KJAgentInputAssetDescriptor>; task?: KJAgentTaskProposalBinding }>()
+  #pending = new Map<string, { envelope: Readonly<KJCommandEnvelope>; preview: KJAgentGeometryPreview; definition: KJRegisteredCommand; sourceToolName: string; repreviewInput?: Record<string, unknown>; sourceAsset?: ReadonlyDeep<KJAgentInputAssetDescriptor>; task?: KJAgentTaskProposalBinding }>()
   #inputAssets = new Map<string, ReadonlyDeep<KJAgentInputAsset>>()
   #inputAssetBytes = 0
   #roadRecipes = new Map<string, ReadonlyDeep<KJRestoredRoadDrawingRecipe>>()
@@ -1419,6 +1425,7 @@ export class KJAgentToolSession {
         }
         else if (name === 'cad_read_components') value = { documentId: document.id, revision: document.revision, ...searchComponentCatalog({ query: args.query, category: args.category, locale: args.locale, limit: args.limit, cursor: args.cursor }) }
         else if (name === 'cad_read_selection_sets') value = createSelectionSetContext(document, args.offset as number, args.limit as number, args.maxBytes as number)
+        else if (name === reviewProposalTool.name) value = this.#reviewProposal(String(args.planId))
         else if (regionTools.some(tool => tool.name === name)) {
           // Do not let structuredClone silently widen a hidden selection.
           if (Object.hasOwn(input as object, 'ids') && !Object.hasOwn(args, 'ids'))
@@ -1995,7 +2002,10 @@ export class KJAgentToolSession {
             if (name === 'cad_propose_relayer' && new TextEncoder().encode(JSON.stringify({ ok: true, value })).length > Number(args.maxBytes)) throw new KJValidationError('Relayer proposal exceeds maxBytes; increase the exact response budget')
             if (name === 'cad_propose_structural_edit' && new TextEncoder().encode(JSON.stringify({ ok: true, value })).length > Number(args.maxBytes)) throw new KJValidationError('Structural edit proposal exceeds maxBytes; increase the exact response budget')
             await this.#sdk.executeCommandEnvelope(envelope, { document })
-            this.#pending.set(envelope.id, { envelope, preview, definition, sourceToolName: name, ...(sourceAsset ? { sourceAsset } : {}) })
+            // Only retain caller intent for explicit-ID, non-creating operations.
+            // Never replay resolved command arguments or a dynamic selection set.
+            const repreviewInput = this.#options.toolProfile === 'full' && repreviewTools.has(name) && !selectionSet ? structuredClone(args) : undefined
+            this.#pending.set(envelope.id, { envelope, preview, definition, sourceToolName: name, ...(repreviewInput ? { repreviewInput } : {}), ...(sourceAsset ? { sourceAsset } : {}) })
             this.#proposals++
           }
         }
@@ -2147,6 +2157,51 @@ export class KJAgentToolSession {
     } finally { this.#busy = false }
   }
 
+  #reviewProposal(planId: string) {
+    const pending = this.#pending.get(planId)
+    if (!pending || pending.task || this.#sdk.agentPlans.get(planId)?.status !== 'active')
+      throw new KJValidationError('An active, unbound proposal from this session is required')
+    const { preview, repreviewInput, sourceToolName, definition } = pending
+    const changedTargets: { id: string; type: string; change: 'removed' | 'replaced' | 'edited'; fields: string[] }[] = []
+    for (const entity of preview.before) {
+      const current = this.#document.getObject(entity.id)
+      const { id, type, payload } = entity
+      if (!current || current.erased) changedTargets.push({ id, type, change: 'removed', fields: [] })
+      else if (current.kind !== 'entity' || current.type !== type)
+        changedTargets.push({ id, type, change: 'replaced', fields: ['type'] })
+      else {
+        const keys = new Set([...Object.keys(payload), ...Object.keys(current.payload)])
+        const fields = [...keys].filter(key => Object.hasOwn(payload, key) !== Object.hasOwn(current.payload, key)
+          || canonicalStringify(payload[key]) !== canonicalStringify(current.payload[key])).sort()
+        if (fields.length) changedTargets.push({ id, type, change: 'edited', fields })
+      }
+    }
+    const revision = this.#document.revision
+    const stale = preview.revision !== revision
+    const commandChanged = this.#sdk.commands.resolve(pending.envelope.command) !== definition
+    const canRepreview = stale && !!repreviewInput && !commandChanged && repreviewInput.units === this.units
+      && changedTargets.every(t => t.change === 'edited')
+    return {
+      documentId: this.#document.id, planId, sourceToolName, revision, previewRevision: preview.revision,
+      status: stale ? 'stale' : commandChanged ? 'command-changed' : 'current',
+      scope: 'preview-before-entity-payloads', changedTargets, commandChanged, canRepreview,
+    }
+  }
+
+  /** Host-only. Build a fresh proposal from the original explicit request.
+   * No implicit approval, stale plan reuse or transfer of task bindings. */
+  async repreview(planId: string, expectedRevision: number): Promise<KJAgentToolResult> {
+    try {
+      if (this.#busy) throw new KJValidationError('Session is busy; wait for the current operation')
+      this.#assertAttached()
+      if (this.#document.revision !== expectedRevision) throw new KJRevisionConflictError(expectedRevision, this.#document.revision)
+      const review = this.#reviewProposal(planId)
+      if (!review.canRepreview) throw new KJValidationError('Cannot refresh this proposal. Read the current drawing and make a new request.')
+      const pending = this.#pending.get(planId)!
+      return this.call(pending.sourceToolName, { ...pending.repreviewInput, expectedRevision })
+    } catch (error) { return failure(error) }
+  }
+
   /** Invoke only after an authenticated host collected review of these exact arguments. */
   async approve(planId: string, reviewerId: string): Promise<KJAgentToolResult> {
     if (this.#busy) return failure(new KJValidationError('Session is busy; wait for the current operation'))
@@ -2171,6 +2226,10 @@ export class KJAgentToolSession {
       if (!pending) throw new KJValidationError('Proposal is unavailable in this session')
       if (pending.task) throw new KJValidationError('Task-bound proposals require approveTask so geometry and task evidence commit atomically')
       const plan = pending.envelope
+      // No mutation has been attempted. Retain the stale preview so a host
+      // can inspect the conflict and request a new, separately reviewed plan.
+      if (plan.expectedRevision !== this.#document.revision)
+        throw new KJRevisionConflictError(plan.expectedRevision, this.#document.revision)
       if (pending.sourceAsset && this.#inputAssets.get(pending.sourceAsset.assetId)?.descriptor !== pending.sourceAsset) throw new KJValidationError('Input asset binding changed since preview; propose again')
       if (this.#sdk.commands.resolve(plan.command) !== pending.definition) throw new KJValidationError('Command changed since preview; reject and propose again')
       const envelope = this.#sdk.createCommandEnvelope(plan.command, plan.arguments, {

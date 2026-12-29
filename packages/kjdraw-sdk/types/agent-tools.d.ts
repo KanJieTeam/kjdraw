@@ -324,6 +324,9 @@ export declare class KJAgentToolSession {
     bindTaskProposal(planId: string, input: KJAgentTaskProposalBinding): void;
     /** Approve an exact task-bound mutation; geometry, checks and task receipt commit atomically. */
     approveTask(planId: string, reviewerId: string, at: string): Promise<KJAgentToolResult>;
+    /** Host-only. Build a fresh proposal from the original explicit request.
+     * No implicit approval, stale plan reuse or transfer of task bindings. */
+    repreview(planId: string, expectedRevision: number): Promise<KJAgentToolResult>;
     /** Invoke only after an authenticated host collected review of these exact arguments. */
     approve(planId: string, reviewerId: string): Promise<KJAgentToolResult>;
     reject(planId: string, reviewerId: string): KJAgentToolResult;
