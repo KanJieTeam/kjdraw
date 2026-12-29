@@ -2,7 +2,7 @@
   "schema": "com.kanjie.kjdraw.api-search-index@1",
   "package": "@kanjieteam/kjdraw",
   "version": "1.2.0",
-  "sourceDigest": "sha256:d89e216cf311747e5b268f26c4c99f0e21295fd763c6701bad42d1072795264b",
+  "sourceDigest": "sha256:ee3a93b27004dfe6587ab026c5b943e2ad50ec4ff82253de4fe6cf50d47709b1",
   "entries": [
     {
       "name": "KJPlanarBoundary",
@@ -7413,6 +7413,14 @@
       "summary": "export declare function applyDrawingRepairs(doc: KJDocument, plan: DrawingRepairPlan, options: { approved: boolean; }): Promise<string[]>;"
     },
     {
+      "name": "applyDXFTextPatch",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-applydxftextpatch",
+      "anchor": "root-function-applydxftextpatch",
+      "summary": "export declare function applyDXFTextPatch(source: Uint8Array, plan: KJDXFTextPatch): Promise<Uint8Array>;"
+    },
+    {
       "name": "applyGeologyDrawingRevision",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -8133,6 +8141,22 @@
       "summary": "export declare function createDrawingPrintHtml(document: KJDocument, options: KJDrawingPrintOptions): KJDrawingPrintHtml;"
     },
     {
+      "name": "createDrawingRecovery",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-createdrawingrecovery",
+      "anchor": "root-function-createdrawingrecovery",
+      "summary": "export declare function createDrawingRecovery(drawing: KJDocument, options: KJRecoveryOptions): { readonly state: KJRecoveryState; flush: () => Promise<void>; dispose(): void; };"
+    },
+    {
+      "name": "createDrawingRecoveryPanel",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-createdrawingrecoverypanel",
+      "anchor": "root-function-createdrawingrecoverypanel",
+      "summary": "export declare function createDrawingRecoveryPanel(host: HTMLElement, editor: KJDrawEditor, options: { key: string; delayMs?: number; }): { dispose: () => void; flush: () => Promise<void>; };"
+    },
+    {
       "name": "createDrawingSummary",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -8155,6 +8179,14 @@
       "href": "./api/reference/#root-function-createdxffileadapter",
       "anchor": "root-function-createdxffileadapter",
       "summary": "export declare function createDXFFileAdapter(options?: DxfAdapterOptions): Readonly<KJFileAdapter<KJDocument, string>>;"
+    },
+    {
+      "name": "createDXFTextPanel",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-createdxftextpanel",
+      "anchor": "root-function-createdxftextpanel",
+      "summary": "export declare function createDXFTextPanel(host: HTMLElement, options?: { locale?: 'en' | 'zh-CN'; theme?: 'light' | 'dark'; }): { reset: () => void; setOptions: (next: { locale?: 'en' | 'zh-CN'; theme?: 'light' | 'dark'"
     },
     {
       "name": "createEmptyDocumentState",
@@ -8403,6 +8435,14 @@
       "href": "./api/reference/#root-function-diffdrawings",
       "anchor": "root-function-diffdrawings",
       "summary": "export declare function diffDrawings(before: KJDocument, after: KJDocument): DrawingDiff;"
+    },
+    {
+      "name": "discardDrawingRecovery",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-discarddrawingrecovery",
+      "anchor": "root-function-discarddrawingrecovery",
+      "summary": "export declare function discardDrawingRecovery(key: string, expectedToken: string): Promise<void>;"
     },
     {
       "name": "distance2",
@@ -12013,6 +12053,22 @@
       "summary": "export type KJDwgConversionTarget = 'DXF' | 'KJD';"
     },
     {
+      "name": "KJDXFTextEdit",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjdxftextedit",
+      "anchor": "root-interface-kjdxftextedit",
+      "summary": "export interface KJDXFTextEdit { readonly handle: string; /** Exact group 1 value, including leading and trailing spaces. */ readonly expectedText: string; readonly text: string; }"
+    },
+    {
+      "name": "KJDXFTextPatch",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjdxftextpatch",
+      "anchor": "root-interface-kjdxftextpatch",
+      "summary": "export interface KJDXFTextPatch { readonly edits: readonly KJDXFTextEdit[]; readonly version: string; readonly sourceSha256: string; readonly outputSha256: string; readonly sourceBytes: number; readonly outputBytes: numb"
+    },
+    {
       "name": "KJEditingEntity",
       "kind": "interface",
       "module": "@kanjieteam/kjdraw",
@@ -14389,6 +14445,22 @@
       "summary": "export type KJReadonlyObjectRecord<TPayload extends KJObjectPayload = KJObjectPayload> = ReadonlyDeep<KJObjectRecord<TPayload>>;"
     },
     {
+      "name": "KJRecoveryOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjrecoveryoptions",
+      "anchor": "root-interface-kjrecoveryoptions",
+      "summary": "export interface KJRecoveryOptions { /** A stable key unique to this host, user and drawing within the current origin. */ key: string; delayMs?: number; /** Only pass the token from a draft the user explicitly resumed. *"
+    },
+    {
+      "name": "KJRecoveryState",
+      "kind": "type",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-type-kjrecoverystate",
+      "anchor": "root-type-kjrecoverystate",
+      "summary": "export type KJRecoveryState = 'idle' | 'pending' | 'saving' | 'saved' | 'conflict' | 'error';"
+    },
+    {
       "name": "KJRegionFillResult",
       "kind": "interface",
       "module": "@kanjieteam/kjdraw",
@@ -15381,6 +15453,14 @@
       "summary": "export declare function previewAlgebraicRegion(document: KJDocument, input: KJAlgebraicPreviewRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicPreview>;"
     },
     {
+      "name": "previewDXFTextPatch",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-previewdxftextpatch",
+      "anchor": "root-function-previewdxftextpatch",
+      "summary": "export declare function previewDXFTextPatch(source: Uint8Array, edits: readonly KJDXFTextEdit[]): Promise<KJDXFTextPatch>;"
+    },
+    {
       "name": "previewKJModification",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -15427,6 +15507,14 @@
       "href": "./api/reference/#root-function-readdesignrelations",
       "anchor": "root-function-readdesignrelations",
       "summary": "export declare function readDesignRelations(document: KJDocument, ids?: readonly string[]): KJDesignRelationView[];"
+    },
+    {
+      "name": "readDrawingRecovery",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-readdrawingrecovery",
+      "anchor": "root-function-readdrawingrecovery",
+      "summary": "export declare function readDrawingRecovery(key: string): Promise<{ drawing: KJDocument; token: string; savedAt: string; } | null>;"
     },
     {
       "name": "readGeologyDrawingRecipe",
@@ -19210,7 +19298,7 @@
       "module": "@kanjieteam/kjdraw/workbench",
       "href": "./api/reference/#workbench-interface-kjworkbenchopenoptions",
       "anchor": "workbench-interface-kjworkbenchopenoptions",
-      "summary": "export interface KJWorkbenchOpenOptions extends KJFileAdapterOptions { fileName?: string; }"
+      "summary": "export interface KJWorkbenchOpenOptions extends KJFileAdapterOptions { fileName?: string; /** Authorize this DXF read only (64 MiB, 1M entities, 8M tags). Requires * a module Worker by default. Explicit lower limits stil"
     },
     {
       "name": "KJWorkbenchPngOptions",

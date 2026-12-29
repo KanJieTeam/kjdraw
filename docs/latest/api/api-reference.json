@@ -3,7 +3,7 @@
   "package": "@kanjieteam/kjdraw",
   "version": "1.2.0",
   "source": "packages/kjdraw-sdk/types",
-  "sourceDigest": "sha256:d89e216cf311747e5b268f26c4c99f0e21295fd763c6701bad42d1072795264b",
+  "sourceDigest": "sha256:ee3a93b27004dfe6587ab026c5b943e2ad50ec4ff82253de4fe6cf50d47709b1",
   "modules": [
     {
       "exportPath": "./planar-boundaries",
@@ -2195,7 +2195,7 @@
         {
           "name": "KJDrawEditorOptions",
           "kind": "interface",
-          "declaration": "export interface KJDrawEditorOptions {\n    /** Drawing to open initially. Defaults to the included sample. */\n    document?: KJDocument | 'sample' | 'blank' | null;\n    /** Reuse an application SDK to share commands and plugins. */\n    sdk?: KJDrawSDK;\n    /** Workbench language. Default: en. */\n    locale?: KJWorkbenchLocale;\n    /** Panel and canvas appearance. Default: dark. */\n    theme?: KJWorkbenchTheme;\n    /** Workbench chrome arrangement. Default: classic. */\n    layout?: KJWorkbenchLayout;\n    /** Enable inspection and file export with editing controls disabled. Default: false. */\n    readonly?: boolean;\n    /** Show the drawing grid. Default: true. */\n    grid?: boolean;\n    /** Show the ribbon toolbar. Default: true. */\n    toolbar?: boolean;\n    /** Show the layers panel. Default: true. */\n    layers?: boolean;\n    /** Show the properties panel. Default: true. */\n    properties?: boolean;\n    /** Editor title displayed above the drawing. */\n    title?: string;\n    /** Maximum input file size in bytes. Default: 20 MiB. */\n    maxFileBytes?: number;\n    onReady?: (editor: KJDrawEditor) => void;\n    onChange?: (event: KJDrawWorkbenchChange) => void;\n    onSelectionChange?: (event: KJDrawEditorSelectionEvent) => void;\n    onError?: (error: unknown) => void;\n}",
+          "declaration": "export interface KJDrawEditorOptions {\n    /** Drawing to open initially. Defaults to the included sample. */\n    document?: KJDocument | 'sample' | 'blank' | null;\n    /** Reuse an application SDK to share commands and plugins. */\n    sdk?: KJDrawSDK;\n    /** Workbench language. Default: en. */\n    locale?: KJWorkbenchLocale;\n    /** Panel and canvas appearance. Default: dark. */\n    theme?: KJWorkbenchTheme;\n    /** Workbench chrome arrangement. Default: classic. */\n    layout?: KJWorkbenchLayout;\n    /** Enable inspection and file export with editing controls disabled. Default: false. */\n    readonly?: boolean;\n    /** Show the drawing grid. Default: true. */\n    grid?: boolean;\n    /** Show the ribbon toolbar. Default: true. */\n    toolbar?: boolean;\n    /** Show the layers panel. Default: true. */\n    layers?: boolean;\n    /** Show the properties panel. Default: true. */\n    properties?: boolean;\n    /** Editor title displayed above the drawing. */\n    title?: string;\n    /** Maximum input file size in bytes. Default: 20 MiB. */\n    maxFileBytes?: number;\n    /** Ask the host before expanding limits for one DXF selected in the toolbar. */\n    confirmLargeDxf?: NonNullable<KJDrawWorkbenchOptions['confirmLargeDxf']>;\n    onReady?: (editor: KJDrawEditor) => void;\n    onChange?: (event: KJDrawWorkbenchChange) => void;\n    onSelectionChange?: (event: KJDrawEditorSelectionEvent) => void;\n    onError?: (error: unknown) => void;\n}",
           "source": "editor.d.ts",
           "anchor": "editor-interface-kjdraweditoroptions"
         },
@@ -6681,7 +6681,7 @@
         {
           "name": "KJDraw",
           "kind": "const",
-          "declaration": "export declare const KJDraw: import(\"vue\").DefineComponent<import(\"vue\").ExtractPropTypes<{\n    document: {\n        type: PropType<KJDocument | 'sample' | 'blank' | null>;\n        default: string;\n    };\n    sdk: {\n        type: PropType<KJDrawSDK>;\n        default: undefined;\n    };\n    locale: {\n        type: PropType<KJWorkbenchLocale>;\n        default: string;\n    };\n    theme: {\n        type: PropType<KJWorkbenchTheme>;\n        default: string;\n    };\n    layout: {\n        type: PropType<KJWorkbenchLayout>;\n        default: string;\n    };\n    readonly: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    grid: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    toolbar: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    layers: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    properties: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    title: {\n        type: StringConstructor;\n        default: undefined;\n    };\n    maxFileBytes: {\n        type: NumberConstructor;\n        default: undefined;\n    };\n    onReady: {\n        type: PropType<(editor: KJDrawEditor) => void>;\n        default: undefined;\n    };\n    onChange: {\n        type: PropType<(event: KJDrawWorkbenchChange) => void>;\n        default: undefined;\n    };\n    onSelectionChange: {\n        type: PropType<(event: KJDrawEditorSelectionEvent) => void>;\n        default: undefined;\n    };\n    onError: {\n        type: PropType<(error: unknown) => void>;\n        default: undefined;\n    };\n}>, () => import(\"vue\").VNode<import(\"vue\").RendererNode, import(\"vue\").RendererElement, {\n    [key: string]: any;\n}>, {}, {}, {}, import(\"vue\").ComponentOptionsMixin, import(\"vue\").ComponentOptionsMixin, {}, string, import(\"vue\").PublicProps, Readonly<import(\"vue\").ExtractPropTypes<{\n    document: {\n        type: PropType<KJDocument | 'sample' | 'blank' | null>;\n        default: string;\n    };\n    sdk: {\n        type: PropType<KJDrawSDK>;\n        default: undefined;\n    };\n    locale: {\n        type: PropType<KJWorkbenchLocale>;\n        default: string;\n    };\n    theme: {\n        type: PropType<KJWorkbenchTheme>;\n        default: string;\n    };\n    layout: {\n        type: PropType<KJWorkbenchLayout>;\n        default: string;\n    };\n    readonly: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    grid: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    toolbar: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    layers: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    properties: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    title: {\n        type: StringConstructor;\n        default: undefined;\n    };\n    maxFileBytes: {\n        type: NumberConstructor;\n        default: undefined;\n    };\n    onReady: {\n        type: PropType<(editor: KJDrawEditor) => void>;\n        default: undefined;\n    };\n    onChange: {\n        type: PropType<(event: KJDrawWorkbenchChange) => void>;\n        default: undefined;\n    };\n    onSelectionChange: {\n        type: PropType<(event: KJDrawEditorSelectionEvent) => void>;\n        default: undefined;\n    };\n    onError: {\n        type: PropType<(error: unknown) => void>;\n        default: undefined;\n    };\n}>> & Readonly<{}>, {\n    document: \"blank\" | \"sample\" | KJDocument | null;\n    sdk: KJDrawSDK;\n    locale: KJWorkbenchLocale;\n    theme: KJWorkbenchTheme;\n    layout: \"classic\" | \"compact\" | \"focus\";\n    readonly: boolean;\n    grid: boolean;\n    toolbar: boolean;\n    layers: boolean;\n    properties: boolean;\n    title: string;\n    maxFileBytes: number;\n    onReady: (editor: KJDrawEditor) => void;\n    onChange: (event: KJDrawWorkbenchChange) => void;\n    onSelectionChange: (event: KJDrawEditorSelectionEvent) => void;\n    onError: (error: unknown) => void;\n}, {}, {}, {}, string, import(\"vue\").ComponentProvideOptions, true, {}, any>;",
+          "declaration": "export declare const KJDraw: import(\"vue\").DefineComponent<import(\"vue\").ExtractPropTypes<{\n    document: {\n        type: PropType<KJDocument | 'sample' | 'blank' | null>;\n        default: string;\n    };\n    sdk: {\n        type: PropType<KJDrawSDK>;\n        default: undefined;\n    };\n    locale: {\n        type: PropType<KJWorkbenchLocale>;\n        default: string;\n    };\n    theme: {\n        type: PropType<KJWorkbenchTheme>;\n        default: string;\n    };\n    layout: {\n        type: PropType<KJWorkbenchLayout>;\n        default: string;\n    };\n    readonly: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    grid: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    toolbar: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    layers: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    properties: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    title: {\n        type: StringConstructor;\n        default: undefined;\n    };\n    maxFileBytes: {\n        type: NumberConstructor;\n        default: undefined;\n    };\n    confirmLargeDxf: {\n        type: PropType<NonNullable<KJDrawEditorOptions['confirmLargeDxf']>>;\n        default: undefined;\n    };\n    onReady: {\n        type: PropType<(editor: KJDrawEditor) => void>;\n        default: undefined;\n    };\n    onChange: {\n        type: PropType<(event: KJDrawWorkbenchChange) => void>;\n        default: undefined;\n    };\n    onSelectionChange: {\n        type: PropType<(event: KJDrawEditorSelectionEvent) => void>;\n        default: undefined;\n    };\n    onError: {\n        type: PropType<(error: unknown) => void>;\n        default: undefined;\n    };\n}>, () => import(\"vue\").VNode<import(\"vue\").RendererNode, import(\"vue\").RendererElement, {\n    [key: string]: any;\n}>, {}, {}, {}, import(\"vue\").ComponentOptionsMixin, import(\"vue\").ComponentOptionsMixin, {}, string, import(\"vue\").PublicProps, Readonly<import(\"vue\").ExtractPropTypes<{\n    document: {\n        type: PropType<KJDocument | 'sample' | 'blank' | null>;\n        default: string;\n    };\n    sdk: {\n        type: PropType<KJDrawSDK>;\n        default: undefined;\n    };\n    locale: {\n        type: PropType<KJWorkbenchLocale>;\n        default: string;\n    };\n    theme: {\n        type: PropType<KJWorkbenchTheme>;\n        default: string;\n    };\n    layout: {\n        type: PropType<KJWorkbenchLayout>;\n        default: string;\n    };\n    readonly: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    grid: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    toolbar: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    layers: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    properties: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    title: {\n        type: StringConstructor;\n        default: undefined;\n    };\n    maxFileBytes: {\n        type: NumberConstructor;\n        default: undefined;\n    };\n    confirmLargeDxf: {\n        type: PropType<NonNullable<KJDrawEditorOptions['confirmLargeDxf']>>;\n        default: undefined;\n    };\n    onReady: {\n        type: PropType<(editor: KJDrawEditor) => void>;\n        default: undefined;\n    };\n    onChange: {\n        type: PropType<(event: KJDrawWorkbenchChange) => void>;\n        default: undefined;\n    };\n    onSelectionChange: {\n        type: PropType<(event: KJDrawEditorSelectionEvent) => void>;\n        default: undefined;\n    };\n    onError: {\n        type: PropType<(error: unknown) => void>;\n        default: undefined;\n    };\n}>> & Readonly<{}>, {\n    document: \"blank\" | \"sample\" | KJDocument | null;\n    sdk: KJDrawSDK;\n    locale: KJWorkbenchLocale;\n    theme: KJWorkbenchTheme;\n    layout: \"classic\" | \"compact\" | \"focus\";\n    readonly: boolean;\n    grid: boolean;\n    toolbar: boolean;\n    layers: boolean;\n    properties: boolean;\n    title: string;\n    maxFileBytes: number;\n    confirmLargeDxf: (request: Readonly<{\n        fileName: string;\n        bytes: number;\n        reason: 'size' | 'entity' | 'tag';\n        signal: AbortSignal;\n    }>) => boolean | Promise<boolean>;\n    onReady: (editor: KJDrawEditor) => void;\n    onChange: (event: KJDrawWorkbenchChange) => void;\n    onSelectionChange: (event: KJDrawEditorSelectionEvent) => void;\n    onError: (error: unknown) => void;\n}, {}, {}, {}, string, import(\"vue\").ComponentProvideOptions, true, {}, any>;",
           "source": "vue.d.ts",
           "anchor": "vue-const-kjdraw"
         },
@@ -6748,6 +6748,13 @@
           "declaration": "export declare function applyDrawingRepairs(doc: KJDocument, plan: DrawingRepairPlan, options: {\n    approved: boolean;\n}): Promise<string[]>;",
           "source": "drawing-review.d.ts",
           "anchor": "root-function-applydrawingrepairs"
+        },
+        {
+          "name": "applyDXFTextPatch",
+          "kind": "function",
+          "declaration": "export declare function applyDXFTextPatch(source: Uint8Array, plan: KJDXFTextPatch): Promise<Uint8Array>;",
+          "source": "dxf-preserve.d.ts",
+          "anchor": "root-function-applydxftextpatch"
         },
         {
           "name": "applyGeologyDrawingRevision",
@@ -7380,6 +7387,20 @@
           "anchor": "root-function-createdrawingprinthtml"
         },
         {
+          "name": "createDrawingRecovery",
+          "kind": "function",
+          "declaration": "export declare function createDrawingRecovery(drawing: KJDocument, options: KJRecoveryOptions): {\n    readonly state: KJRecoveryState;\n    flush: () => Promise<void>;\n    dispose(): void;\n};",
+          "source": "drawing-recovery.d.ts",
+          "anchor": "root-function-createdrawingrecovery"
+        },
+        {
+          "name": "createDrawingRecoveryPanel",
+          "kind": "function",
+          "declaration": "export declare function createDrawingRecoveryPanel(host: HTMLElement, editor: KJDrawEditor, options: {\n    key: string;\n    delayMs?: number;\n}): {\n    dispose: () => void;\n    flush: () => Promise<void>;\n};",
+          "source": "drawing-recovery-panel.d.ts",
+          "anchor": "root-function-createdrawingrecoverypanel"
+        },
+        {
           "name": "createDrawingSummary",
           "kind": "function",
           "declaration": "export declare function createDrawingSummary(host: HTMLElement, editor: KJDrawEditor, options?: {\n    locale?: 'en' | 'zh-CN';\n    theme?: 'light' | 'dark';\n}): {\n    refresh(): void;\n    dispose(): void;\n};",
@@ -7399,6 +7420,13 @@
           "declaration": "export declare function createDXFFileAdapter(options?: DxfAdapterOptions): Readonly<KJFileAdapter<KJDocument, string>>;",
           "source": "dxf-adapter.d.ts",
           "anchor": "root-function-createdxffileadapter"
+        },
+        {
+          "name": "createDXFTextPanel",
+          "kind": "function",
+          "declaration": "export declare function createDXFTextPanel(host: HTMLElement, options?: {\n    locale?: 'en' | 'zh-CN';\n    theme?: 'light' | 'dark';\n}): {\n    reset: () => void;\n    setOptions: (next: {\n        locale?: 'en' | 'zh-CN';\n        theme?: 'light' | 'dark';\n    }) => void;\n    dispose: () => void;\n};",
+          "source": "dxf-text-panel.d.ts",
+          "anchor": "root-function-createdxftextpanel"
         },
         {
           "name": "createEmptyDocumentState",
@@ -7616,6 +7644,13 @@
           "declaration": "export declare function diffDrawings(before: KJDocument, after: KJDocument): DrawingDiff;",
           "source": "drawing-review.d.ts",
           "anchor": "root-function-diffdrawings"
+        },
+        {
+          "name": "discardDrawingRecovery",
+          "kind": "function",
+          "declaration": "export declare function discardDrawingRecovery(key: string, expectedToken: string): Promise<void>;",
+          "source": "drawing-recovery.d.ts",
+          "anchor": "root-function-discarddrawingrecovery"
         },
         {
           "name": "distance2",
@@ -10476,7 +10511,7 @@
         {
           "name": "KJDrawEditorOptions",
           "kind": "interface",
-          "declaration": "export interface KJDrawEditorOptions {\n    /** Drawing to open initially. Defaults to the included sample. */\n    document?: KJDocument | 'sample' | 'blank' | null;\n    /** Reuse an application SDK to share commands and plugins. */\n    sdk?: KJDrawSDK;\n    /** Workbench language. Default: en. */\n    locale?: KJWorkbenchLocale;\n    /** Panel and canvas appearance. Default: dark. */\n    theme?: KJWorkbenchTheme;\n    /** Workbench chrome arrangement. Default: classic. */\n    layout?: KJWorkbenchLayout;\n    /** Enable inspection and file export with editing controls disabled. Default: false. */\n    readonly?: boolean;\n    /** Show the drawing grid. Default: true. */\n    grid?: boolean;\n    /** Show the ribbon toolbar. Default: true. */\n    toolbar?: boolean;\n    /** Show the layers panel. Default: true. */\n    layers?: boolean;\n    /** Show the properties panel. Default: true. */\n    properties?: boolean;\n    /** Editor title displayed above the drawing. */\n    title?: string;\n    /** Maximum input file size in bytes. Default: 20 MiB. */\n    maxFileBytes?: number;\n    onReady?: (editor: KJDrawEditor) => void;\n    onChange?: (event: KJDrawWorkbenchChange) => void;\n    onSelectionChange?: (event: KJDrawEditorSelectionEvent) => void;\n    onError?: (error: unknown) => void;\n}",
+          "declaration": "export interface KJDrawEditorOptions {\n    /** Drawing to open initially. Defaults to the included sample. */\n    document?: KJDocument | 'sample' | 'blank' | null;\n    /** Reuse an application SDK to share commands and plugins. */\n    sdk?: KJDrawSDK;\n    /** Workbench language. Default: en. */\n    locale?: KJWorkbenchLocale;\n    /** Panel and canvas appearance. Default: dark. */\n    theme?: KJWorkbenchTheme;\n    /** Workbench chrome arrangement. Default: classic. */\n    layout?: KJWorkbenchLayout;\n    /** Enable inspection and file export with editing controls disabled. Default: false. */\n    readonly?: boolean;\n    /** Show the drawing grid. Default: true. */\n    grid?: boolean;\n    /** Show the ribbon toolbar. Default: true. */\n    toolbar?: boolean;\n    /** Show the layers panel. Default: true. */\n    layers?: boolean;\n    /** Show the properties panel. Default: true. */\n    properties?: boolean;\n    /** Editor title displayed above the drawing. */\n    title?: string;\n    /** Maximum input file size in bytes. Default: 20 MiB. */\n    maxFileBytes?: number;\n    /** Ask the host before expanding limits for one DXF selected in the toolbar. */\n    confirmLargeDxf?: NonNullable<KJDrawWorkbenchOptions['confirmLargeDxf']>;\n    onReady?: (editor: KJDrawEditor) => void;\n    onChange?: (event: KJDrawWorkbenchChange) => void;\n    onSelectionChange?: (event: KJDrawEditorSelectionEvent) => void;\n    onError?: (error: unknown) => void;\n}",
           "source": "editor.d.ts",
           "anchor": "root-interface-kjdraweditoroptions"
         },
@@ -10773,6 +10808,20 @@
           "declaration": "export type KJDwgConversionTarget = 'DXF' | 'KJD';",
           "source": "dwg-conversion.d.ts",
           "anchor": "root-type-kjdwgconversiontarget"
+        },
+        {
+          "name": "KJDXFTextEdit",
+          "kind": "interface",
+          "declaration": "export interface KJDXFTextEdit {\n    readonly handle: string;\n    /** Exact group 1 value, including leading and trailing spaces. */\n    readonly expectedText: string;\n    readonly text: string;\n}",
+          "source": "dxf-preserve.d.ts",
+          "anchor": "root-interface-kjdxftextedit"
+        },
+        {
+          "name": "KJDXFTextPatch",
+          "kind": "interface",
+          "declaration": "export interface KJDXFTextPatch {\n    readonly edits: readonly KJDXFTextEdit[];\n    readonly version: string;\n    readonly sourceSha256: string;\n    readonly outputSha256: string;\n    readonly sourceBytes: number;\n    readonly outputBytes: number;\n}",
+          "source": "dxf-preserve.d.ts",
+          "anchor": "root-interface-kjdxftextpatch"
         },
         {
           "name": "KJEditingEntity",
@@ -12854,6 +12903,20 @@
           "anchor": "root-type-kjreadonlyobjectrecord"
         },
         {
+          "name": "KJRecoveryOptions",
+          "kind": "interface",
+          "declaration": "export interface KJRecoveryOptions {\n    /** A stable key unique to this host, user and drawing within the current origin. */\n    key: string;\n    delayMs?: number;\n    /** Only pass the token from a draft the user explicitly resumed. */\n    resumeToken?: string;\n    onStatus?: (state: KJRecoveryState, error?: unknown) => void;\n}",
+          "source": "drawing-recovery.d.ts",
+          "anchor": "root-interface-kjrecoveryoptions"
+        },
+        {
+          "name": "KJRecoveryState",
+          "kind": "type",
+          "declaration": "export type KJRecoveryState = 'idle' | 'pending' | 'saving' | 'saved' | 'conflict' | 'error';",
+          "source": "drawing-recovery.d.ts",
+          "anchor": "root-type-kjrecoverystate"
+        },
+        {
           "name": "KJRegionFillResult",
           "kind": "interface",
           "declaration": "export interface KJRegionFillResult {\n    readonly hatchId: string;\n    readonly regionId: string;\n    readonly revisionBefore: number;\n    readonly revisionAfter: number;\n}",
@@ -13722,6 +13785,13 @@
           "anchor": "root-function-previewalgebraicregion"
         },
         {
+          "name": "previewDXFTextPatch",
+          "kind": "function",
+          "declaration": "export declare function previewDXFTextPatch(source: Uint8Array, edits: readonly KJDXFTextEdit[]): Promise<KJDXFTextPatch>;",
+          "source": "dxf-preserve.d.ts",
+          "anchor": "root-function-previewdxftextpatch"
+        },
+        {
           "name": "previewKJModification",
           "kind": "function",
           "declaration": "export declare function previewKJModification(id: KJModificationId, context: KJModificationBuildContext, entities: readonly KJReadonlyObjectRecord[], options?: {\n    readonly maxEntities?: number;\n}): KJModificationPreview | null;",
@@ -13762,6 +13832,13 @@
           "declaration": "export declare function readDesignRelations(document: KJDocument, ids?: readonly string[]): KJDesignRelationView[];",
           "source": "design-relations.d.ts",
           "anchor": "root-function-readdesignrelations"
+        },
+        {
+          "name": "readDrawingRecovery",
+          "kind": "function",
+          "declaration": "export declare function readDrawingRecovery(key: string): Promise<{\n    drawing: KJDocument;\n    token: string;\n    savedAt: string;\n} | null>;",
+          "source": "drawing-recovery.d.ts",
+          "anchor": "root-function-readdrawingrecovery"
         },
         {
           "name": "readGeologyDrawingRecipe",
@@ -17240,7 +17317,7 @@
         {
           "name": "KJDrawWorkbenchOptions",
           "kind": "interface",
-          "declaration": "export interface KJDrawWorkbenchOptions {\n    sdk?: KJDrawSDK;\n    document?: KJDocument | 'blank' | 'sample' | null;\n    locale?: KJWorkbenchLocale;\n    theme?: KJWorkbenchTheme;\n    readonly?: boolean;\n    grid?: boolean;\n    showLayers?: boolean;\n    showInspector?: boolean;\n    toolbar?: boolean;\n    layout?: KJWorkbenchLayout;\n    title?: string;\n    /** Browser-side ceiling checked before a selected file is read into memory. */\n    maxFileBytes?: number;\n    onChange?: (event: KJDrawWorkbenchChange) => void;\n    onError?: (error: unknown) => void;\n}",
+          "declaration": "export interface KJDrawWorkbenchOptions {\n    sdk?: KJDrawSDK;\n    document?: KJDocument | 'blank' | 'sample' | null;\n    locale?: KJWorkbenchLocale;\n    theme?: KJWorkbenchTheme;\n    readonly?: boolean;\n    grid?: boolean;\n    showLayers?: boolean;\n    showInspector?: boolean;\n    toolbar?: boolean;\n    layout?: KJWorkbenchLayout;\n    title?: string;\n    /** Browser-side ceiling checked before a selected file is read into memory. */\n    maxFileBytes?: number;\n    /** Opt into a request from the built-in file picker. Only true allows one\n     * larger DXF read. The host byte ceiling and document authority still apply. */\n    confirmLargeDxf?: (request: Readonly<{\n        fileName: string;\n        bytes: number;\n        reason: 'size' | 'entity' | 'tag';\n        signal: AbortSignal;\n    }>) => boolean | Promise<boolean>;\n    onChange?: (event: KJDrawWorkbenchChange) => void;\n    onError?: (error: unknown) => void;\n}",
           "source": "workbench.d.ts",
           "anchor": "workbench-interface-kjdrawworkbenchoptions"
         },
@@ -17254,7 +17331,7 @@
         {
           "name": "KJWorkbenchOpenOptions",
           "kind": "interface",
-          "declaration": "export interface KJWorkbenchOpenOptions extends KJFileAdapterOptions {\n    fileName?: string;\n}",
+          "declaration": "export interface KJWorkbenchOpenOptions extends KJFileAdapterOptions {\n    fileName?: string;\n    /** Authorize this DXF read only (64 MiB, 1M entities, 8M tags). Requires\n     * a module Worker by default. Explicit lower limits still apply. The SDK\n     * releases this import when its last editor switches or is disposed. */\n    largeDxf?: boolean;\n}",
           "source": "workbench.d.ts",
           "anchor": "workbench-interface-kjworkbenchopenoptions"
         },

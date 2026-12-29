@@ -2,7 +2,7 @@
   "schema": "com.kanjie.kjdraw.docs-site@1",
   "package": "@kanjieteam/kjdraw",
   "version": "1.2.0",
-  "sourceDigest": "sha256:8b6afc0962848cbabf2a918610c61705d9e2fd53e424ec8512f8e81acf33dfa4",
+  "sourceDigest": "sha256:f348ba28503ccd39840bebaa8ff4b084a5e1b7e22a7e4259f62ebe1165121e57",
   "locales": [
     "en",
     "zh"
@@ -321,12 +321,14 @@
         "en": [
           "en-components",
           "en-components-try",
-          "en-components-mount"
+          "en-components-mount",
+          "en-components-local"
         ],
         "zh": [
           "zh-components",
           "zh-components-try",
-          "zh-components-mount"
+          "zh-components-mount",
+          "zh-components-local"
         ]
       }
     },
