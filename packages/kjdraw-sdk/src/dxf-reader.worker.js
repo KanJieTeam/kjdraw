@@ -1,4 +1,5 @@
 // Generated from dxf-reader.worker.ts by scripts/build-typescript.mjs. Do not edit directly.
+import { collectLinePages } from './import-scheduler.js';
 import { createDXFFileAdapter } from './dxf-adapter.js';
 const scope = globalThis;
 let pages;
@@ -35,8 +36,16 @@ scope.onmessage = async ({ data })=>{
             preparePage();
             return;
         }
+        let transferred = false;
+        const sendLines = (packet)=>{
+            scope.postMessage(packet, packet.coordinates.map((values)=>values.buffer));
+            transferred = true;
+        };
         const document = await createDXFFileAdapter().read(data.source, {
             dxfWorker: false,
+            ...data.compact ? {
+                [collectLinePages]: sendLines
+            } : {},
             limits: data.limits,
             onProgress: (progress)=>scope.postMessage({
                     type: 'progress',
@@ -51,6 +60,7 @@ scope.onmessage = async ({ data })=>{
                     ])
             } : {}
         });
+        if (transferred) return;
         const { metadata, objectCount, batches } = document.objectBatches(512, true);
         pages = batches[Symbol.iterator]();
         scope.postMessage({

@@ -25,3 +25,13 @@ export function yieldImportTask() {
         port2.postMessage(null);
     });
 }
+export const collectLinePages = Symbol('DXF independent model lines');
+export class DxfLinePages {
+    packet;
+    constructor(packet){
+        this.packet = packet;
+    }
+    async *[Symbol.asyncIterator]() {
+        yield this.packet.objects;
+    }
+}

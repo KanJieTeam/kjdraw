@@ -28,3 +28,25 @@ export function yieldImportTask(): Promise<void> {
     port2.postMessage(null)
   })
 }
+
+// Only the JS worker can opt into the compact wire format. Native import,
+// public JSON page streams and drawings with cross-record dependencies keep
+// their usual validation and transport.
+export const collectLinePages = Symbol('DXF independent model lines')
+export interface DxfLinePacket {
+  type: 'lines'
+  metadata: string
+  objects: string
+  count: number
+  prefix: string
+  startHandle: string
+  layers: string[]
+  handles: string[] | null
+  coordinates: Float64Array[]
+}
+
+export class DxfLinePages {
+  readonly packet: DxfLinePacket
+  constructor(packet: DxfLinePacket) { this.packet = packet }
+  async *[Symbol.asyncIterator]() { yield this.packet.objects }
+}

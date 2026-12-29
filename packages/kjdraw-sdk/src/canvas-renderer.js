@@ -14,6 +14,25 @@ import { effectiveLinetypeScale } from './linetype-scale.js';
 import { resolvePhysicalPlotPaper } from './plot-settings.js';
 import { displayedEntityBounds, hitTestDisplayedEntity, isEntitySelectable, selectEntitiesInBox, selectEntitiesByFence } from './selection-geometry.js';
 const MAX_LINE_WINDOW = 131072;
+function sourcePosition(entity) {
+    if (entity.type !== 'LINE') return -1;
+    const source = entity.source;
+    const index = source?.entityIndex;
+    return source?.format === 'DXF' && typeof index === 'number' && Number.isSafeInteger(index) && index >= 0 ? index : -1;
+}
+function lineBounds(payload) {
+    const a = payload.start, b = payload.end;
+    if (!Array.isArray(a) || !Array.isArray(b)) return;
+    const x = Number(a[0]), y = Number(a[1]), u = Number(b[0]), v = Number(b[1]);
+    if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(u) && Number.isFinite(v)) {
+        return [
+            Math.min(x, u),
+            Math.min(y, v),
+            Math.max(x, u),
+            Math.max(y, v)
+        ];
+    }
+}
 function lineSnapScale(scale, entity, box) {
     if (entity.type !== 'LINE' || !box || !Array.isArray(entity.payload.start) || !Array.isArray(entity.payload.end)) return null;
     const next = Math.max(scale, Math.abs(box[0]), Math.abs(box[1]), Math.abs(box[2]), Math.abs(box[3]));
@@ -651,7 +670,7 @@ export class KJCanvasRenderer {
         const prepared = document && this.#prepared.get(document);
         if (document) this.#prepared.delete(document);
         this.#spatialScene = prepared && !this.#sceneProvider && prepared.revision === document?.revision && prepared.spaceId === this.#activeSpaceId() ? prepared : null;
-        this.#boundsCache = new WeakMap();
+        this.#boundsCache = this.#spatialScene?.cache ?? new WeakMap();
         this.#hatchRasterCache = [];
         if (document) this.#disposeDocument = document.on('document:change', (event)=>{
             if (event.changedEntityIds?.length && this.#updateScene(document, event.changedEntityIds)) {
@@ -1533,9 +1552,17 @@ export class KJCanvasRenderer {
             upper[1] + margin
         ];
     }
+    #detailBounds(entity) {
+        const scene = this.#spatialScene;
+        if (scene && !this.#sceneProvider) {
+            const index = sourcePosition(entity);
+            if (index >= 0 && scene.entities[index] === entity) return scene.bounds[index];
+        }
+        return this.#boundsCache.get(entity);
+    }
     #detailVisible(entity) {
         if (entity.type === 'POINT' || entity.type === 'RAY' || entity.type === 'XLINE') return true;
-        const bounds = this.#boundsCache.get(entity);
+        const bounds = this.#detailBounds(entity);
         if (!bounds) return true;
         return Math.max(bounds[2] - bounds[0], bounds[3] - bounds[1]) * this.camera.scale >= .1;
     }
@@ -1549,7 +1576,7 @@ export class KJCanvasRenderer {
         for (const entity of entities){
             const layer = layers.get(String(entity.payload.layerId ?? ''));
             if (attributeHidden(entity) || entity.payload.visible === false || layer?.visible === false || layer?.frozen === true || this.#plotMode && entity.type !== 'VIEWPORT' && layer?.plottable === false) continue;
-            const bounds = this.#boundsCache.get(entity);
+            const bounds = this.#detailBounds(entity);
             if (!bounds) continue;
             const screen = this.worldToScreen([
                 (bounds[0] + bounds[2]) / 2,
@@ -1579,13 +1606,7 @@ export class KJCanvasRenderer {
         const payload = entity.payload;
         let box;
         if (entity.type === 'LINE') {
-            const a = point2(payload.start), b = point2(payload.end);
-            if (a && b) box = [
-                Math.min(a[0], b[0]),
-                Math.min(a[1], b[1]),
-                Math.max(a[0], b[0]),
-                Math.max(a[1], b[1])
-            ];
+            box = lineBounds(payload);
         } else if (entity.type === 'CIRCLE') {
             const center = point2(payload.center), r = finite(payload.radius);
             if (center && r > 0) box = [
@@ -1603,8 +1624,11 @@ export class KJCanvasRenderer {
         const scene = this.#spatialScene;
         if (!scene || scene.document !== document || scene.revision + 1 !== document.revision || scene.spaceId !== this.#activeSpaceId()) return false;
         for (const id of ids){
-            const index = scene.positions.get(id), entity = document.getObject(id);
-            if (index === undefined || !entity || entity.ownerId !== scene.spaceId || entity.type !== scene.entities[index].type) return false;
+            const entity = document.getObject(id);
+            if (!entity || entity.ownerId !== scene.spaceId) return false;
+            const hint = sourcePosition(entity);
+            const index = hint >= 0 && scene.entities[hint]?.id === id ? hint : scene.positions.get(id);
+            if (index === undefined || entity.type !== scene.entities[index].type) return false;
             indexBounds(scene, index, false);
             scene.entities[index] = entity;
             scene.bounds[index] = this.#bounds(document, entity);
@@ -1639,9 +1663,10 @@ export class KJCanvasRenderer {
                 snapScale = null;
                 continue;
             }
-            positions.set(entity.id, entities.length);
+            const direct = sourcePosition(entity) === entities.length;
+            if (!direct) positions.set(entity.id, entities.length);
             entities.push(entity);
-            const value = this.#bounds(document, entity, cache);
+            const value = (direct ? lineBounds(entity.payload) : undefined) ?? this.#bounds(document, entity, cache);
             bounds.push(value);
             if (snapScale !== null) snapScale = lineSnapScale(snapScale, entity, value);
             if (value) {
@@ -1661,6 +1686,7 @@ export class KJCanvasRenderer {
             spaceId,
             entities,
             positions,
+            cache,
             bounds,
             snapScale,
             window: undefined,

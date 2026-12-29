@@ -1,3 +1,4 @@
+import { documentFingerprint, planContent } from './document-content.js'
 import { KJ_EVENT_NAMES } from './constants.js'
 import type { KJObjectKind, KJTableName } from './constants.js'
 import { KJEventBus } from './events.js'
@@ -8,14 +9,14 @@ import {
   validateDocumentState,
   validateDocumentStateAsync,
 } from './schema.js'
-import { isDxfImport, yieldImportTask } from './import-scheduler.js'
+import { DxfLinePages, isDxfImport, yieldImportTask } from './import-scheduler.js'
 import { syncPlateAssociations } from './engineering.js'
 import { KJTransaction } from './transaction.js'
 import { envelope, forkRegistry, lookupRecord, publishRegistry, registryKeys, replaceRecord, replacementIds } from './object-registry.js'
 import { normalizeStandardEntityPayload } from './standard-entities.js'
 import { KJCoreDocumentSession, type KJCoreDocumentBatches } from './kernel/wasm-document.js'
 import { createId } from './ids.js'
-import { canonicalStringify, clone, deepFreeze, nowIso, stableHash } from './utils.js'
+import { canonicalStringify, clone, deepFreeze, nowIso, stableHash, fromHexHandle, toHexHandle } from './utils.js'
 import type {
   KJDocumentOptions,
   KJDocumentMetadata,
@@ -331,6 +332,7 @@ export class KJDocument {
   #snapshotCache: ReadonlyDeep<KJDocumentState> | null = null
   #headerCache: ReadonlyDeep<KJDocumentState['header']> | null = null
   #fingerprintCache: string | null = null
+  #planContent: ReturnType<typeof planContent> | null = null
   #frozenRecords = new WeakSet<KJObjectRecord>()
   #queryCache = new Map<string, ReadonlyArray<KJReadonlyObjectRecord>>()
   #tableCache = new Map<string, Readonly<KJDocumentTableView> | null>()
@@ -390,6 +392,60 @@ export class KJDocument {
         }
       }
     }
+    if (pages instanceof DxfLinePages) {
+      const { prefix, coordinates, handles, startHandle, layers } = pages.packet
+      const members = state.objects[model]?.payload.entityIds
+      if (!ordered || !members || members.length || entities.length ||
+          !prefix.startsWith('entity-') || (handles && handles.length !== objectCount - loaded)) {
+        throw new KJValidationError('Invalid DXF line resources')
+      }
+      const seed = fromHexHandle(startHandle)
+      let deadline = performance.now() + 8
+      for (const values of coordinates) {
+        if (!(values instanceof Float64Array) || values.length % 7 || loaded + values.length / 7 > objectCount) {
+          throw new KJValidationError('Invalid DXF line page')
+        }
+        loaded += values.length / 7
+        for (let j = 0; j < values.length; j += 7) {
+          const index = entities.length
+          if (index % 512 === 0 && performance.now() >= deadline) {
+            await yieldImportTask()
+            signal?.throwIfAborted()
+            deadline = performance.now() + 8
+          }
+          const id = prefix + index.toString(36)
+          const layerIndex = values[j + 6]!
+          const layerId = layers[layerIndex]
+          if (!Number.isInteger(layerIndex) || typeof layerId !== 'string' || !layerId || Object.hasOwn(state.objects, id)) throw new KJValidationError('Invalid DXF line identity')
+          const originalHandle = handles?.[index] ?? null
+          if (handles && (typeof originalHandle !== 'string' || !/^[0-9A-F]+$/.test(originalHandle))) throw new KJValidationError('Invalid DXF line handle')
+          const handle = originalHandle ?? toHexHandle(seed + BigInt(index))
+          const start = [values[j]!, values[j + 1]!, values[j + 2]!]
+          const end = [values[j + 3]!, values[j + 4]!, values[j + 5]!]
+          const degenerate = Math.hypot(end[0]! - start[0]!, end[1]! - start[1]!) <= 1e-15 && Math.abs(end[2]! - start[2]!) <= 1e-15
+          // Keep keys in canonical order for the later approval digest.
+          // Freeze each fresh node directly, without walking a million trees.
+          Object.freeze(start)
+          Object.freeze(end)
+          const extension = { hyperlinks: [], reactorIds: [], xdata: {}, xrecordIds: [] }
+          Object.freeze(extension.hyperlinks)
+          Object.freeze(extension.reactorIds)
+          Object.freeze(extension.xdata)
+          Object.freeze(extension.xrecordIds)
+          const record: KJObjectRecord = {
+            erased: false, extension: Object.freeze(extension), handle, id, kind: 'entity', name: null, ownerId: model,
+            payload: Object.freeze({ contractVersion: 1, degenerate, end, layerId, start }),
+            source: Object.freeze({ entityIndex: index, format: 'DXF', originalHandle, scope: 'model-space' }),
+            type: 'LINE',
+          }
+          Object.freeze(record)
+          document.#frozenRecords.add(record)
+          state.objects[id] = record
+          members.push(id)
+          entities.push(record)
+        }
+      }
+    }
     if (loaded !== objectCount) throw new KJValidationError('Incomplete object pages')
     await validateDocumentStateAsync(state, signal)
     signal?.throwIfAborted()
@@ -439,6 +495,35 @@ export class KJDocument {
     branch.#snapshotCache = this.#snapshotCache
     branch.#fingerprintCache = this.#fingerprintCache
     return branch
+  }
+
+  /** True only for the exact same immutable revision, e.g. a fresh fork. */
+  sharesStateWith(other: KJDocument): boolean { return this.#state === other.#state }
+
+  /** Candidate changes by record identity, in target order then removals.
+   * A copied record may have identical content. Includes erased records. */
+  changedRecordIds(other: KJDocument): readonly string[] {
+    const left = this.#state, right = other.#state
+    if (left === right) return []
+    const replacements = replacementIds(left, right) ?? replacementIds(right, left)
+    if (replacements && replacements.length < 2) return replacements
+    const changed: string[] = []
+    const wanted = replacements && new Set(replacements)
+    for (const id of registryKeys(right)) {
+      if (wanted ? wanted.has(id) : lookupRecord(left, id) !== lookupRecord(right, id)) changed.push(id)
+    }
+    if (!wanted) for (const id of registryKeys(left)) {
+      if (!Object.hasOwn(right.objects, id)) changed.push(id)
+    }
+    return changed
+  }
+
+  /** Changed non-object sections, excluding revision bookkeeping. */
+  changedSections(other: KJDocument): string[] {
+    const left = envelope(this.#state), right = envelope(other.#state)
+    return [...new Set([...Object.keys(left), ...Object.keys(right)])].filter(key =>
+      key !== 'revision' && key !== 'revisions' &&
+      canonicalStringify(left[key as keyof typeof left]) !== canonicalStringify(right[key as keyof typeof right]))
   }
 
   get id(): string { return this.#state.documentId }
@@ -584,6 +669,12 @@ export class KJDocument {
   get metadata(): ReadonlyDeep<KJDocumentMetadata> { return deepFreeze(clone(this.#state.metadata)) }
   /** Object ID of the root dictionary. */
   get namedObjectsDictionaryId(): string { return this.#state.namedObjectsDictionaryId }
+  /** Test opaque payload names without cloning their values or the drawing. */
+  hasOpaquePayloadPrefix(prefix: string): boolean {
+    const data = this.#state.opaquePayloads
+    if (data) for (const key in data) if (Object.hasOwn(data, key) && key.startsWith(prefix)) return true
+    return false
+  }
   /** Return a detached copy of one opaque payload if present. */
   getOpaquePayload(id: string): unknown {
     const data = this.#state.opaquePayloads
@@ -598,9 +689,25 @@ export class KJDocument {
   }
   serialize({ pretty = false, includeRevisions = true }: { pretty?: boolean; includeRevisions?: boolean } = {}): string { return canonicalStringify(this.toJSON({ includeRevisions }), pretty ? 2 : 0) ?? '' }
   fingerprint(): string {
-    this.#fingerprintCache ??= stableHash(contentForFingerprint(this.#state))
+    this.#fingerprintCache ??= documentFingerprint(this.#state)
     return this.#fingerprintCache
   }
+  /** SHA-256 of the complete canonical document, including revisions.
+   * Cached only for this immutable state. Reject a concurrent replacement. */
+  async contentDigest(): Promise<string> {
+    const state = this.#state
+    const pending = this.#planContent ??= planContent(state)
+    try {
+      const result = await pending
+      if (this.#state !== state) throw new KJValidationError('Document changed during content binding')
+      this.#fingerprintCache ??= result.fingerprint
+      return result.digest
+    } catch (error) {
+      if (this.#planContent === pending) this.#planContent = null
+      throw error
+    }
+  }
+
   validate(): KJValidationResult { return validateDocumentState(this.#state, { throwOnError: false }) }
 
   /** Capture one revision. Each yielded map is detached from the live document. */
@@ -657,7 +764,7 @@ export class KJDocument {
     // Object records are immutable between revisions. Transactions clone each
     // touched record before mutation, so freezing the shared record avoids an
     // O(entity count) clone when a renderer enumerates a large drawing.
-    if (!object || (object.erased && !includeErased)) return null
+    if (!object || object.id !== String(id) || (object.erased && !includeErased)) return null
     if (!this.#frozenRecords.has(object)) {
       deepFreeze(object)
       this.#frozenRecords.add(object)
@@ -702,6 +809,7 @@ export class KJDocument {
     this.#state = state
     this.#snapshotCache = null
     this.#headerCache = null
+    this.#planContent = null
     this.#fingerprintCache = fingerprint
     this.#queryCache.clear()
     this.#tableCache.clear()

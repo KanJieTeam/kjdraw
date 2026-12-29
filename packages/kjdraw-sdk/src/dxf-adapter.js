@@ -2,7 +2,8 @@
 import { planArcExports } from './geometry/arc-degree-plan.js';
 import { arcDegrees, arcRadians, resolveArcDegrees } from './geometry/arc-angle-units.js';
 import { KJDocument } from './document.js';
-import { dxfImportTransaction } from './import-scheduler.js';
+import { createId } from './ids.js';
+import { collectLinePages, dxfImportTransaction } from './import-scheduler.js';
 import { readDxfInWorker } from './dxf-worker-client.js';
 import { KJValidationError } from './errors.js';
 import { defineFileAdapter } from './file-adapters.js';
@@ -12,7 +13,8 @@ import { normalizeSplineDefinition, splinePoint2 } from './geometry/curves.js';
 import { hatchPatternLines } from './geometry/hatch.js';
 import { normalizeStandardEntityPayload } from './standard-entities.js';
 import { normalizeDimensionAssociations } from './dimension-associations.js';
-import { canonicalStringify, normalizeName } from './utils.js';
+import { hashChunks } from './hash-chunks.js';
+import { canonicalStringify, normalizeName, fromHexHandle, toHexHandle } from './utils.js';
 import { PLOT_SETTING_FIELDS, validatePlotSettings } from './plot-settings.js';
 import { DXF_VIEWPORT_METADATA_KEY, DXF_VIEWPORT_METADATA_UNSUPPORTED_KEY, captureViewportMetadata, prepareViewportMetadata, viewportMetadataReferenceMap, isViewportMetadataReference } from './dxf-viewport-metadata.js';
 import { validateDxfLayoutGeometry } from './layout-geometry.js';
@@ -1869,6 +1871,124 @@ function importResourceTables(transaction, tableRecords, document) {
         dimensionStyleIds
     };
 }
+class ModelLines {
+    coordinates = [];
+    layers = new Map();
+    handles = null;
+    count = 0;
+    add(batch) {
+        const values = new Float64Array(batch.length * 7);
+        let i = 0;
+        for (const record of batch){
+            if (record.type !== 'LINE') return false;
+            for (const tag of record.tags){
+                switch(tag.code){
+                    case 5:
+                    case 8:
+                    case 100:
+                    case 10:
+                    case 20:
+                    case 30:
+                    case 11:
+                    case 21:
+                    case 31:
+                        break;
+                    default:
+                        return false;
+                }
+            }
+            const handle = first(record, 5);
+            if (handle !== null) {
+                if (!/^[0-9a-f]+$/i.test(handle) || !this.handles && this.count) return false;
+                this.handles ??= [];
+                this.handles.push(handle.toUpperCase());
+            } else if (this.handles) return false;
+            const layer = normalizeName(first(record, 8, '0'));
+            if (!this.layers.has(layer)) this.layers.set(layer, this.layers.size);
+            for (const code of [
+                10,
+                20,
+                30,
+                11,
+                21,
+                31
+            ]){
+                const value = Number(first(record, code, 0));
+                if (!Number.isFinite(value)) return false;
+                values[i++] = value || 0;
+            }
+            if (!Number.isFinite(values[i - 3] - values[i - 6]) || !Number.isFinite(values[i - 2] - values[i - 5])) return false;
+            values[i++] = this.layers.get(layer);
+            this.count++;
+        }
+        this.coordinates.push(values);
+        return true;
+    }
+    packet(document, layers) {
+        const { objects, ...metadata } = structuredClone(document.snapshot());
+        const revision = metadata.revisions.at(-1);
+        const prefix = createId('entity') + '-';
+        const startHandle = metadata.header.handseed;
+        const seed = fromHexHandle(startHandle);
+        const operations = revision.operations;
+        const byType = {};
+        for (const op of operations){
+            const { type } = op;
+            byType[type] = (byType[type] ?? 0) + 1;
+        }
+        const ownerId = metadata.spaces.modelSpaceId;
+        const { count, handles } = this;
+        function* chunks() {
+            yield '[';
+            if (operations.length) yield canonicalStringify(operations).slice(1, -1) + ',';
+            for(let start = 0; start < count; start += 512){
+                const batch = [];
+                for(let i = start; i < Math.min(count, start + 512); i++){
+                    const id = prefix + i.toString(36);
+                    const handle = handles?.[i] ?? toHexHandle(seed + BigInt(i));
+                    batch.push({
+                        handle,
+                        id,
+                        kind: 'entity',
+                        objectType: 'LINE',
+                        ownerId,
+                        type: 'object.create'
+                    });
+                }
+                yield (start ? ',' : '') + JSON.stringify(batch).slice(1, -1);
+            }
+            yield ']';
+        }
+        byType['object.create'] = (byType['object.create'] ?? 0) + this.count;
+        const operationCount = operations.length + count;
+        if (!this.handles) metadata.header.handseed = toHexHandle(seed + BigInt(this.count));
+        metadata.revisions = [
+            {
+                ...revision,
+                operationCount,
+                operations: [
+                    {
+                        type: 'operations.compacted',
+                        operationCount,
+                        byType,
+                        digest: hashChunks(chunks())
+                    }
+                ]
+            }
+        ];
+        return {
+            type: 'lines',
+            metadata: JSON.stringify(metadata),
+            objects: JSON.stringify(objects),
+            count: this.count + Object.keys(objects).length,
+            prefix,
+            startHandle,
+            layers,
+            handles: this.handles,
+            coordinates: this.coordinates
+        };
+    }
+}
 async function readDXF(source, options = {}) {
     const limits = readLimits(options);
     abortDXF(options);
@@ -1884,6 +2004,9 @@ async function readDXF(source, options = {}) {
         for (const tag of index.tags)indexHandle(index, tag);
         buffered.push(collapseInsertAttributes(collapseLegacyPolylines(records(section(index.tags, 'ENTITIES')))));
     }
+    const collect = options[collectLinePages];
+    let compact = collect && blob && blob.size >= 1024 ** 2 ? new ModelLines() : null;
+    let compactLayers;
     const preview = dxfPreview(options);
     const insertNames = new Set(), layoutHints = new Map();
     const paperHints = [];
@@ -1904,6 +2027,7 @@ async function readDXF(source, options = {}) {
         }
     };
     for await (const batch of blob ? blobEntityBatches(blob, options, index) : buffered){
+        if (compact && !compact.add(batch)) compact = null;
         sourceCount += batch.length;
         for (const record of batch){
             countRecord(record);
@@ -2263,8 +2387,12 @@ async function readDXF(source, options = {}) {
                 if (++importCompleted % 512 === 0) await importCheckpoint();
             }
         }
-        let entityIndex = 0;
-        for await (const batch of blob ? blobEntityBatches(blob, options) : buffered)for (const record of batch){
+        if (compact && compact.count >= 8192 && compact.count === sourceCount && !definitions.length && !section(tags, 'OBJECTS').length && !repeatedHandles.size && transaction.operationCount <= 1000) {
+            compactLayers = Array.from(compact.layers.keys(), (name)=>layerIds.get(name) ?? defaultLayerId);
+            importCompleted = sourceCount;
+        }
+        let entityIndex = compactLayers ? sourceCount : 0;
+        for await (const batch of compactLayers ? [] : blob ? blobEntityBatches(blob, options) : buffered)for (const record of batch){
             const layoutName = String(first(record, 410, 'Layout1')).trim() || 'Layout1';
             const paperSpace = number(record, 67, 0) === 1 || first(record, 410) && normalizeName(first(record, 410)) !== 'MODEL';
             const fallbackPaperSpaceId = typeof defaultPaperLayout?.payload.blockRecordId === 'string' ? defaultPaperLayout.payload.blockRecordId : modelSpaceId;
@@ -2424,6 +2552,7 @@ async function readDXF(source, options = {}) {
     await document.clearHistory({
         expectedRevision: document.revision
     });
+    if (compact && compactLayers) collect(compact.packet(document, compactLayers));
     return document;
 }
 function decodeDxfTextSymbols(text) {

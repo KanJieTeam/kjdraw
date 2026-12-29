@@ -1,4 +1,5 @@
 // Generated from dxf-worker-client.ts by scripts/build-typescript.mjs. Do not edit directly.
+import { DxfLinePages } from './import-scheduler.js';
 import { KJDocument } from './document.js';
 import { KJValidationError } from './errors.js';
 export const dxfBatchReader = Symbol('KJDraw DXF batch reader');
@@ -72,14 +73,19 @@ export async function readDxfInWorker(source, limits, options) {
             clearTimeout(timer);
         }
         const result = receive();
+        const openStream = options[dxfBatchReader];
         worker.postMessage({
             source,
             limits,
+            compact: !openStream,
             preview: Boolean(options.onDxfPreview)
         });
         const metadata = await result;
+        if (!openStream && metadata.type === 'lines') {
+            terminate();
+            return await KJDocument.openObjectPages(metadata.metadata, metadata.count, new DxfLinePages(metadata), signal);
+        }
         if (metadata.type !== 'metadata') throw new KJValidationError('Expected DXF Worker metadata');
-        const openStream = options[dxfBatchReader];
         if (openStream) {
             const session = await openStream({
                 metadata: metadata.json,

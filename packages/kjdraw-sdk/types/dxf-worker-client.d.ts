@@ -1,7 +1,8 @@
+import { type DxfLinePacket } from './import-scheduler.js';
 import { KJDocument } from './document.js';
 import type { KJFileAdapterOptions, KJFileReadProgress } from './file-adapters.js';
 export declare const dxfBatchReader: unique symbol;
-export type DxfWorkerMessage = {
+export type DxfWorkerMessage = DxfLinePacket | {
     type: 'ready' | 'done';
 } | {
     type: 'progress';
@@ -28,5 +29,6 @@ export interface DxfWorkerRequest {
         maxEntities: number;
     };
     preview: boolean;
+    compact?: boolean;
 }
 export declare function readDxfInWorker(source: Blob, limits: DxfWorkerRequest['limits'], options: KJFileAdapterOptions): Promise<KJDocument | null>;

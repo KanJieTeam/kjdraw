@@ -1,16 +1,17 @@
 // Generated from document.ts by scripts/build-typescript.mjs. Do not edit directly.
+import { documentFingerprint, planContent } from './document-content.js';
 import { KJ_EVENT_NAMES } from './constants.js';
 import { KJEventBus } from './events.js';
 import { KJRevisionConflictError, KJTransactionError, KJValidationError } from './errors.js';
 import { createEmptyDocumentState, migrateDocumentState, validateDocumentState, validateDocumentStateAsync } from './schema.js';
-import { isDxfImport, yieldImportTask } from './import-scheduler.js';
+import { DxfLinePages, isDxfImport, yieldImportTask } from './import-scheduler.js';
 import { syncPlateAssociations } from './engineering.js';
 import { KJTransaction } from './transaction.js';
 import { envelope, forkRegistry, lookupRecord, publishRegistry, registryKeys, replaceRecord, replacementIds } from './object-registry.js';
 import { normalizeStandardEntityPayload } from './standard-entities.js';
 import { KJCoreDocumentSession } from './kernel/wasm-document.js';
 import { createId } from './ids.js';
-import { canonicalStringify, clone, deepFreeze, nowIso, stableHash } from './utils.js';
+import { canonicalStringify, clone, deepFreeze, nowIso, stableHash, fromHexHandle, toHexHandle } from './utils.js';
 export const KJ_DOCUMENT_HISTORY_ARCHIVE_SCHEMA = 'com.kanjie.kjdraw.document-history@1';
 export const KJ_DOCUMENT_HISTORY_ARCHIVE_LIMIT = 50;
 export const KJ_DOCUMENT_HISTORY_ARCHIVE_MAX_BYTES = 16777216;
@@ -178,6 +179,7 @@ export class KJDocument {
     #snapshotCache = null;
     #headerCache = null;
     #fingerprintCache = null;
+    #planContent = null;
     #frozenRecords = new WeakSet();
     #queryCache = new Map();
     #tableCache = new Map();
@@ -225,6 +227,87 @@ export class KJDocument {
                 else {
                     freezeParsedTree(record);
                     document.#frozenRecords.add(record);
+                    entities.push(record);
+                }
+            }
+        }
+        if (pages instanceof DxfLinePages) {
+            const { prefix, coordinates, handles, startHandle, layers } = pages.packet;
+            const members = state.objects[model]?.payload.entityIds;
+            if (!ordered || !members || members.length || entities.length || !prefix.startsWith('entity-') || handles && handles.length !== objectCount - loaded) {
+                throw new KJValidationError('Invalid DXF line resources');
+            }
+            const seed = fromHexHandle(startHandle);
+            let deadline = performance.now() + 8;
+            for (const values of coordinates){
+                if (!(values instanceof Float64Array) || values.length % 7 || loaded + values.length / 7 > objectCount) {
+                    throw new KJValidationError('Invalid DXF line page');
+                }
+                loaded += values.length / 7;
+                for(let j = 0; j < values.length; j += 7){
+                    const index = entities.length;
+                    if (index % 512 === 0 && performance.now() >= deadline) {
+                        await yieldImportTask();
+                        signal?.throwIfAborted();
+                        deadline = performance.now() + 8;
+                    }
+                    const id = prefix + index.toString(36);
+                    const layerIndex = values[j + 6];
+                    const layerId = layers[layerIndex];
+                    if (!Number.isInteger(layerIndex) || typeof layerId !== 'string' || !layerId || Object.hasOwn(state.objects, id)) throw new KJValidationError('Invalid DXF line identity');
+                    const originalHandle = handles?.[index] ?? null;
+                    if (handles && (typeof originalHandle !== 'string' || !/^[0-9A-F]+$/.test(originalHandle))) throw new KJValidationError('Invalid DXF line handle');
+                    const handle = originalHandle ?? toHexHandle(seed + BigInt(index));
+                    const start = [
+                        values[j],
+                        values[j + 1],
+                        values[j + 2]
+                    ];
+                    const end = [
+                        values[j + 3],
+                        values[j + 4],
+                        values[j + 5]
+                    ];
+                    const degenerate = Math.hypot(end[0] - start[0], end[1] - start[1]) <= 1e-15 && Math.abs(end[2] - start[2]) <= 1e-15;
+                    Object.freeze(start);
+                    Object.freeze(end);
+                    const extension = {
+                        hyperlinks: [],
+                        reactorIds: [],
+                        xdata: {},
+                        xrecordIds: []
+                    };
+                    Object.freeze(extension.hyperlinks);
+                    Object.freeze(extension.reactorIds);
+                    Object.freeze(extension.xdata);
+                    Object.freeze(extension.xrecordIds);
+                    const record = {
+                        erased: false,
+                        extension: Object.freeze(extension),
+                        handle,
+                        id,
+                        kind: 'entity',
+                        name: null,
+                        ownerId: model,
+                        payload: Object.freeze({
+                            contractVersion: 1,
+                            degenerate,
+                            end,
+                            layerId,
+                            start
+                        }),
+                        source: Object.freeze({
+                            entityIndex: index,
+                            format: 'DXF',
+                            originalHandle,
+                            scope: 'model-space'
+                        }),
+                        type: 'LINE'
+                    };
+                    Object.freeze(record);
+                    document.#frozenRecords.add(record);
+                    state.objects[id] = record;
+                    members.push(id);
                     entities.push(record);
                 }
             }
@@ -277,6 +360,33 @@ export class KJDocument {
         branch.#snapshotCache = this.#snapshotCache;
         branch.#fingerprintCache = this.#fingerprintCache;
         return branch;
+    }
+    sharesStateWith(other) {
+        return this.#state === other.#state;
+    }
+    changedRecordIds(other) {
+        const left = this.#state, right = other.#state;
+        if (left === right) return [];
+        const replacements = replacementIds(left, right) ?? replacementIds(right, left);
+        if (replacements && replacements.length < 2) return replacements;
+        const changed = [];
+        const wanted = replacements && new Set(replacements);
+        for (const id of registryKeys(right)){
+            if (wanted ? wanted.has(id) : lookupRecord(left, id) !== lookupRecord(right, id)) changed.push(id);
+        }
+        if (!wanted) for (const id of registryKeys(left)){
+            if (!Object.hasOwn(right.objects, id)) changed.push(id);
+        }
+        return changed;
+    }
+    changedSections(other) {
+        const left = envelope(this.#state), right = envelope(other.#state);
+        return [
+            ...new Set([
+                ...Object.keys(left),
+                ...Object.keys(right)
+            ])
+        ].filter((key)=>key !== 'revision' && key !== 'revisions' && canonicalStringify(left[key]) !== canonicalStringify(right[key]));
     }
     get id() {
         return this.#state.documentId;
@@ -465,6 +575,13 @@ export class KJDocument {
     get namedObjectsDictionaryId() {
         return this.#state.namedObjectsDictionaryId;
     }
+    hasOpaquePayloadPrefix(prefix) {
+        const data = this.#state.opaquePayloads;
+        if (data) {
+            for(const key in data)if (Object.hasOwn(data, key) && key.startsWith(prefix)) return true;
+        }
+        return false;
+    }
     getOpaquePayload(id) {
         const data = this.#state.opaquePayloads;
         return data && Object.hasOwn(data, id) ? clone(data[id]) : undefined;
@@ -483,8 +600,21 @@ export class KJDocument {
         }), pretty ? 2 : 0) ?? '';
     }
     fingerprint() {
-        this.#fingerprintCache ??= stableHash(contentForFingerprint(this.#state));
+        this.#fingerprintCache ??= documentFingerprint(this.#state);
         return this.#fingerprintCache;
+    }
+    async contentDigest() {
+        const state = this.#state;
+        const pending = this.#planContent ??= planContent(state);
+        try {
+            const result = await pending;
+            if (this.#state !== state) throw new KJValidationError('Document changed during content binding');
+            this.#fingerprintCache ??= result.fingerprint;
+            return result.digest;
+        } catch (error) {
+            if (this.#planContent === pending) this.#planContent = null;
+            throw error;
+        }
     }
     validate() {
         return validateDocumentState(this.#state, {
@@ -541,7 +671,7 @@ export class KJDocument {
     }
     getObject(id, { includeErased = false } = {}) {
         const object = lookupRecord(this.#state, String(id));
-        if (!object || object.erased && !includeErased) return null;
+        if (!object || object.id !== String(id) || object.erased && !includeErased) return null;
         if (!this.#frozenRecords.has(object)) {
             deepFreeze(object);
             this.#frozenRecords.add(object);
@@ -593,6 +723,7 @@ export class KJDocument {
         this.#state = state;
         this.#snapshotCache = null;
         this.#headerCache = null;
+        this.#planContent = null;
         this.#fingerprintCache = fingerprint;
         this.#queryCache.clear();
         this.#tableCache.clear();

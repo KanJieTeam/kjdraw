@@ -1,4 +1,5 @@
 // Generated from utils.ts by scripts/build-typescript.mjs. Do not edit directly.
+import { hashChunks } from './hash-chunks.js';
 import { KJValidationError } from './errors.js';
 export function clone(value) {
     return value === undefined ? value : structuredClone(value);
@@ -38,17 +39,6 @@ export function fnv1a64(text) {
     return hashChunks([
         String(text)
     ]);
-}
-function hashChunks(chunks) {
-    let high = 0xcbf29ce4, low = 0x84222325;
-    const encoder = new TextEncoder();
-    for (const chunk of chunks)for (const byte of encoder.encode(chunk)){
-        low = (low ^ byte) >>> 0;
-        const carry = Math.floor(low * 435 / 0x100000000);
-        high = Math.imul(high, 435) + (low << 8) + carry >>> 0;
-        low = Math.imul(low, 435) >>> 0;
-    }
-    return high.toString(16).padStart(8, '0') + low.toString(16).padStart(8, '0');
 }
 function* canonicalArrayChunks(values) {
     yield '[';

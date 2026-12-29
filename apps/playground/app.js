@@ -1172,7 +1172,11 @@ async function openFile(file){
     if(dxf){
       try{drawing=await readPlaygroundDxf(next,file,large)}
       catch(error){
-        if(large||!/^DXF (?:tag|entity) count exceeds the [0-9]+ read limit$/.test(error.message))throw error
+        // A compact DXF can exceed the entity or tag limit before the byte limit.
+        // The file registry preserves the native validation error as its cause.
+        const reason=error?.code==='KJFILE_ADAPTER_FAILED'&&error.details?.adapterId==='kanjie.dxf.ascii'&&error.details.format==='DXF'
+          ?error.cause:error
+        if(large||reason?.code!=='KJDOCUMENT_INVALID'||!/^DXF (?:tag|entity) count exceeds the [0-9]+ read limit$/.test(reason.message))throw error
         if(!await confirmLargeDxf(file))return
         next=createSessionSdk(true)
         drawing=await readPlaygroundDxf(next,file,true)

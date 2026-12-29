@@ -112,12 +112,32 @@ type KJCanvasSpatialScene = {
   spaceId: string
   entities: KJReadonlyObjectRecord[]
   positions: Map<string, number>
+  cache: WeakMap<object, Bounds2 | null>
   bounds: (Bounds2 | null)[]
   globals: number[]
   buckets: number[][]
   divisions: number
   extent: Bounds2
   outside: number
+}
+
+// Flat DXFs already carry the position of each source line. This is only
+// a hint: space changes, erased objects and arbitrary metadata can invalidate
+// it. Check identity on every read and index exceptions in the ordinary map.
+function sourcePosition(entity: KJReadonlyObjectRecord): number {
+  if (entity.type !== 'LINE') return -1
+  const source = entity.source as { format?: unknown; entityIndex?: unknown } | null
+  const index = source?.entityIndex
+  return source?.format === 'DXF' && typeof index === 'number' && Number.isSafeInteger(index) && index >= 0 ? index : -1
+}
+
+function lineBounds(payload: KJReadonlyObjectRecord['payload']): Bounds2 | undefined {
+  const a = payload.start, b = payload.end
+  if (!Array.isArray(a) || !Array.isArray(b)) return
+  const x = Number(a[0]), y = Number(a[1]), u = Number(b[0]), v = Number(b[1])
+  if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(u) && Number.isFinite(v)) {
+    return [Math.min(x, u), Math.min(y, v), Math.max(x, u), Math.max(y, v)]
+  }
 }
 
 // Match the numeric envelope of the LINE snap broad phase. Other shapes
@@ -562,7 +582,7 @@ export class KJCanvasRenderer {
     if (document) this.#prepared.delete(document)
     this.#spatialScene = prepared && !this.#sceneProvider && prepared.revision === document?.revision &&
       prepared.spaceId === this.#activeSpaceId() ? prepared : null
-    this.#boundsCache = new WeakMap()
+    this.#boundsCache = this.#spatialScene?.cache ?? new WeakMap()
     this.#hatchRasterCache = []
     if (document) this.#disposeDocument = document.on('document:change', event => {
       if (event.changedEntityIds?.length && this.#updateScene(document, event.changedEntityIds)) {
@@ -1216,10 +1236,19 @@ export class KJCanvasRenderer {
     return [lower[0] - margin, lower[1] - margin, upper[0] + margin, upper[1] + margin]
   }
 
+  #detailBounds(entity: KJReadonlyObjectRecord): Bounds2 | null | undefined {
+    const scene = this.#spatialScene
+    if (scene && !this.#sceneProvider) {
+      const index = sourcePosition(entity)
+      if (index >= 0 && scene.entities[index] === entity) return scene.bounds[index]
+    }
+    return this.#boundsCache.get(entity)
+  }
+
   #detailVisible(entity: KJReadonlyObjectRecord): boolean {
     // POINT display modes remain visible independently of entity bounds; construction geometry uses fixed screen-space extent.
     if (entity.type === 'POINT' || entity.type === 'RAY' || entity.type === 'XLINE') return true
-    const bounds = this.#boundsCache.get(entity as object)
+    const bounds = this.#detailBounds(entity)
     if (!bounds) return true
     // Below a fraction of one physical pixel the browser cannot display internal
     // detail. Omitting it avoids tens of thousands of invisible text and block
@@ -1234,7 +1263,7 @@ export class KJCanvasRenderer {
     for (const entity of entities) {
       const layer = layers.get(String(entity.payload.layerId ?? ''))
       if (attributeHidden(entity) || entity.payload.visible === false || layer?.visible === false || layer?.frozen === true || this.#plotMode && entity.type !== 'VIEWPORT' && layer?.plottable === false) continue
-      const bounds = this.#boundsCache.get(entity as object)
+      const bounds = this.#detailBounds(entity)
       if (!bounds) continue
       const screen = this.worldToScreen([(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2])
       const x = Math.floor(screen[0]), y = Math.floor(screen[1])
@@ -1258,8 +1287,7 @@ export class KJCanvasRenderer {
     const payload = entity.payload
     let box: Bounds2 | undefined
     if (entity.type === 'LINE') {
-      const a = point2(payload.start), b = point2(payload.end)
-      if (a && b) box = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])]
+      box = lineBounds(payload)
     } else if (entity.type === 'CIRCLE') {
       const center = point2(payload.center), r = finite(payload.radius)
       if (center && r > 0) box = [center[0] - r, center[1] - r, center[0] + r, center[1] + r]
@@ -1275,8 +1303,11 @@ export class KJCanvasRenderer {
     // Only the document can certify that order, ownership and resources are
     // unchanged. A block definition edit can affect many visible INSERTs.
     for (const id of ids) {
-      const index = scene.positions.get(id), entity = document.getObject(id)
-      if (index === undefined || !entity || entity.ownerId !== scene.spaceId || entity.type !== scene.entities[index]!.type) return false
+      const entity = document.getObject(id)
+      if (!entity || entity.ownerId !== scene.spaceId) return false
+      const hint = sourcePosition(entity)
+      const index = hint >= 0 && scene.entities[hint]?.id === id ? hint : scene.positions.get(id)
+      if (index === undefined || entity.type !== scene.entities[index]!.type) return false
       indexBounds(scene, index, false)
       scene.entities[index] = entity
       scene.bounds[index] = this.#bounds(document, entity)
@@ -1309,9 +1340,12 @@ export class KJCanvasRenderer {
     for (const entity of document.listEntities({ ownerId: spaceId })) {
       if (++work % 1024 === 0) yield
       if (isAttachedAttribute(entity)) { snapScale = null; continue }
-      positions.set(entity.id, entities.length)
+      // Keep one copy of the bounds for in-order lines. A million-entry
+      // WeakMap and ID map would otherwise duplicate the scene arrays.
+      const direct = sourcePosition(entity) === entities.length
+      if (!direct) positions.set(entity.id, entities.length)
       entities.push(entity)
-      const value = this.#bounds(document, entity, cache)
+      const value = (direct ? lineBounds(entity.payload) : undefined) ?? this.#bounds(document, entity, cache)
       bounds.push(value)
       if (snapScale !== null) snapScale = lineSnapScale(snapScale, entity, value)
       if (value) {
@@ -1324,7 +1358,7 @@ export class KJCanvasRenderer {
     if (maxY <= minY) maxY = minY + 1
     const divisions = Math.max(1, Math.min(128, Math.ceil(Math.sqrt(entities.length / 8))))
     const scene: KJCanvasSpatialScene = {
-      document, revision: document.revision, spaceId, entities, positions, bounds, snapScale, window: undefined,
+      document, revision: document.revision, spaceId, entities, positions, cache, bounds, snapScale, window: undefined,
       globals: [], buckets: [], divisions, extent: [minX, minY, maxX, maxY], outside: 0,
     }
     for (let index = 0; index < entities.length; index++) {
