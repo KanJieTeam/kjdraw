@@ -1,6 +1,7 @@
 // Internal identity token. A public transaction using the same source label
 // must still run ordinary validation on its caller-supplied data.
 const imports = new WeakSet<object>()
+export const attachDxfAttributes = Symbol('DXF INSERT attachment')
 
 export function dxfImportTransaction(signal?: AbortSignal) {
   const options = Object.freeze({ source: 'adapter:dxf-ascii', signal })

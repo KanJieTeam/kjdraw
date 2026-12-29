@@ -1,5 +1,6 @@
 // Generated from import-scheduler.ts by scripts/build-typescript.mjs. Do not edit directly.
 const imports = new WeakSet();
+export const attachDxfAttributes = Symbol('DXF INSERT attachment');
 export function dxfImportTransaction(signal) {
     const options = Object.freeze({
         source: 'adapter:dxf-ascii',

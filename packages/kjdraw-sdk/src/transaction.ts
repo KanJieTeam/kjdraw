@@ -2,6 +2,7 @@ import { KJ_TABLE_NAMES } from './constants.js'
 import type { KJTableName } from './constants.js'
 import { KJTransactionError, KJValidationError } from './errors.js'
 import { createId } from './ids.js'
+import { attachDxfAttributes, isDxfImport } from './import-scheduler.js'
 import { associatedDimensionIds, lookupRecord, replaceRecord } from './object-registry.js'
 import { paperLimitsFromPlotSettings } from './layout-geometry.js'
 import { allocateHandle, createObjectRecord } from './schema.js'
@@ -231,6 +232,21 @@ export class KJTransaction {
     return { id: record.id, handle: record.handle, type: record.type }
   }
 
+  /** Attach freshly imported children without returning or cloning a draft record for the adapter. */
+  [attachDxfAttributes](options: object, id: string, attributeIds: string[], sequenceEndId: string): void {
+    this.#assertOpen()
+    if (!isDxfImport(options)) throw new KJValidationError('Expected an internal DXF import')
+    const before = lookupRecord(this.#state, id)
+    if (!before || !this.#ownedObjects.has(id) || before.kind !== 'entity' || before.type !== 'INSERT' || this.#compoundChildren(before).length) {
+      throw new KJValidationError('Expected a new INSERT without attached attributes')
+    }
+    const payload = normalizeStandardEntityPayload('INSERT', { ...before.payload, attributeIds, sequenceEndId })
+    const after = { ...before, payload }
+    replaceRecord(this.#state, after)
+    ;(this.#editedIds ??= new Set()).add(id)
+    this.#record('object.update', { id, before, after })
+  }
+
   #insertObject(spec: KJObjectSpec, imported = false): KJObjectRecord {
     this.#assertOpen()
     const id = String(spec.id ?? createId(spec.kind === 'entity' ? 'entity' : 'obj'))
@@ -241,10 +257,11 @@ export class KJTransaction {
       ? { ...spec, payload: normalizeStandardEntityPayload(spec.type, { ...spec.payload, layerId: spec.payload?.layerId ?? this.#state.tables.layers.currentId }) }
       : spec
     const handle = this.#claimHandle(spec.handle)
-    // LINE and CIRCLE normalization already deep-copies the input payload.
+    // These normalizers already deep-copy the input payload.
     // Only this restricted DXF entry point constructs a fresh scalar source
     // and cannot supply extension data, names, custom IDs or erased records.
-    const object: KJObjectRecord = imported && (spec.type === 'LINE' || spec.type === 'CIRCLE')
+    const object: KJObjectRecord = imported && (spec.type === 'LINE' || spec.type === 'CIRCLE'
+      || spec.type === 'INSERT' || spec.type === 'ATTRIB' || spec.type === 'ATTDEF' || spec.type === 'TEXT' || spec.type === 'MTEXT')
       ? { id, handle, kind: 'entity', type: spec.type, ownerId: requestedOwnerId, name: null,
           payload: normalizedSpec.payload!, extension: { xdata: {}, xrecordIds: [], reactorIds: [], hyperlinks: [] },
           erased: false, source: spec.source }

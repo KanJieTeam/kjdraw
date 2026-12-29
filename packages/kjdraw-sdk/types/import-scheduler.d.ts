@@ -1,3 +1,4 @@
+export declare const attachDxfAttributes: unique symbol;
 export declare function dxfImportTransaction(signal?: AbortSignal): Readonly<{
     source: "adapter:dxf-ascii";
     signal: AbortSignal | undefined;

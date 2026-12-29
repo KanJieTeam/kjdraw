@@ -330,16 +330,43 @@ function circleGeometry(payload: EntityPayloadShape) {
   return { center: point3(payload.center, 'center'), radius: positive(payload.radius, 'radius'), normal: vector3(payload.normal ?? [0, 0, 1], 'normal') }
 }
 
+function textGeometry(payload: EntityPayloadShape) {
+  return { ...nativeTextFields(payload), position: point3(payload.position, 'position'), alignmentPoint: payload.alignmentPoint && point3(payload.alignmentPoint, 'alignmentPoint'), text: String(payload.text ?? ''), height: positive(payload.height ?? 2.5, 'height'), rotation: finite(payload.rotation ?? 0, 'rotation'), styleId: payload.styleId == null ? null : String(payload.styleId) }
+}
+
+function mtextGeometry(payload: EntityPayloadShape) {
+  const attachmentPoint = finite(payload.attachmentPoint ?? 1, 'attachmentPoint')
+  if (!Number.isInteger(attachmentPoint) || attachmentPoint < 1 || attachmentPoint > 9) throw new KJValidationError('attachmentPoint is outside its native MTEXT range')
+  return { position: point3(payload.position, 'position'), alignmentPoint: payload.alignmentPoint && point3(payload.alignmentPoint, 'alignmentPoint'), text: String(payload.text ?? ''), height: positive(payload.height ?? 2.5, 'height'), rotation: finite(payload.rotation ?? 0, 'rotation'), attachmentPoint, ...(payload.width == null ? {} : { width: positive(payload.width, 'width') }), styleId: payload.styleId == null ? null : String(payload.styleId) }
+}
+
+function attribGeometry(payload: EntityPayloadShape, normalizedType: string) {
+  return { ...nativeTextFields(payload), ...(normalizedType === 'ATTRIB' ? { parentInsertId: optionalObjectId(payload.parentInsertId, 'parentInsertId') } : {}), position: point3(payload.position, 'position'), alignmentPoint: payload.alignmentPoint && point3(payload.alignmentPoint, 'alignmentPoint'), text: String(payload.text ?? ''), tag: String(payload.tag ?? ''), prompt: String(payload.prompt ?? ''), flags: Math.trunc(finite(payload.flags ?? 0, 'flags')), height: positive(payload.height ?? 2.5, 'height'), rotation: finite(payload.rotation ?? 0, 'rotation'), styleId: payload.styleId == null ? null : String(payload.styleId), lockPosition: Boolean(payload.lockPosition) }
+}
+
+function insertGeometry(payload: EntityPayloadShape, attributes?: unknown) {
+  if (!payload.blockRecordId) throw new KJValidationError('Block insert requires blockRecordId')
+  const scale = Array.isArray(payload.scale) ? payload.scale.map((value, index) => finite(value, `scale[${index}]`)) : [finite(payload.scale ?? 1, 'scale'), finite(payload.scale ?? 1, 'scale'), finite(payload.scale ?? 1, 'scale')]
+  if (scale.length !== 3 || scale.some(value => Math.abs(value) <= 1e-15)) throw new KJValidationError('Block insert scale must contain three non-zero values')
+  const attributeIds = payload.attributeIds ?? []
+  if (!Array.isArray(attributeIds) || attributeIds.some(id => typeof id !== 'string' || !id.trim()) || new Set(attributeIds).size !== attributeIds.length) throw new KJValidationError('INSERT attributeIds must contain unique non-empty object ids')
+  return { blockRecordId: String(payload.blockRecordId), position: point3(payload.position ?? [0, 0, 0], 'position'), scale, rotation: finite(payload.rotation ?? 0, 'rotation'), attributes: attributes ?? {}, attributeIds: [...attributeIds], sequenceEndId: optionalObjectId(payload.sequenceEndId, 'sequenceEndId') }
+}
+
 // JSON pages already own their serializable payloads. Run exactly the geometry
 // and common field checks without cloning records just to discard the copy.
 export function validateImportedPayload(type: string, payload: EntityPayloadShape): void {
-  if (type !== 'LINE' && type !== 'CIRCLE') {
-    normalizeStandardEntityPayload(type, payload)
-    return
-  }
   if (payload.linetypeScale != null) positive(payload.linetypeScale, 'linetypeScale')
-  if (type === 'LINE') lineGeometry(payload)
-  else circleGeometry(payload)
+  switch (type) {
+    case 'LINE': lineGeometry(payload); break
+    case 'CIRCLE': circleGeometry(payload); break
+    case 'TEXT': textGeometry(payload); break
+    case 'MTEXT': mtextGeometry(payload); break
+    case 'ATTDEF':
+    case 'ATTRIB': attribGeometry(payload, type); break
+    case 'INSERT': insertGeometry(payload); break
+    default: normalizeStandardEntityPayload(type, payload)
+  }
 }
 
 export function normalizeStandardEntityPayload(type: unknown, input: Record<string, unknown> = {}): KJObjectPayload {
@@ -372,21 +399,13 @@ export function normalizeStandardEntityPayload(type: unknown, input: Record<stri
       if (knots && !(knots[controlPoints.length]! > knots[degree]!)) throw new KJValidationError('Spline knot domain is empty')
       return { ...base(payload), degree, controlPoints, fitPoints: payload.fitPoints?.map((point, index) => point3(point, `fitPoints[${index}]`)), knots, weights, closed: Boolean(payload.closed), periodic: Boolean(payload.periodic), ...(payload.startTangent == null ? {} : { startTangent: vector3(payload.startTangent, 'startTangent') }), ...(payload.endTangent == null ? {} : { endTangent: vector3(payload.endTangent, 'endTangent') }) }
     }
-    case 'TEXT': return { ...base(payload), ...nativeTextFields(payload), position: point3(payload.position, 'position'), alignmentPoint: payload.alignmentPoint && point3(payload.alignmentPoint, 'alignmentPoint'), text: String(payload.text ?? ''), height: positive(payload.height ?? 2.5, 'height'), rotation: finite(payload.rotation ?? 0, 'rotation'), styleId: payload.styleId == null ? null : String(payload.styleId) }
-    case 'MTEXT': {
-      const attachmentPoint = finite(payload.attachmentPoint ?? 1, 'attachmentPoint')
-      if (!Number.isInteger(attachmentPoint) || attachmentPoint < 1 || attachmentPoint > 9) throw new KJValidationError('attachmentPoint is outside its native MTEXT range')
-      return { ...base(payload), position: point3(payload.position, 'position'), alignmentPoint: payload.alignmentPoint && point3(payload.alignmentPoint, 'alignmentPoint'), text: String(payload.text ?? ''), height: positive(payload.height ?? 2.5, 'height'), rotation: finite(payload.rotation ?? 0, 'rotation'), attachmentPoint, ...(payload.width == null ? {} : { width: positive(payload.width, 'width') }), styleId: payload.styleId == null ? null : String(payload.styleId) }
-    }
+    case 'TEXT': return { ...base(payload), ...textGeometry(payload) }
+    case 'MTEXT': return { ...base(payload), ...mtextGeometry(payload) }
     case 'ATTDEF':
-    case 'ATTRIB': return { ...base(payload), ...nativeTextFields(payload), ...(normalizedType === 'ATTRIB' ? { parentInsertId: optionalObjectId(payload.parentInsertId, 'parentInsertId') } : {}), position: point3(payload.position, 'position'), alignmentPoint: payload.alignmentPoint && point3(payload.alignmentPoint, 'alignmentPoint'), text: String(payload.text ?? ''), tag: String(payload.tag ?? ''), prompt: String(payload.prompt ?? ''), flags: Math.trunc(finite(payload.flags ?? 0, 'flags')), height: positive(payload.height ?? 2.5, 'height'), rotation: finite(payload.rotation ?? 0, 'rotation'), styleId: payload.styleId == null ? null : String(payload.styleId), lockPosition: Boolean(payload.lockPosition) }
+    case 'ATTRIB': return { ...base(payload), ...attribGeometry(payload, normalizedType) }
     case 'INSERT': {
-      if (!payload.blockRecordId) throw new KJValidationError('Block insert requires blockRecordId')
-      const scale = Array.isArray(payload.scale) ? payload.scale.map((value, index) => finite(value, `scale[${index}]`)) : [finite(payload.scale ?? 1, 'scale'), finite(payload.scale ?? 1, 'scale'), finite(payload.scale ?? 1, 'scale')]
-      if (scale.length !== 3 || scale.some(value => Math.abs(value) <= 1e-15)) throw new KJValidationError('Block insert scale must contain three non-zero values')
-      const attributeIds = payload.attributeIds ?? []
-      if (!Array.isArray(attributeIds) || attributeIds.some(id => typeof id !== 'string' || !id.trim()) || new Set(attributeIds).size !== attributeIds.length) throw new KJValidationError('INSERT attributeIds must contain unique non-empty object ids')
-      return { ...base(payload), blockRecordId: String(payload.blockRecordId), position: point3(payload.position ?? [0, 0, 0], 'position'), scale, rotation: finite(payload.rotation ?? 0, 'rotation'), attributes: clone(payload.attributes ?? {}), attributeIds: [...attributeIds], sequenceEndId: optionalObjectId(payload.sequenceEndId, 'sequenceEndId') }
+      const detached = base(payload)
+      return { ...detached, ...insertGeometry(payload, detached.attributes) }
     }
     case 'IMAGE': return { ...base(payload), imageResourceId: String(payload.imageResourceId ?? ''), position: point3(payload.position, 'position'), uVector: vector3(payload.uVector, 'uVector'), vVector: vector3(payload.vVector, 'vVector'), clipBoundary: payload.clipBoundary?.map((point, index) => point3(point, `clipBoundary[${index}]`)) }
     case 'HATCH': return normalizeHatch(payload)

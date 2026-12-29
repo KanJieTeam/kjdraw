@@ -2,6 +2,7 @@
 import { KJ_TABLE_NAMES } from './constants.js';
 import { KJTransactionError, KJValidationError } from './errors.js';
 import { createId } from './ids.js';
+import { attachDxfAttributes, isDxfImport } from './import-scheduler.js';
 import { associatedDimensionIds, lookupRecord, replaceRecord } from './object-registry.js';
 import { paperLimitsFromPlotSettings } from './layout-geometry.js';
 import { allocateHandle, createObjectRecord } from './schema.js';
@@ -221,6 +222,30 @@ export class KJTransaction {
             type: record.type
         };
     }
+    [attachDxfAttributes](options, id, attributeIds, sequenceEndId) {
+        this.#assertOpen();
+        if (!isDxfImport(options)) throw new KJValidationError('Expected an internal DXF import');
+        const before = lookupRecord(this.#state, id);
+        if (!before || !this.#ownedObjects.has(id) || before.kind !== 'entity' || before.type !== 'INSERT' || this.#compoundChildren(before).length) {
+            throw new KJValidationError('Expected a new INSERT without attached attributes');
+        }
+        const payload = normalizeStandardEntityPayload('INSERT', {
+            ...before.payload,
+            attributeIds,
+            sequenceEndId
+        });
+        const after = {
+            ...before,
+            payload
+        };
+        replaceRecord(this.#state, after);
+        (this.#editedIds ??= new Set()).add(id);
+        this.#record('object.update', {
+            id,
+            before,
+            after
+        });
+    }
     #insertObject(spec, imported = false) {
         this.#assertOpen();
         const id = String(spec.id ?? createId(spec.kind === 'entity' ? 'entity' : 'obj'));
@@ -235,7 +260,7 @@ export class KJTransaction {
             })
         } : spec;
         const handle = this.#claimHandle(spec.handle);
-        const object = imported && (spec.type === 'LINE' || spec.type === 'CIRCLE') ? {
+        const object = imported && (spec.type === 'LINE' || spec.type === 'CIRCLE' || spec.type === 'INSERT' || spec.type === 'ATTRIB' || spec.type === 'ATTDEF' || spec.type === 'TEXT' || spec.type === 'MTEXT') ? {
             id,
             handle,
             kind: 'entity',

@@ -2,7 +2,7 @@ import { planArcExports } from './geometry/arc-degree-plan.js'
 import { arcDegrees, arcRadians, resolveArcDegrees } from './geometry/arc-angle-units.js'
 import { KJDocument } from './document.js'
 import { createId } from './ids.js'
-import { collectLinePages, type DxfLinePacket, dxfImportTransaction } from './import-scheduler.js'
+import { attachDxfAttributes, collectLinePages, type DxfLinePacket, dxfImportTransaction } from './import-scheduler.js'
 import { readDxfInWorker } from './dxf-worker-client.js'
 import { KJValidationError } from './errors.js'
 import { defineFileAdapter } from './file-adapters.js'
@@ -1365,6 +1365,7 @@ async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<K
   for (const object of Object.values(initial.objects)) object.handle = (resourceHandle++).toString(16).toUpperCase()
   initial.header.handseed = resourceHandle.toString(16).toUpperCase()
   const document = new KJDocument(initial)
+  const importOptions = dxfImportTransaction(options.signal)
   await document.transact('Import ASCII DXF', async transaction => {
     const tableRecords = records(section(tags, 'TABLES'))
     const resources = importResourceTables(transaction, tableRecords, document)
@@ -1536,7 +1537,7 @@ async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<K
           source: { format: 'DXF', scope: `${scope}:attributes`, originalHandle: sourceEndHandle || null },
         })
         occupiedHandles.add(sequenceEnd.handle)
-        created = transaction.updateObject(created.id, { payload: { attributeIds: attributes.map(attribute => attribute.id), sequenceEndId: sequenceEnd.id } })
+        transaction[attachDxfAttributes](importOptions, created.id, attributes.map(attribute => attribute.id), sequenceEnd.id)
       }
       return created
     }
@@ -1682,7 +1683,7 @@ async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<K
         ...(unresolved.length ? { unresolvedDxfReactorHandles: unresolved } : {}) } })
     }
     reportDXF(options, 'import', importCompleted, 'entities', importTotal)
-  }, dxfImportTransaction(options.signal))
+  }, importOptions)
   abortDXF(options)
   await document.clearHistory({ expectedRevision: document.revision })
   if (compact && compactLayers) collect!(compact.packet(document, compactLayers))
