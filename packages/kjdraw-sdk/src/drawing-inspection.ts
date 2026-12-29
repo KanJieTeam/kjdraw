@@ -1,9 +1,10 @@
 import type { KJDocument } from './document.js'
-import { extractRegions, regionAt, type KJRegionReport as RegionReport, type KJRegionRing } from './planar-regions.js'
+import { inspectRegions } from './drawing-region-client.js'
+import { regionAt, type KJRegionReport as RegionReport, type KJRegionRing } from './planar-regions.js'
 import { fillRegion } from './planar-region-fill.js'
 import { auditDrawing, verifyDrawingDXF } from './drawing-review.js'
 import {
-  previewAlgebraicNetwork, previewPlanarContourEdit,
+  previewPlanarContourEdit,
   type KJContourBackendOptions, type KJPlanarContourEditRequest,
   type KJPlanarContourOperation, type KJPlanarContourResult,
 } from './planar-contours.js'
@@ -23,6 +24,9 @@ export interface KJDrawingInspectionOptions {
   operation?: KJPlanarContourOperation
   /** Start the displayed check on open. Applying contours always requires confirmation. */
   preview?: boolean
+  /** Auto at 64 selected entities or estimated vertices. True requires a
+   * module worker. False always computes on the host thread. */
+  regionWorker?: boolean
   backend?: KJContourBackendOptions
   signal?: AbortSignal
   apply?: (request: KJPlanarContourEditRequest) => Promise<unknown>
@@ -189,6 +193,8 @@ export function openDrawingInspection(options: KJDrawingInspectionOptions): HTML
   const foot = node('div', '', 'ki-row ki-bottom')
   const close = button(t('Close', '关闭'), () => dialog.close(), 'close')
   const run = button('', () => void calculate(), 'run')
+  let pending: AbortController | undefined
+  const cancel = button(t('Cancel analysis', '取消分析'), () => pending?.abort(), 'cancel')
   const add = button(t('Create contours', '生成轮廓'), () => void commit(), 'apply')
   const fill = button(t('Fill region', '填充区域'), () => void commitFill(), 'fill')
   fill.className = add.className = 'ki-primary'
@@ -356,6 +362,43 @@ export function openDrawingInspection(options: KJDrawingInspectionOptions): HTML
     } catch (error) { failed(error) }
     finally { writing = false; setBusy(false) }
   }
+  async function analyze() {
+    if (!doc) return
+    const job = pending = new AbortController()
+    run.replaceWith(cancel)
+    const changed = () => job.abort(new Error(stale))
+    const off = doc.on('document:change', changed)
+    const timer = setInterval(() => {
+      if (!dialog.open || !dialog.isConnected || !current()) changed()
+    }, 200)
+    try {
+      const response = await inspectRegions(doc, { ids, expectedRevision: revision }, job.signal,
+        options.regionWorker, options.backend)
+      if (job.signal.aborted || !dialog.open || !current()) throw new Error(stale)
+      result.replaceChildren()
+      if (response.type === 'counts') {
+        networkStats(response.stats)
+        result.append(node('div', t('Region preview unavailable. ', '区域无法预览。') + response.reason, 'ki-sub'))
+      } else {
+        const report = response.report
+        if (report.documentId !== doc.id || report.revision !== revision || report.units !== units ||
+            report.status !== 'verified_checked' || report.sourceIds.length !== ids.length ||
+            !report.sourceIds.every((id, i) => id === ids[i])) throw new Error(stale)
+        networkStats(report.stats)
+        showRegions(report)
+      }
+    } catch (error) {
+      if (!dialog.open || signal?.aborted) return
+      if (!current() || job.signal.reason instanceof Error && job.signal.reason.message === stale) failed(new Error(stale))
+      else if (job.signal.aborted) result.textContent = t('Analysis cancelled.', '已取消分析。')
+      else failed(error)
+    } finally {
+      clearInterval(timer)
+      off()
+      pending = undefined
+      cancel.replaceWith(run)
+    }
+  }
   async function calculate() {
     if (busy || !doc) return
     clear()
@@ -364,31 +407,7 @@ export function openDrawingInspection(options: KJDrawingInspectionOptions): HTML
     try {
       if (!current()) throw new Error(stale)
       if (view === 'network') {
-        const request = { ids, expectedRevision: revision }
-        let report: RegionReport
-        try {
-          report = await extractRegions(doc, request, options.backend)
-        } catch (error) {
-          // The graph can be valid even when its boundary cannot be exported.
-          if (!dialog.open || !current()) throw new Error(stale)
-          const { graph } = await previewAlgebraicNetwork(doc, request, options.backend)
-          if (!dialog.open || !current()) throw new Error(stale)
-          result.replaceChildren()
-          const degree = new Uint32Array(graph.points.length)
-          for (const { from, to } of graph.edges) {
-            degree[from] = degree[from]! + 1
-            degree[to] = degree[to]! + 1
-          }
-          networkStats({ closedRegions: graph.faces.length - 1, openEnds: degree.filter(n => n === 1).length,
-            vertices: graph.points.length, edges: graph.edges.length })
-          result.append(node('div', t('Region preview unavailable. ', '区域无法预览。') +
-            (error instanceof Error ? error.message : String(error)), 'ki-sub'))
-          return
-        }
-        if (!dialog.open || !current() || report.revision !== revision) throw new Error(stale)
-        result.replaceChildren()
-        networkStats(report.stats)
-        showRegions(report)
+        await analyze()
       } else if (view === 'contours') {
         const op = operation.value as KJPlanarContourOperation
         if (units === 'unitless') throw new Error(t('Set drawing units before generating contours.', '请先设置图纸单位，再进行轮廓运算。'))
@@ -454,6 +473,7 @@ export function openDrawingInspection(options: KJDrawingInspectionOptions): HTML
   dialog.addEventListener('keydown', event => event.stopPropagation())
   dialog.addEventListener('cancel', event => { if (writing) event.preventDefault() })
   const remove = () => {
+    pending?.abort()
     signal?.removeEventListener('abort', remove)
     if (dialog.open) dialog.close()
     dialog.remove()

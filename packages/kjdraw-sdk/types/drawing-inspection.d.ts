@@ -14,6 +14,9 @@ export interface KJDrawingInspectionOptions {
     operation?: KJPlanarContourOperation;
     /** Start the displayed check on open. Applying contours always requires confirmation. */
     preview?: boolean;
+    /** Auto at 64 selected entities or estimated vertices. True requires a
+     * module worker. False always computes on the host thread. */
+    regionWorker?: boolean;
     backend?: KJContourBackendOptions;
     signal?: AbortSignal;
     apply?: (request: KJPlanarContourEditRequest) => Promise<unknown>;

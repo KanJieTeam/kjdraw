@@ -108,3 +108,93 @@ test('projection loss preserves topology counts and offers no edit', async ({ pa
   await expect(fill(page)).toHaveCount(0)
   await expect(map(page)).toHaveCount(0)
 })
+
+// Standalone SDK host. Exercise a real module worker with several batches,
+// two native semicircles and a circular hole. The unselected text is not a curve.
+async function standalone(page, { writable = false, regionWorker, count = 260 } = {}) {
+  await page.goto('/docs/latest/geometry/')
+  await page.evaluate(async ({ writable, regionWorker, count }) => {
+    const { createKJDrawSDK, openDrawingInspection } = await import('/packages/kjdraw-sdk/src/index.js')
+    const sdk = createKJDrawSDK()
+    const doc = sdk.createDocument({ units: 'millimeter' })
+    const ids = []
+    await doc.transact('Native arcs', tx => {
+      const center = [2400, -1200, 0]
+      for (const startAngle of [0, Math.PI]) {
+        ids.push(tx.createEntity('ARC', { center, radius: 20, startAngle, endAngle: startAngle + Math.PI }).id)
+      }
+      ids.push(tx.createEntity('CIRCLE', { center, radius: 8 }).id)
+      for (let i = 0; i < count; i++) {
+        ids.push(tx.createEntity('LINE', { start: [i, 10, 0], end: [i, 11, 0] }).id)
+      }
+      tx.createEntity('TEXT', { position: [0, 0, 0], height: 2, text: 'not selected' })
+    })
+    const root = document.createElement('div')
+    document.body.replaceChildren(root)
+    const controller = new AbortController()
+    window.regionHost = { doc, ids, controller }
+    openDrawingInspection({
+      root, view: 'network', preview: true, getDocument: () => window.regionHost.doc,
+      getSelection: () => window.regionHost.ids, signal: controller.signal, regionWorker,
+      ...(writable ? { apply: async () => { throw new Error('Unexpected contour edit') } } : {}),
+    })
+  }, { writable, regionWorker, count })
+}
+
+test('automatic worker batches selected curves and preserves the hole on fill', async ({ page }) => {
+  const urls = []
+  page.on('worker', worker => urls.push(worker.url()))
+  await standalone(page, { writable: true })
+  await expect(list(page).locator('option')).toHaveCount(2)
+  expect(urls.some(url => url.endsWith('/drawing-region.worker.js'))).toBe(true)
+  await expect(panel(page).locator('.ki-stat b')).toHaveText(['2', '520', '524', '264'])
+  const annulus = list(page).locator('option').filter({ hasText: '1055.5751 mm²' })
+  await list(page).selectOption(await annulus.getAttribute('value'))
+  await expect(selected(page)).toContainText('1 hole')
+  await fill(page).click()
+  await expect(panel(page)).toHaveCount(0)
+  expect(await page.evaluate(() => window.regionHost.doc.listEntities({type:'HATCH'})[0].payload.boundaryLoops.length)).toBe(2)
+})
+
+test('explicit background inspection stays read-only', async ({ page }) => {
+  const worker = page.waitForEvent('worker', w => w.url().endsWith('drawing-region.worker.js'))
+  await standalone(page, { count: 0, regionWorker: true })
+  await worker
+  await expect(list(page).locator('option')).toHaveCount(2)
+  await expect(fill(page)).toHaveCount(0)
+  await pick(page, 47)
+  await expect(selected(page)).toContainText('1 hole')
+})
+
+for (const reason of ['cancel', 'selection', 'revision', 'abort']) {
+  test('in-flight region job stops on ' + reason, async ({ page }) => {
+    // Hold only the real module fetch so the action occurs while work is pending.
+    let release
+    const gate = new Promise(resolve => { release = resolve })
+    await page.route('**/drawing-region.worker.js', async route => {
+      await gate
+      await route.continue().catch(() => {})
+    }, { times: 1 })
+    try {
+      await standalone(page, { writable: true, regionWorker: true, count: 0 })
+      const cancel = panel(page).locator('[data-inspection="cancel"]')
+      await expect(cancel).toBeEnabled()
+      if (reason === 'cancel') await cancel.click()
+      else await page.evaluate(async reason => {
+        const { ids, doc, controller } = window.regionHost
+        if (reason === 'abort') controller.abort()
+        if (reason === 'selection') ids.pop()
+        if (reason === 'revision') await doc.transact('Change', tx =>
+          tx.createEntity('LINE', { start: [0, 0, 0], end: [1, 0, 0] }))
+      }, reason)
+      if (reason === 'abort') await expect(panel(page)).toHaveCount(0)
+      else await expect(panel(page).locator('.ki-result')).toContainText(reason === 'cancel' ? 'cancelled' : 'selection changed')
+      await expect(fill(page)).toHaveCount(0)
+      await expect(map(page)).toHaveCount(0)
+    } finally { release() }
+    if (reason === 'cancel') {
+      await panel(page).locator('[data-inspection="run"]').click()
+      await expect(list(page).locator('option')).toHaveCount(2)
+    }
+  })
+}

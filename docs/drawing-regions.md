@@ -38,6 +38,49 @@ Choosing which faces represent material is up to the caller.
 - A fill rechecks the report and creates one editable SOLID HATCH. Touching
   holes may be measurable but unsafe to hatch. After an edit, extract again.
 
+## Embed a cancellable region preview
+
+For a read-only panel, pass live getters for the active document and selected
+IDs. Keep the selection order stable. The example requires a module worker
+even for small selections. Omit `regionWorker` to use automatic mode.
+
+```js
+import { openDrawingInspection } from '@kanjieteam/kjdraw'
+
+function inspectSelection(root, getDocument, getSelection) {
+  const controller = new AbortController()
+  openDrawingInspection({
+    root, getDocument, getSelection,
+    view: 'network', preview: true, regionWorker: true,
+    signal: controller.signal,
+  })
+  return () => controller.abort()
+}
+```
+
+Call the returned function when the host unmounts. **Cancel analysis** stops
+the worker and keeps the panel open for a retry. Closing the panel also stops
+the worker. A different document, revision or selection invalidates the
+preview. Reopen the panel on the current selection. Omitting `apply` hides
+write actions. The editable workbench rechecks the selected region on the
+current document before creating a hatch. Cancellation applies to analysis,
+not an edit already submitted for commit.
+
+The inspector automatically starts its local module worker at 64 selected
+objects or an estimated 64 vertices. Selected records travel in batches of
+up to 128 objects. The worker receives geometry and original DXF arc angles
+without the editor, document history or unselected objects. Serve
+`drawing-region.worker.js` and its module dependencies with the SDK, and
+allow the worker URL in the site's content security policy. If a worker
+cannot start, automatic mode falls back to local analysis. Set
+`regionWorker: true` to report startup errors instead, or
+`regionWorker: false` for foreground-only analysis.
+
+The host thread still copies selected records, builds the SVG and checks
+picks. Large individual polylines and dense output can therefore still
+affect interaction. Calls to `extractRegions` outside this panel retain their
+existing execution model.
+
 ## Read-only agent tools
 
 The full session tool set exposes `cad_extract_regions`, `cad_region_at`,
@@ -47,6 +90,7 @@ when querying a region ID. These queries do not infer room names or create fills
 ## Reproduce the checks
 
 ```sh
+npx playwright test tests/browser/drawing-inspection-regions.spec.mjs --project=chromium
 node --test tests/planar-drawing-regions.spec.mjs tests/planar-region-fill.spec.mjs tests/agent-region-tools.spec.mjs tests/planar-document-split.spec.mjs
 ```
 

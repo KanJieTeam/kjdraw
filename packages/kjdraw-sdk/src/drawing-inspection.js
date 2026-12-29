@@ -1,8 +1,9 @@
 // Generated from drawing-inspection.ts by scripts/build-typescript.mjs. Do not edit directly.
-import { extractRegions, regionAt } from './planar-regions.js';
+import { inspectRegions } from './drawing-region-client.js';
+import { regionAt } from './planar-regions.js';
 import { fillRegion } from './planar-region-fill.js';
 import { auditDrawing, verifyDrawingDXF } from './drawing-review.js';
-import { previewAlgebraicNetwork, previewPlanarContourEdit } from './planar-contours.js';
+import { previewPlanarContourEdit } from './planar-contours.js';
 const panelCss = `
 dialog.kj-inspect {
   --ki-bg:#fff;--ki-text:#152439;--ki-sub:#53657d;--ki-line:#d8e0eb;--ki-soft:#f3f6fb;--ki-accent:#215fe2;--ki-danger:#a63324;
@@ -186,6 +187,8 @@ export function openDrawingInspection(options) {
     const foot = node('div', '', 'ki-row ki-bottom');
     const close = button(t('Close', '关闭'), ()=>dialog.close(), 'close');
     const run = button('', ()=>void calculate(), 'run');
+    let pending;
+    const cancel = button(t('Cancel analysis', '取消分析'), ()=>pending?.abort(), 'cancel');
     const add = button(t('Create contours', '生成轮廓'), ()=>void commit(), 'apply');
     const fill = button(t('Fill region', '填充区域'), ()=>void commitFill(), 'fill');
     fill.className = add.className = 'ki-primary';
@@ -396,6 +399,43 @@ export function openDrawingInspection(options) {
             setBusy(false);
         }
     }
+    async function analyze() {
+        if (!doc) return;
+        const job = pending = new AbortController();
+        run.replaceWith(cancel);
+        const changed = ()=>job.abort(new Error(stale));
+        const off = doc.on('document:change', changed);
+        const timer = setInterval(()=>{
+            if (!dialog.open || !dialog.isConnected || !current()) changed();
+        }, 200);
+        try {
+            const response = await inspectRegions(doc, {
+                ids,
+                expectedRevision: revision
+            }, job.signal, options.regionWorker, options.backend);
+            if (job.signal.aborted || !dialog.open || !current()) throw new Error(stale);
+            result.replaceChildren();
+            if (response.type === 'counts') {
+                networkStats(response.stats);
+                result.append(node('div', t('Region preview unavailable. ', '区域无法预览。') + response.reason, 'ki-sub'));
+            } else {
+                const report = response.report;
+                if (report.documentId !== doc.id || report.revision !== revision || report.units !== units || report.status !== 'verified_checked' || report.sourceIds.length !== ids.length || !report.sourceIds.every((id, i)=>id === ids[i])) throw new Error(stale);
+                networkStats(report.stats);
+                showRegions(report);
+            }
+        } catch (error) {
+            if (!dialog.open || signal?.aborted) return;
+            if (!current() || job.signal.reason instanceof Error && job.signal.reason.message === stale) failed(new Error(stale));
+            else if (job.signal.aborted) result.textContent = t('Analysis cancelled.', '已取消分析。');
+            else failed(error);
+        } finally{
+            clearInterval(timer);
+            off();
+            pending = undefined;
+            cancel.replaceWith(run);
+        }
+    }
     async function calculate() {
         if (busy || !doc) return;
         clear();
@@ -404,36 +444,7 @@ export function openDrawingInspection(options) {
         try {
             if (!current()) throw new Error(stale);
             if (view === 'network') {
-                const request = {
-                    ids,
-                    expectedRevision: revision
-                };
-                let report;
-                try {
-                    report = await extractRegions(doc, request, options.backend);
-                } catch (error) {
-                    if (!dialog.open || !current()) throw new Error(stale);
-                    const { graph } = await previewAlgebraicNetwork(doc, request, options.backend);
-                    if (!dialog.open || !current()) throw new Error(stale);
-                    result.replaceChildren();
-                    const degree = new Uint32Array(graph.points.length);
-                    for (const { from, to } of graph.edges){
-                        degree[from] = degree[from] + 1;
-                        degree[to] = degree[to] + 1;
-                    }
-                    networkStats({
-                        closedRegions: graph.faces.length - 1,
-                        openEnds: degree.filter((n)=>n === 1).length,
-                        vertices: graph.points.length,
-                        edges: graph.edges.length
-                    });
-                    result.append(node('div', t('Region preview unavailable. ', '区域无法预览。') + (error instanceof Error ? error.message : String(error)), 'ki-sub'));
-                    return;
-                }
-                if (!dialog.open || !current() || report.revision !== revision) throw new Error(stale);
-                result.replaceChildren();
-                networkStats(report.stats);
-                showRegions(report);
+                await analyze();
             } else if (view === 'contours') {
                 const op = operation.value;
                 if (units === 'unitless') throw new Error(t('Set drawing units before generating contours.', '请先设置图纸单位，再进行轮廓运算。'));
@@ -554,6 +565,7 @@ export function openDrawingInspection(options) {
         if (writing) event.preventDefault();
     });
     const remove = ()=>{
+        pending?.abort();
         signal?.removeEventListener('abort', remove);
         if (dialog.open) dialog.close();
         dialog.remove();
