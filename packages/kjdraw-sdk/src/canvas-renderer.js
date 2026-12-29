@@ -24,6 +24,7 @@ function changeMembership(indices, index, add) {
     }
 }
 function indexBounds(scene, index, add) {
+    if (scene.window) delete scene.window;
     const box = scene.bounds[index];
     if (!box) return changeMembership(scene.globals, index, add);
     const [minX, minY, maxX, maxY] = scene.extent;
@@ -1027,6 +1028,12 @@ export class KJCanvasRenderer {
         const approximateTypes = new Set();
         const unsupported = new Set();
         let previous = null;
+        let batchable = false, pending = 0, rightEdge = -Infinity;
+        const flush = ()=>{
+            if (pending) context.stroke();
+            pending = 0;
+            rightEdge = -Infinity;
+        };
         try {
             for (const entity of candidates){
                 const selected = this.#selection.has(entity.id);
@@ -1041,17 +1048,35 @@ export class KJCanvasRenderer {
                 }
                 const simple = !selected && layer && (entity.type === 'LINE' || entity.type === 'CIRCLE' || entity.type === 'ARC');
                 if (previous && (!simple || previous.layerId !== payload.layerId || previous.color !== payload.color || previous.trueColor !== payload.trueColor || previous.lineweight !== payload.lineweight || previous.transparency !== payload.transparency || previous.linetypeId !== payload.linetypeId || previous.linetypeName !== payload.linetypeName || previous.linetypeScale !== payload.linetypeScale)) {
+                    flush();
                     context.restore();
                     previous = null;
                 }
                 if (simple) {
                     if (!previous) {
-                        if (!this.#beginStroke(entity, this.#color(entity, layer), layer, layer.transparency)) {
+                        const style = this.#beginStroke(entity, this.#color(entity, layer), layer, layer.transparency);
+                        if (!style) {
                             unsupported.add(entity.type);
                             continue;
                         }
+                        batchable = candidates.length >= 512 && !style.dash.length && context.globalAlpha === 1 && context.lineCap === 'butt' && !context.shadowBlur && !context.shadowOffsetX && !context.shadowOffsetY && (!context.filter || context.filter === 'none') && context.globalCompositeOperation === 'source-over';
                         previous = payload;
                     }
+                    if (batchable && entity.type === 'LINE') {
+                        const start = point2(payload.start), end = point2(payload.end);
+                        if (start && end) {
+                            const a = this.worldToScreen(start), b = this.worldToScreen(end);
+                            if (pending === 256 || Math.min(a[0], b[0]) <= rightEdge + context.lineWidth + 1 / ratio) flush();
+                            if (!pending) context.beginPath();
+                            context.moveTo(a[0], a[1]);
+                            context.lineTo(b[0], b[1]);
+                            rightEdge = Math.max(a[0], b[0]);
+                            pending++;
+                            rendered++;
+                            continue;
+                        }
+                    }
+                    flush();
                     if (this.#strokePrimitive(entity)) rendered++;
                     else unsupported.add(entity.type);
                     continue;
@@ -1067,7 +1092,13 @@ export class KJCanvasRenderer {
                 } else unsupported.add(entity.type);
             }
         } finally{
-            if (previous) context.restore();
+            if (previous) {
+                try {
+                    flush();
+                } finally{
+                    context.restore();
+                }
+            }
         }
         const detailCulled = detailEntities.length, considered = candidates.length - detailCulled;
         const overview = this.#drawOverview(detailEntities, layers);
@@ -1101,16 +1132,44 @@ export class KJCanvasRenderer {
         return this.#report;
     }
     #previewResources = new Map();
+    #previewTarget = null;
+    get #paintContext() {
+        return this.#previewTarget ?? this.context;
+    }
     drawPreview(entities, color = '#77a7ff', offset = [
         0,
         0
-    ], resources = []) {
-        const previous = this.#previewResources;
-        this.#previewResources = new Map(resources.map((item)=>[
-                item.id,
-                item
-            ]));
+    ], resources = [], overlay) {
+        const previous = this.#previewResources, target = this.#previewTarget;
+        const frame = overlay && {
+            hatch: this.#hatchDiagnostics,
+            work: this.#hatchWorkRemaining,
+            samples: this.#hatchSampleWorkRemaining,
+            pixels: this.#hatchSamplePixelsRemaining,
+            text: this.#textDrawCount,
+            types: this.#drawnTextTypes,
+            views: this.#viewportDiagnostics,
+            viewport: this.#viewportWorkRemaining
+        };
+        overlay?.save();
         try {
+            if (overlay) {
+                this.#previewTarget = overlay;
+                const ratio = this.canvas.width / Math.max(1, this.#width);
+                overlay.setTransform(ratio, 0, 0, ratio, 0, 0);
+                this.#hatchDiagnostics = [];
+                this.#hatchWorkRemaining = 100000;
+                this.#hatchSampleWorkRemaining = HATCH_RASTER_FRAME_WORK;
+                this.#hatchSamplePixelsRemaining = HATCH_RASTER_PIXEL_LIMIT;
+                this.#textDrawCount = 0;
+                this.#drawnTextTypes = new Set();
+                this.#viewportDiagnostics = [];
+                this.#viewportWorkRemaining = 100000;
+            }
+            this.#previewResources = new Map(resources.map((item)=>[
+                    item.id,
+                    item
+                ]));
             for (const [index, spec] of entities.entries()){
                 let payload = structuredClone(spec.payload);
                 if (offset[0] || offset[1]) payload = transformEntityPayload(spec.type, payload, translation3(offset[0], offset[1]));
@@ -1135,6 +1194,18 @@ export class KJCanvasRenderer {
             return this;
         } finally{
             this.#previewResources = previous;
+            this.#previewTarget = target;
+            if (frame) {
+                this.#hatchDiagnostics = frame.hatch;
+                this.#hatchWorkRemaining = frame.work;
+                this.#hatchSampleWorkRemaining = frame.samples;
+                this.#hatchSamplePixelsRemaining = frame.pixels;
+                this.#textDrawCount = frame.text;
+                this.#drawnTextTypes = frame.types;
+                this.#viewportDiagnostics = frame.views;
+                this.#viewportWorkRemaining = frame.viewport;
+            }
+            overlay?.restore();
         }
     }
     dispose() {
@@ -1171,7 +1242,7 @@ export class KJCanvasRenderer {
         }
     }
     #drawPaperSheet(paper) {
-        const context = this.context;
+        const context = this.#paintContext;
         const lowerLeft = this.worldToScreen([
             0,
             0
@@ -1322,7 +1393,7 @@ export class KJCanvasRenderer {
             visible++;
         }
         if (occupied.size) {
-            const canvas = this.context;
+            const canvas = this.#paintContext;
             canvas.save();
             canvas.fillStyle = this.#theme === 'dark' ? '#9fb4c8' : '#53687d';
             canvas.globalAlpha = .7;
@@ -1453,24 +1524,48 @@ export class KJCanvasRenderer {
         const intersects = (value)=>value[2] >= bounds[0] && value[0] <= bounds[2] && value[3] >= bounds[1] && value[1] <= bounds[3];
         if (!scene.outside && bounds[0] <= minX && bounds[1] <= minY && bounds[2] >= maxX && bounds[3] >= maxY) return scene.entities;
         const n = scene.divisions;
-        const selected = new Set(scene.globals);
+        let indices;
         if (intersects(scene.extent)) {
             const x0 = cell(bounds[0], minX, maxX, n), x1 = cell(bounds[2], minX, maxX, n);
             const y0 = cell(bounds[1], minY, maxY, n), y1 = cell(bounds[3], minY, maxY, n);
             if ((x1 - x0 + 1) * (y1 - y0 + 1) * 4 >= n * n) {
                 return scene.entities.filter((_, index)=>!scene.bounds[index] || intersects(scene.bounds[index]));
             }
-            for(let y = y0; y <= y1; y++)for(let x = x0; x <= x1; x++){
-                const bucket = scene.buckets[y * n + x];
-                if (bucket) for (const index of bucket)selected.add(index);
+            let window = scene.window;
+            if (!window || x0 < window.x0 || x1 > window.x1 || y0 < window.y0 || y1 > window.y1 || window.indices.length > 4096 && (x1 - x0 + 1) * (y1 - y0 + 1) * 4 < (window.x1 - window.x0 + 1) * (window.y1 - window.y0 + 1)) {
+                const selected = new Set(scene.globals);
+                const halo = x1 - x0 > 2 && y1 - y0 > 2 ? 1 : 0;
+                const left = Math.max(0, x0 - halo), right = Math.min(n - 1, x1 + halo);
+                const bottom = Math.max(0, y0 - halo), top = Math.min(n - 1, y1 + halo);
+                for(let y = bottom; y <= top; y++)for(let x = left; x <= right; x++){
+                    const bucket = scene.buckets[y * n + x];
+                    if (bucket) for (const index of bucket)selected.add(index);
+                }
+                window = scene.window = {
+                    x0: left,
+                    x1: right,
+                    y0: bottom,
+                    y1: top,
+                    indices: [
+                        ...selected
+                    ].sort((a, b)=>a - b)
+                };
             }
+            indices = window.indices;
+        } else {
+            indices = [
+                ...scene.globals
+            ].sort((a, b)=>a - b);
         }
-        return [
-            ...selected
-        ].sort((a, b)=>a - b).filter((index)=>scene.bounds[index] === null || intersects(scene.bounds[index])).map((index)=>scene.entities[index]);
+        const result = [];
+        for (const index of indices){
+            const box = scene.bounds[index];
+            if (!box || intersects(box)) result.push(scene.entities[index]);
+        }
+        return result;
     }
     #drawGrid() {
-        const context = this.context;
+        const context = this.#paintContext;
         let spacing = 10;
         while(spacing * this.camera.scale < 20)spacing *= 2;
         while(spacing * this.camera.scale > 80)spacing /= 2;
@@ -1494,7 +1589,7 @@ export class KJCanvasRenderer {
     }
     #strokePath(values, close = false) {
         if (!values.length) return false;
-        const context = this.context;
+        const context = this.#paintContext;
         context.beginPath();
         values.forEach((value, index)=>{
             const screen = this.worldToScreen(value);
@@ -1528,7 +1623,7 @@ export class KJCanvasRenderer {
             y,
             width,
             height,
-            this.context.lineWidth,
+            this.#paintContext.lineWidth,
             color,
             projection?.instanceKey ?? ''
         ].join('|');
@@ -1567,7 +1662,7 @@ export class KJCanvasRenderer {
             reason: 'canvas-unavailable'
         };
         const data = target.createImageData(width, height);
-        const sampler = createHatchStrokeCoverage(lines, this.context.lineWidth / this.camera.scale);
+        const sampler = createHatchStrokeCoverage(lines, this.#paintContext.lineWidth / this.camera.scale);
         let reason;
         sampling: for(let row = 0; row < height; row++){
             for(let column = 0; column < width; column++){
@@ -1620,7 +1715,7 @@ export class KJCanvasRenderer {
         return result;
     }
     #beginStroke(entity, color, layerPayload, layerTransparency, projection, inherited) {
-        const context = this.context, payload = entity.payload;
+        const context = this.#paintContext, payload = entity.payload;
         context.save();
         context.strokeStyle = color;
         context.fillStyle = color;
@@ -1653,7 +1748,7 @@ export class KJCanvasRenderer {
         };
     }
     #strokePrimitive(entity) {
-        const context = this.context, payload = entity.payload;
+        const context = this.#paintContext, payload = entity.payload;
         if (entity.type === 'LINE') {
             const start = point2(payload.start), end = point2(payload.end);
             if (!start || !end) return this.#strokePath(points([
@@ -1681,7 +1776,7 @@ export class KJCanvasRenderer {
     #drawEntity(entity, color, depth, overrideColor = false, projection, inherited) {
         if (depth > 12) return false;
         if (attributeHidden(entity)) return true;
-        const context = this.context, payload = entity.payload;
+        const context = this.#paintContext, payload = entity.payload;
         const view = this.#viewportState;
         if (view) {
             if (--this.#viewportWorkRemaining < 0) {
@@ -2416,7 +2511,7 @@ export class KJCanvasRenderer {
             diagnostic.reason = 'invalid-view';
             return false;
         }
-        const context = this.context, corners = clipping?.kind === 'polyline' ? clipping.points : [
+        const context = this.#paintContext, corners = clipping?.kind === 'polyline' ? clipping.points : [
             [
                 center[0] - width / 2,
                 center[1] - height / 2

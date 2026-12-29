@@ -5,7 +5,7 @@ import { createDxfPreview } from './dxf-preview.js';
 import { createKJDrawSDK } from './sdk.js';
 import { KJDocument } from './document.js';
 import { editEntityGrip } from './grips.js';
-import { getDocumentSnapSettings, KJ_SNAP_MODES, nearestPointOnEntity2 } from './snapping.js';
+import { getDocumentSnapSettings, prepareSnapIndex, KJ_SNAP_MODES, nearestPointOnEntity2 } from './snapping.js';
 import { openDrawingPrintWindow } from './print-export.js';
 import { exportDrawingPng } from './drawing-image.js';
 import { createIndustrySample } from './samples.js';
@@ -1127,12 +1127,12 @@ export class KJDrawWorkbench {
     #draftPoints = [];
     #cursorWorld = null;
     #draftInputDirection = null;
+    #snapPreparation = null;
     #snapWorld = null;
     #snapMode = null;
     #snapCandidate = null;
     #pendingText = 'KJDraw';
     #pendingTextType = 'TEXT';
-    #snappableEntityIds = [];
     #panStart = null;
     #activePointer = null;
     #selectionDrag = null;
@@ -1749,6 +1749,7 @@ export class KJDrawWorkbench {
         this.#fileReadAbort = null;
         this.#cancelGesture();
         this.#abort.abort();
+        this.#snapPreparation?.abort();
         this.#disposeDocument?.();
         this.#disposeDocument = null;
         this.#disposeSelection?.();
@@ -2246,7 +2247,6 @@ export class KJDrawWorkbench {
             if (previous && last && Math.hypot(last[0] - previous[0], last[1] - previous[1]) <= 1e-9) {
                 session.undoPoint();
                 this.#syncDraftActions();
-                this.#refreshDraftPreview();
                 this.#drawOverlay();
             }
             if (session.state.canFinish) {
@@ -2382,7 +2382,6 @@ export class KJDrawWorkbench {
             this.#hoverGrip = null;
             this.renderer.setSelection(selection.ids);
             this.#refreshSelectionPanels();
-            this.#refreshDraftPreview();
             this.#refreshGripPreview();
             this.#drawOverlay();
             this.root.dispatchEvent(new CustomEvent('kjdraw:selection', {
@@ -2909,15 +2908,6 @@ export class KJDrawWorkbench {
         const command = this.root.querySelector('[data-command]');
         if (command) command.placeholder = state ? this.#t('coordinateHint') : this.#t('commandHint');
     }
-    #refreshDraftPreview() {
-        const gesture = this.#draftGesture;
-        if (!gesture || gesture.document !== this.document) return;
-        this.renderer.render();
-        const preview = gesture.session.preview(this.#cursorWorld ?? undefined);
-        if (preview) this.renderer.drawPreview([
-            preview
-        ], this.#theme === 'dark' ? '#8fc4ff' : '#2863df');
-    }
     async #commitDraft(gesture, spec) {
         if (this.document !== gesture.document) {
             this.#cancelGesture();
@@ -2949,14 +2939,12 @@ export class KJDrawWorkbench {
             for (const [index, point] of retryPoints.entries())this.#draftGesture?.session.addPoint(point, pointReferences[index] ?? null);
             this.renderer.render();
             this.#syncDraftActions();
-            this.#refreshDraftPreview();
             this.#drawOverlay();
             return;
         }
         this.#beginDraftGesture(gesture.session.tool);
         this.#cursorWorld = null;
         this.#setMessage(this.#draftPrompt(this.#draftGesture?.session.state.nextPoint ?? null));
-        this.#refreshDraftPreview();
         this.#drawOverlay();
     }
     async #addDraftPoint(world, reference = null) {
@@ -2978,7 +2966,6 @@ export class KJDrawWorkbench {
         if (spec === null && gesture.session.state.status !== 'collecting') return;
         this.#setMessage(this.#draftPrompt(gesture.session.state.nextPoint));
         this.#syncDraftActions();
-        this.#refreshDraftPreview();
         this.#drawOverlay();
     }
     async #addDraftCoordinate(value) {
@@ -3000,7 +2987,6 @@ export class KJDrawWorkbench {
         if (spec === null && gesture.session.state.status !== 'collecting') return true;
         this.#setMessage(this.#draftPrompt(gesture.session.state.nextPoint));
         this.#syncDraftActions();
-        this.#refreshDraftPreview();
         this.#drawOverlay();
         return true;
     }
@@ -3019,7 +3005,6 @@ export class KJDrawWorkbench {
         this.#draftInputDirection = null;
         this.#setMessage(this.#draftPrompt(gesture.session.state.nextPoint));
         this.#syncDraftActions();
-        this.#refreshDraftPreview();
         this.#drawOverlay();
     }
     #draftField(host, key, labelText, options) {
@@ -4643,21 +4628,6 @@ export class KJDrawWorkbench {
             maxY: Math.max(...ys)
         };
     }
-    #visibleModelEntityIds() {
-        const drawing = this.document;
-        if (!drawing) return [];
-        const modelSpaceId = this.spaceId ?? drawing.spaces.modelSpaceId;
-        const layers = new Map(drawing.getTable('layers')?.records.map((layer)=>[
-                layer.id,
-                layer.payload
-            ]) ?? []);
-        return drawing.listEntities({
-            ownerId: modelSpaceId
-        }).filter((entity)=>{
-            const layer = layers.get(String(entity.payload.layerId ?? ''));
-            return entity.payload.visible !== false && layer?.visible !== false && layer?.frozen !== true;
-        }).map((entity)=>entity.id);
-    }
     #orthoEnabled() {
         return Number(this.document?.header.systemVariables.ORTHOMODE ?? 0) !== 0;
     }
@@ -4739,7 +4709,7 @@ export class KJDrawWorkbench {
             return null;
         }
         const drawing = this.document;
-        if (!drawing || !this.#snappableEntityIds.length) {
+        if (!drawing) {
             this.#snapMode = null;
             this.#snapCandidate = null;
             return null;
@@ -4760,7 +4730,9 @@ export class KJDrawWorkbench {
         const referencePoint = this.#orthoBase();
         const candidate = this.sdk.snap(world, {
             document: drawing,
-            entityIds: excludeIds.length ? this.#snappableEntityIds.filter((id)=>!excludeIds.includes(id)) : this.#snappableEntityIds,
+            ...excludeIds.length ? {
+                excludeEntityIds: excludeIds
+            } : {},
             radius: settings.aperture / this.renderer.camera.scale,
             modes: settings.modes,
             spaceId: this.spaceId ?? drawing.spaces.modelSpaceId,
@@ -5047,7 +5019,6 @@ export class KJDrawWorkbench {
         if (this.#draftGesture) this.#draftInputDirection = this.#cursorWorld;
         if (coordinate) coordinate.textContent = `X ${this.#cursorWorld[0].toFixed(3)} · Y ${this.#cursorWorld[1].toFixed(3)}`;
         this.#showSnap(snapped);
-        this.#refreshDraftPreview();
         this.#drawOverlay();
     }
     async #pointerUp(event) {
@@ -5532,7 +5503,6 @@ export class KJDrawWorkbench {
         this.#boundarySession?.cancel();
         this.#boundarySession = null;
         if (hadBoundarySession) this.#canvas.classList.remove('crosshair');
-        const hadDraft = this.#draftGesture !== null;
         this.#draftGesture?.session.cancel();
         this.#draftGesture = null;
         this.#draftInputDirection = null;
@@ -5559,7 +5529,6 @@ export class KJDrawWorkbench {
         this.#textStyleBinding = null;
         this.#cancelPointer();
         this.#hideSnap();
-        if (hadDraft) this.renderer.render();
         this.#syncDraftActions();
         this.#syncBoundaryActions();
         this.#drawOverlay();
@@ -5591,6 +5560,16 @@ export class KJDrawWorkbench {
         context.setTransform(width / cssWidth, 0, 0, height / cssHeight, 0, 0);
         context.clearRect(0, 0, cssWidth, cssHeight);
         const cursor = this.#cursorWorld;
+        const draft = this.#draftGesture;
+        if (draft && draft.document === this.document) {
+            const preview = draft.session.preview(cursor ?? undefined);
+            if (preview) this.renderer.drawPreview([
+                preview
+            ], this.#theme === 'dark' ? '#8fc4ff' : '#2863df', [
+                0,
+                0
+            ], [], context);
+        }
         const modification = this.#modificationGesture;
         if (modification) {
             this.renderer.render();
@@ -5872,7 +5851,6 @@ export class KJDrawWorkbench {
         const zoom = this.root.querySelector('[data-zoom]');
         if (zoom) zoom.textContent = `${Math.round(this.renderer.camera.scale * 100)}%`;
         if (this.#snapWorld) this.#showSnap(this.#snapWorld);
-        this.#refreshDraftPreview();
         this.#drawOverlay();
     }
     #refreshSelectionPanels() {
@@ -5888,10 +5866,27 @@ export class KJDrawWorkbench {
         if (!drawing) return;
         this.#syncDrawingLayouts();
         this.#syncEditability();
-        this.#snappableEntityIds = this.#visibleModelEntityIds();
         const name = this.root.querySelector('[data-document-name]');
         if (name) name.textContent = this.#options.title ?? String(drawing.metadata.title ?? drawing.id);
         const count = drawing.listEntities().length;
+        this.#snapPreparation?.abort();
+        this.#snapPreparation = null;
+        if (count >= 4096 && !this.paperPreview) {
+            const controller = this.#snapPreparation = new AbortController();
+            const spaceId = this.spaceId ?? drawing.spaces.modelSpaceId;
+            requestAnimationFrame(()=>{
+                if (controller.signal.aborted) return;
+                try {
+                    if (!getDocumentSnapSettings(drawing).modes.length) return;
+                } catch  {
+                    return;
+                }
+                void prepareSnapIndex(drawing, {
+                    spaceId,
+                    signal: controller.signal
+                }).catch(()=>{});
+            });
+        }
         const set = (selector, value)=>{
             const element = this.root.querySelector(selector);
             if (element) element.textContent = value;

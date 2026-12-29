@@ -143,7 +143,9 @@ export declare class KJCanvasRenderer {
     /** Optional handle overlay; render() clears it, leaving inspect/read-only hosts in control. */
     drawGrips(hoverId?: string): this;
     render(): Readonly<KJCanvasRenderReport>;
-    drawPreview(entities: readonly KJCanvasPreviewEntity[], color?: string, offset?: Point2, resources?: readonly KJCanvasPreviewResource[]): this;
+    /** Paint temporary geometry. An optional overlay uses the same camera and
+     * backing dimensions as the scene. Its owner clears it between frames. */
+    drawPreview(entities: readonly KJCanvasPreviewEntity[], color?: string, offset?: Point2, resources?: readonly KJCanvasPreviewResource[], overlay?: CanvasRenderingContext2D): this;
     dispose(): void;
 }
 export {};

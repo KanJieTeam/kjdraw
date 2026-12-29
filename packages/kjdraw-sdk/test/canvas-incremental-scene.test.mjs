@@ -130,3 +130,28 @@ test('preparing a scene leaves the live drawing alone, reuses one index and reje
   assert.equal(renderer.report.rendered, 2)
   renderer.dispose()
 })
+
+test('solid line runs only share a stroke when disjoint and preserve ordered primitives', async () => {
+  const doc = KJDocument.create()
+  await doc.transact('Rows of separated lines', tx => {
+    for (let i = 0; i < 600; i++) {
+      const x = i % 30 * 15, y = Math.floor(i / 30) * 10
+      tx.createEntity('LINE', { start: [x, y], end: [x + 4, y + 3], color: 2 }, { id: 'segment-' + i })
+    }
+    for (let i = 0; i < 2; i++) tx.createEntity('LINE', { start: [5, 5], end: [15, 15], transparency: .5 })
+  })
+  const { renderer, ctx, strokes, stack } = surface()
+  renderer.setDocument(doc, { fit: true })
+  const reference = strokes.flatMap(([points]) => points)
+  assert.equal(strokes.length, 602)
+  Object.assign(ctx, { lineCap: 'butt', globalCompositeOperation: 'source-over' })
+  const result = renderer.render()
+  assert.equal(result.rendered, 602)
+  assert.ok(strokes.length < 60)
+  assert.deepEqual(strokes.flatMap(([points]) => points), reference)
+  assert.deepEqual(strokes.slice(-2).map(s => [s[0].length, s[2]]), [[2, .5], [2, .5]])
+  renderer.setSelection(['segment-17'])
+  assert.equal(strokes.filter(s => s[1] === 2 && s[0].length === 2).length, 1)
+  assert.equal(stack.length, 0)
+  renderer.dispose()
+})
