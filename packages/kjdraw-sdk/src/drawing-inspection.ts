@@ -1,4 +1,6 @@
 import type { KJDocument } from './document.js'
+import { extractRegions, regionAt, type KJRegionReport as RegionReport, type KJRegionRing } from './planar-regions.js'
+import { fillRegion } from './planar-region-fill.js'
 import { auditDrawing, verifyDrawingDXF } from './drawing-review.js'
 import {
   previewAlgebraicNetwork, previewPlanarContourEdit,
@@ -9,7 +11,8 @@ import {
 export type KJInspectionView = 'network' | 'contours' | 'audit' | 'dxf'
 
 /** Host bindings are sampled again before showing a result or committing it.
- * Omit apply for inspection only. Bind writes to the supplied revision and digest. */
+ * Omit apply for inspection only. Writable hosts enable local region fills
+ * and supply the contour callback bound to the revision and geometry digest. */
 export interface KJDrawingInspectionOptions {
   root: HTMLElement
   getDocument: () => KJDocument | null
@@ -63,6 +66,10 @@ dialog.kj-inspect .ki-stat:last-child{flex:1.6}
 dialog.kj-inspect .ki-stat b{display:block;color:var(--ki-text);font:600 21px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
 dialog.kj-inspect .ki-bottom{justify-content:flex-end;border-top:1px solid var(--ki-line);padding:14px 22px}
 dialog.kj-inspect .ki-result svg{display:block;width:100%;height:168px;background:var(--ki-soft);color:var(--ki-accent);border-radius:8px;margin-bottom:12px}
+dialog.kj-inspect svg.ki-map{cursor:crosshair}
+dialog.kj-inspect .ki-map path{fill-opacity:.025;stroke:var(--ki-sub);stroke-width:1.25}
+dialog.kj-inspect .ki-map path[data-selected=true]{fill-opacity:.24;stroke:currentColor;stroke-width:2}
+dialog.kj-inspect select.ki-region{display:block;width:100%;text-overflow:ellipsis;margin:6px 0}
 dialog.kj-inspect ol{padding-left:20px;max-height:180px;overflow:auto}
 dialog.kj-inspect li{margin-bottom:5px}
 @media(max-width:500px){dialog.kj-inspect .ki-stat b{font-size:17px}dialog.kj-inspect .ki-stat{min-width:56px}dialog.kj-inspect .ki-stat:last-child{flex:2.3;min-width:132px}dialog.kj-inspect .ki-box{padding:14px}dialog.kj-inspect .ki-tabs{padding:0 6px}dialog.kj-inspect .ki-tabs button{padding:9px 6px;font-size:13px}}
@@ -88,45 +95,53 @@ function attachStyle(root: HTMLElement, dialog: HTMLDialogElement) {
   }
 }
 
-// Keep the preview in a local frame. One path preserves holes. The SVG
-// describes only the display and is never read back as CAD geometry.
-function contourImage(dom: Document, rings: readonly KJPlanarContourResult[], label: string) {
+type PreviewRing = Pick<KJPlanarContourResult, 'vertices'> | KJRegionRing
+
+// Use a common local frame and a separate even-odd path for each cell.
+// Clicks go back to the analytic classifier, never to the SVG fill mask.
+function contourImage(dom: Document, groups: readonly (readonly PreviewRing[])[], label: string) {
   const ns = 'http://www.w3.org/2000/svg'
-  const svg = dom.createElementNS(ns, 'svg'), path = dom.createElementNS(ns, 'path')
-  const [ox, oy] = rings[0]!.vertices[0]!.point
+  const svg = dom.createElementNS(ns, 'svg')
+  const xy = (v: PreviewRing['vertices'][number]) => 'point' in v ? v.point : [v.x, v.y] as const
+  const [ox, oy] = xy(groups[0]![0]!.vertices[0]!)
   let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity
-  const commands: string[] = []
-  for (const { vertices } of rings) {
-    for (const [index, { point: a, bulge = 0 }] of vertices.entries()) {
-      const b = vertices[(index + 1) % vertices.length]!.point
-      const x = a[0] - ox, y = oy - a[1], u = b[0] - ox, v = oy - b[1]
-      if (index === 0) commands.push('M', String(x), String(y))
-      const k = Math.abs(bulge)
-      const radius = k ? Math.hypot(u - x, v - y) * (k + 1 / k) / 4 : 0
-      const dx = k > 1 ? 2 * radius : Math.abs(v - y) * k / 2
-      const dy = k > 1 ? 2 * radius : Math.abs(u - x) * k / 2
-      left = Math.min(left, Math.min(x, u) - dx)
-      right = Math.max(right, Math.max(x, u) + dx)
-      bottom = Math.min(bottom, Math.min(y, v) - dy)
-      top = Math.max(top, Math.max(y, v) + dy)
-      commands.push(radius ? 'A ' + [radius, radius, 0, Number(k > 1), Number(bulge < 0)].join(' ') : 'L', String(u), String(v))
+  const paths = groups.map(rings => {
+    const path = dom.createElementNS(ns, 'path')
+    const commands: string[] = []
+    for (const { vertices } of rings) {
+      for (const [index, vertex] of vertices.entries()) {
+        const { bulge = 0 } = vertex
+        const a = xy(vertex), b = xy(vertices[(index + 1) % vertices.length]!)
+        const x = a[0] - ox, y = oy - a[1], u = b[0] - ox, v = oy - b[1]
+        if (index === 0) commands.push('M', String(x), String(y))
+        const k = Math.abs(bulge)
+        const radius = k ? Math.hypot(u - x, v - y) * (k + 1 / k) / 4 : 0
+        const dx = k > 1 ? 2 * radius : Math.abs(v - y) * k / 2
+        const dy = k > 1 ? 2 * radius : Math.abs(u - x) * k / 2
+        left = Math.min(left, Math.min(x, u) - dx)
+        right = Math.max(right, Math.max(x, u) + dx)
+        bottom = Math.min(bottom, Math.min(y, v) - dy)
+        top = Math.max(top, Math.max(y, v) + dy)
+        commands.push(radius ? 'A ' + [radius, radius, 0, Number(k > 1), Number(bulge < 0)].join(' ') : 'L', String(u), String(v))
+      }
+      commands.push('Z')
     }
-    commands.push('Z')
-  }
+    path.setAttribute('d', commands.join(' '))
+    path.setAttribute('fill-rule', 'evenodd')
+    path.setAttribute('fill', 'currentColor')
+    path.setAttribute('fill-opacity', '0.14')
+    path.setAttribute('stroke', 'currentColor')
+    path.setAttribute('stroke-width', '1.7')
+    path.setAttribute('vector-effect', 'non-scaling-stroke')
+    svg.append(path)
+    return path
+  })
   const pad = Math.max(right - left, top - bottom) * .085
   if (!Number.isFinite(pad) || pad <= 0) throw new Error(label)
   svg.setAttribute('viewBox', [left - pad, bottom - pad, right - left + 2 * pad, top - bottom + 2 * pad].join(' '))
   svg.setAttribute('role', 'img')
   svg.setAttribute('aria-label', label)
-  path.setAttribute('d', commands.join(' '))
-  path.setAttribute('fill-rule', 'evenodd')
-  path.setAttribute('fill', 'currentColor')
-  path.setAttribute('fill-opacity', '0.14')
-  path.setAttribute('stroke', 'currentColor')
-  path.setAttribute('stroke-width', '1.7')
-  path.setAttribute('vector-effect', 'non-scaling-stroke')
-  svg.append(path)
-  return svg
+  return { svg, paths, ox, oy }
 }
 
 /** Open a local drawing inspector in a host element. The caller owns the
@@ -175,7 +190,8 @@ export function openDrawingInspection(options: KJDrawingInspectionOptions): HTML
   const close = button(t('Close', '关闭'), () => dialog.close(), 'close')
   const run = button('', () => void calculate(), 'run')
   const add = button(t('Create contours', '生成轮廓'), () => void commit(), 'apply')
-  add.className = 'ki-primary'
+  const fill = button(t('Fill region', '填充区域'), () => void commitFill(), 'fill')
+  fill.className = add.className = 'ki-primary'
   const operation = node('select')
   operation.setAttribute('aria-label', t('Contour operation', '轮廓运算类型'))
   for (const [value, label] of Object.entries({
@@ -194,6 +210,7 @@ export function openDrawingInspection(options: KJDrawingInspectionOptions): HTML
   const reverse = button(t('Swap order', '交换顺序'), () => { reversed = !reversed; reset() }, 'reverse')
   let reversed = false, view = options.view ?? (ids.length ? 'network' : 'audit')
   let approved: KJPlanarContourEditRequest | undefined
+  let selected: { report: RegionReport; id: string } | undefined
   let busy = false, writing = false
   const current = () => {
     if (doc !== getDocument() || doc.revision !== revision) return false
@@ -212,6 +229,8 @@ export function openDrawingInspection(options: KJDrawingInspectionOptions): HTML
     result.replaceChildren()
     result.dataset.error = 'false'
     approved = undefined
+    selected = undefined
+    fill.remove()
     add.remove()
     run.className = 'ki-primary'
   }
@@ -263,6 +282,80 @@ export function openDrawingInspection(options: KJDrawingInspectionOptions): HTML
     result.dataset.error = 'true'
     result.textContent = error instanceof Error ? error.message : String(error)
   }
+  function networkStats({ closedRegions, openEnds, vertices, edges }: RegionReport['stats']) {
+    stats([[t('Closed regions', '闭合区域'), closedRegions], [t('Open ends', '开放端点'), openEnds],
+      [t('Vertices', '顶点'), vertices], [t('Edges', '边'), edges]])
+  }
+  function showRegions(report: RegionReport) {
+    const { regions } = report
+    if (!regions.length) return
+    const { svg, paths, ox, oy } = contourImage(dom, regions.map(r => [r.outer, ...r.holes]), t('Region preview', '区域预览'))
+    svg.classList.add('ki-map')
+    const list = node('select', '', 'ki-region')
+    list.dataset.inspection = 'region'
+    list.setAttribute('aria-label', t('Region, net area and holes', '区域、净面积及孔洞'))
+    for (const [i, region] of regions.entries()) {
+      const n = region.holes.length
+      const area = Number(region.netArea.toPrecision(8)) + ' ' + unitLabel + '²'
+      const label = t('Region ', '区域 ') + (i + 1) + '  ·  ' + t('Net ', '净面积 ') + area +
+        '  ·  ' + n + t(n === 1 ? ' hole' : ' holes', ' 孔')
+      const item = node('option', label)
+      item.value = region.id
+      list.append(item)
+    }
+    const note = node('div', '', 'ki-sub')
+    let active: SVGPathElement | undefined
+    function choose(index: number, message = '') {
+      if (!dialog.open || !result.contains(svg) || writing) return
+      if (!current()) { failed(new Error(stale)); return }
+      active?.removeAttribute('data-selected')
+      active = paths[index]
+      active?.setAttribute('data-selected', 'true')
+      list.selectedIndex = index
+      const region = regions[index]
+      selected = region ? { report, id: region.id } : undefined
+      note.textContent = message || t('Pick a region in the preview or list.', '点选预览图或从列表选择区域。')
+      if (selected && options.apply) {
+        foot.append(fill)
+        run.className = ''
+      } else {
+        fill.remove()
+        run.className = 'ki-primary'
+      }
+    }
+    list.addEventListener('change', () => choose(list.selectedIndex))
+    svg.addEventListener('click', event => {
+      if (busy) return
+      const matrix = svg.getScreenCTM()
+      if (!matrix) return
+      const cursor = svg.createSVGPoint()
+      cursor.x = event.clientX
+      cursor.y = event.clientY
+      const p = cursor.matrixTransform(matrix.inverse())
+      try {
+        const hit = regionAt(report, [ox + p.x, oy - p.y])
+        if (hit) choose(regions.findIndex(r => r.id === hit.id))
+        else choose(-1, t('Outside all regions. Pick inside a boundary.', '未选中区域，请点在轮廓内部。'))
+      } catch {
+        choose(-1, t('Pick inside a region, away from its edge.', '请避开边界，点在区域内部。'))
+      }
+    })
+    result.append(svg, list, note)
+    choose(0)
+  }
+  async function commitFill() {
+    if (busy || !selected || !doc || !options.apply || !dialog.open || view !== 'network') return
+    const { report, id } = selected
+    selected = undefined
+    writing = true
+    setBusy(true)
+    try {
+      if (!current() || signal?.aborted || report.revision !== revision) throw new Error(stale)
+      await fillRegion(doc, report, id, options.backend)
+      dialog.close()
+    } catch (error) { failed(error) }
+    finally { writing = false; setBusy(false) }
+  }
   async function calculate() {
     if (busy || !doc) return
     clear()
@@ -271,16 +364,31 @@ export function openDrawingInspection(options: KJDrawingInspectionOptions): HTML
     try {
       if (!current()) throw new Error(stale)
       if (view === 'network') {
-        const { graph } = await previewAlgebraicNetwork(doc, { ids, expectedRevision: revision }, options.backend)
-        if (!dialog.open || !current()) throw new Error(stale)
-        result.replaceChildren()
-        const degree = new Uint32Array(graph.points.length)
-        for (const { from, to } of graph.edges) {
-          degree[from] = degree[from]! + 1
-          degree[to] = degree[to]! + 1
+        const request = { ids, expectedRevision: revision }
+        let report: RegionReport
+        try {
+          report = await extractRegions(doc, request, options.backend)
+        } catch (error) {
+          // The graph can be valid even when its boundary cannot be exported.
+          if (!dialog.open || !current()) throw new Error(stale)
+          const { graph } = await previewAlgebraicNetwork(doc, request, options.backend)
+          if (!dialog.open || !current()) throw new Error(stale)
+          result.replaceChildren()
+          const degree = new Uint32Array(graph.points.length)
+          for (const { from, to } of graph.edges) {
+            degree[from] = degree[from]! + 1
+            degree[to] = degree[to]! + 1
+          }
+          networkStats({ closedRegions: graph.faces.length - 1, openEnds: degree.filter(n => n === 1).length,
+            vertices: graph.points.length, edges: graph.edges.length })
+          result.append(node('div', t('Region preview unavailable. ', '区域无法预览。') +
+            (error instanceof Error ? error.message : String(error)), 'ki-sub'))
+          return
         }
-        stats([[t('Closed regions', '闭合区域'), graph.faces.length - 1], [t('Open ends', '开放端点'), degree.filter(n => n === 1).length],
-          [t('Vertices', '顶点'), graph.points.length], [t('Edges', '边'), graph.edges.length]])
+        if (!dialog.open || !current() || report.revision !== revision) throw new Error(stale)
+        result.replaceChildren()
+        networkStats(report.stats)
+        showRegions(report)
       } else if (view === 'contours') {
         const op = operation.value as KJPlanarContourOperation
         if (units === 'unitless') throw new Error(t('Set drawing units before generating contours.', '请先设置图纸单位，再进行轮廓运算。'))
@@ -297,7 +405,7 @@ export function openDrawingInspection(options: KJDrawingInspectionOptions): HTML
           result.textContent = t('Empty result. No contours to create.', '结果为空，没有可生成的轮廓。')
           return
         }
-        result.append(contourImage(dom, rings, t('Contour preview', '轮廓预览')))
+        result.append(contourImage(dom, [rings], t('Contour preview', '轮廓预览')).svg)
         stats([[t('Outer rings', '外环'), rings.length - holes], [t('Holes', '孔洞'), holes],
           [t('Area', '面积'), Number(preview.area.toPrecision(8)) + ' ' + unitLabel + '²']])
         if (options.apply) {
