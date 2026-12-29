@@ -2,6 +2,7 @@
 import { KJ_TABLE_NAMES } from './constants.js';
 import { KJTransactionError, KJValidationError } from './errors.js';
 import { createId } from './ids.js';
+import { attachDxfAttributes, isDxfImport } from './import-scheduler.js';
 import { associatedDimensionIds, lookupRecord, replaceRecord } from './object-registry.js';
 import { paperLimitsFromPlotSettings } from './layout-geometry.js';
 import { allocateHandle, createObjectRecord } from './schema.js';
@@ -64,6 +65,7 @@ export class KJTransaction {
     #handles = null;
     #entityMembership = new WeakMap();
     #readonlyDraftCache = new WeakMap();
+    #tableNames = new Map();
     #compoundMutation = false;
     label;
     metadata;
@@ -221,6 +223,30 @@ export class KJTransaction {
             type: record.type
         };
     }
+    [attachDxfAttributes](options, id, attributeIds, sequenceEndId) {
+        this.#assertOpen();
+        if (!isDxfImport(options)) throw new KJValidationError('Expected an internal DXF import');
+        const before = lookupRecord(this.#state, id);
+        if (!before || !this.#ownedObjects.has(id) || before.kind !== 'entity' || before.type !== 'INSERT' || this.#compoundChildren(before).length) {
+            throw new KJValidationError('Expected a new INSERT without attached attributes');
+        }
+        const payload = normalizeStandardEntityPayload('INSERT', {
+            ...before.payload,
+            attributeIds,
+            sequenceEndId
+        });
+        const after = {
+            ...before,
+            payload
+        };
+        replaceRecord(this.#state, after);
+        (this.#editedIds ??= new Set()).add(id);
+        this.#record('object.update', {
+            id,
+            before,
+            after
+        });
+    }
     #insertObject(spec, imported = false) {
         this.#assertOpen();
         const id = String(spec.id ?? createId(spec.kind === 'entity' ? 'entity' : 'obj'));
@@ -235,7 +261,7 @@ export class KJTransaction {
             })
         } : spec;
         const handle = this.#claimHandle(spec.handle);
-        const object = imported && (spec.type === 'LINE' || spec.type === 'CIRCLE') ? {
+        const object = imported && (spec.type === 'LINE' || spec.type === 'CIRCLE' || spec.type === 'INSERT' || spec.type === 'ATTRIB' || spec.type === 'ATTDEF' || spec.type === 'TEXT' || spec.type === 'MTEXT') ? {
             id,
             handle,
             kind: 'entity',
@@ -345,6 +371,7 @@ export class KJTransaction {
             } : base.extension
         };
         replaceRecord(this.#state, next);
+        if (this.#tableNames.size && (current.kind === 'table-record' || current.kind === 'block-record') && normalizeName(current.name) !== normalizeName(next.name)) this.#tableNames.clear();
         this.#ownedObjects.add(id);
         (this.#editedIds ??= new Set()).add(id);
         this.#record('object.update', {
@@ -457,7 +484,17 @@ export class KJTransaction {
         const table = this.#state.tables[tableName];
         const name = String(record.name ?? '').trim();
         if (!name) throw new KJValidationError('Table record name is required');
-        const existingId = table.recordIds.find((id)=>normalizeName(this.#state.objects[id]?.name) === normalizeName(name));
+        const key = normalizeName(name);
+        let index = this.#tableNames.get(tableName);
+        if (!index && table.recordIds.length >= 32) {
+            index = new Map();
+            for (const id of table.recordIds){
+                const registered = normalizeName(this.#state.objects[id]?.name);
+                if (!index.has(registered)) index.set(registered, id);
+            }
+            this.#tableNames.set(tableName, index);
+        }
+        const existingId = index ? index.get(key) : table.recordIds.find((id)=>normalizeName(this.#state.objects[id]?.name) === key);
         if (existingId) return this.updateObject(existingId, {
             name,
             payload: record.payload ?? record
@@ -471,6 +508,7 @@ export class KJTransaction {
             payload: record.payload ?? record
         });
         table.recordIds.push(created.id);
+        index?.set(key, created.id);
         if (!table.currentId) table.currentId = created.id;
         this.#record('table.record.add', {
             tableName,
@@ -507,6 +545,7 @@ export class KJTransaction {
             if (usedBy) throw new KJValidationError(`Layer is used by entity ${usedBy.id}`);
         }
         table.recordIds = table.recordIds.filter((value)=>value !== id);
+        this.#tableNames.delete(tableName);
         const removed = this.eraseObject(id, {
             hard: true
         });

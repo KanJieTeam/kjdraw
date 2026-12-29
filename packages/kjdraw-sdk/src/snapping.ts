@@ -1,3 +1,5 @@
+import { takeSnapScene } from './snap-scene.js'
+import { yieldImportTask } from './import-scheduler.js'
 import { KJValidationError } from './errors.js'
 import {
   add2,
@@ -50,6 +52,8 @@ export interface KJSnapOptions {
   radius?: number
   modes?: readonly string[]
   entityIds?: readonly string[]
+  /** Exclusions win over entityIds, including both entities of an intersection. */
+  excludeEntityIds?: readonly string[]
   /** Space whose visible geometry can be used as snap references. Defaults to model space. */
   spaceId?: string
   /** Last accepted construction point used by perpendicular and tangent snaps. */
@@ -1081,6 +1085,8 @@ function tangentCandidates(entity: KJReadonlyObjectRecord, cursor: KJSnapPointIn
   return result
 }
 
+const insertionTypes = new Set(['INSERT', 'TEXT', 'MTEXT', 'ATTDEF', 'ATTRIB', 'IMAGE', 'TABLE'])
+
 function baseCandidates(entity: KJReadonlyObjectRecord, modes: ReadonlySet<KJSnapMode>, cursor: KJSnapPointInput, reference: KJSnapPointInput | null, radius: number): MutableSnapCandidate[] {
   const payload = entity.payload as unknown as SnapPayload, result: MutableSnapCandidate[] = []
   const add = (mode: KJSnapMode, point: KJSnapPointInput, detail: Record<string, unknown> = {}): void => {
@@ -1132,7 +1138,7 @@ function baseCandidates(entity: KJReadonlyObjectRecord, modes: ReadonlySet<KJSna
       if (ellipse.full || parameterOnEllipse(parameter, ellipse.start, ellipse.span)) add('quadrant', ellipsePointAt(payload, parameter), { parameter })
     }
   }
-  if (modes.has('insertion') && ['INSERT', 'TEXT', 'MTEXT', 'ATTDEF', 'ATTRIB', 'IMAGE', 'TABLE'].includes(entity.type)) add('insertion', payload.position)
+  if (modes.has('insertion') && insertionTypes.has(entity.type)) add('insertion', payload.position)
   if (modes.has('node') && entity.type === 'POINT') add('node', payload.position)
   if (reference && modes.has('perpendicular')) {
     if (entity.type === 'SPLINE') {
@@ -1369,6 +1375,176 @@ function intersectionCandidates(entities: ReadonlyArray<KJReadonlyObjectRecord>,
   return result
 }
 
+// The document returns a frozen, owner-ordered list and replaces it on
+// commit, undo, redo or import. Keying the cache by that list shares the
+// document's lifetime and invalidation without retaining old revisions.
+type SnapEntities = readonly KJReadonlyObjectRecord[]
+const SNAP_BLOCK = 32
+const snapBounds = new WeakMap<SnapEntities, Float64Array>()
+
+// A trimmed arc's chord can miss every relevant point. Use the entire
+// support circle, including its center. A polyline also exposes its raw
+// vertices (possibly distinct from a reconstructed arc's endpoints).
+function curveSnapBox(entity: KJReadonlyObjectRecord): [number, number, number, number] | null {
+  const polyline = entity.type === 'LWPOLYLINE' || entity.type === 'POLYLINE'
+  if (!polyline && entity.type !== 'ARC' && entity.type !== 'CIRCLE') return null
+  let left = Infinity, bottom = Infinity, right = -Infinity, top = -Infinity
+  try {
+    if (polyline) {
+      for (const vertex of (entity.payload as unknown as SnapPayload).vertices ?? []) {
+        const [x, y] = point3(vertexPoint(vertex))
+        left = Math.min(left, x)
+        bottom = Math.min(bottom, y)
+        right = Math.max(right, x)
+        top = Math.max(top, y)
+      }
+    }
+    for (const primitive of primitiveSegments(entity)) {
+      const box = intersectionPrimitiveBounds(primitive)
+      if (!box) return null
+      if (primitive.kind === 'line' && Math.max(box[2] - box[0], box[3] - box[1]) <= 1e-4) return null
+      left = Math.min(left, box[0])
+      bottom = Math.min(bottom, box[1])
+      right = Math.max(right, box[2])
+      top = Math.max(top, box[3])
+    }
+  } catch {
+    // The visible, allowed subset must retain the ordinary validation
+    // behavior. Do not fail building an index over an excluded entity.
+    return null
+  }
+  const scale = Math.max(1, Math.abs(left), Math.abs(bottom), Math.abs(right), Math.abs(top))
+  if (!(scale <= 1e100) || left > right || bottom > top) return null
+  const pad = Math.max(right - left, top - bottom) * 1e-12 + scale * Number.EPSILON * 32
+  return [left - pad, bottom - pad, right + pad, top + pad]
+}
+
+// Packed boxes followed by one enclosing box per contiguous block. A
+// document-order scan preserves ties and the intersection pair budget.
+// Each entity occupies exactly one slot, even a line spanning a whole map.
+type PendingBounds = { boxes: Float64Array; next: number }
+const building = new WeakMap<SnapEntities, PendingBounds>()
+
+function buildingBounds(entities: SnapEntities): PendingBounds {
+  let entry = building.get(entities)
+  if (!entry) {
+    const n = entities.length
+    entry = { boxes: new Float64Array(4 * (n + Math.ceil(n / SNAP_BLOCK))), next: 0 }
+    building.set(entities, entry)
+  }
+  return entry
+}
+
+// Both the interactive and the yielding path finish whole blocks. A pointer
+// event arriving between slices can finish the same buffer synchronously.
+function advanceBounds(entities: SnapEntities, entry: PendingBounds, stop: number): void {
+  const { boxes } = entry, n = entities.length
+  for (let start = entry.next; start < stop; start += SNAP_BLOCK) {
+    const block = 4 * (n + start / SNAP_BLOCK)
+    let left = Infinity, bottom = Infinity, right = -Infinity, top = -Infinity
+    const end = Math.min(n, start + SNAP_BLOCK)
+    for (let i = start; i < end; i++) {
+      const e = entities[i]!, offset = 4 * i
+      // Unbounded RAY/XLINE, unsupported geometry and unknown entities must
+      // still go through the original candidate and visibility logic.
+      let x0 = -Infinity, y0 = -Infinity, x1 = Infinity, y1 = Infinity
+      if (e.type === 'LINE') {
+        const { start: a, end: b } = e.payload as unknown as SnapPayload
+        if (Array.isArray(a) && Array.isArray(b)) {
+          const x = a[0], y = a[1], u = b[0], v = b[1]
+          const scale = Math.max(1, Math.abs(x), Math.abs(y), Math.abs(u), Math.abs(v))
+          const span = Math.max(Math.abs(x - u), Math.abs(y - v))
+          // Keep tiny or extreme spans on the full path, including any
+          // projection diagnostics. Perpendicular accepts a 1e-12 margin
+          // in segment parameter. Enclose this and reconstruction rounding.
+          if (scale <= 1e100 && span > 1e-4) {
+            const pad = span * 1e-12 + scale * Number.EPSILON * 16
+            x0 = Math.min(x, u) - pad
+            y0 = Math.min(y, v) - pad
+            x1 = Math.max(x, u) + pad
+            y1 = Math.max(y, v) + pad
+          }
+        }
+      } else if (e.type === 'POINT' || insertionTypes.has(e.type)) {
+        // These records expose just their node or insertion point. Their
+        // display extents (including nested block geometry) are irrelevant
+        // to baseCandidates and they have no intersection primitives.
+        const p = (e.payload as unknown as SnapPayload).position
+        if (Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]) &&
+            (p[2] === undefined || Number.isFinite(p[2]))) {
+          x0 = x1 = p[0]
+          y0 = y1 = p[1]
+        }
+      } else {
+        const box = curveSnapBox(e)
+        if (box) [x0, y0, x1, y1] = box
+      }
+      boxes[offset] = x0
+      boxes[offset + 1] = y0
+      boxes[offset + 2] = x1
+      boxes[offset + 3] = y1
+      left = Math.min(left, x0)
+      bottom = Math.min(bottom, y0)
+      right = Math.max(right, x1)
+      top = Math.max(top, y1)
+    }
+    boxes[block] = left
+    boxes[block + 1] = bottom
+    boxes[block + 2] = right
+    boxes[block + 3] = top
+    entry.next = end
+  }
+  if (entry.next === n) {
+    snapBounds.set(entities, boxes)
+    building.delete(entities)
+  }
+}
+
+/** Prepare a large space's snap bounds in small slices. The normal query
+ * also works without preparation. Returns false for a stale or small scene. */
+export async function prepareSnapIndex(document: KJDocument, options: { spaceId?: string; signal?: AbortSignal } = {}): Promise<boolean> {
+  const { signal } = options
+  signal?.throwIfAborted()
+  const revision = document.revision
+  const entities = document.listEntities({ ownerId: options.spaceId ?? document.spaces.modelSpaceId })
+  if (entities.length < 256 || !Object.isFrozen(entities)) return false
+  if (snapBounds.has(entities)) return true
+  const entry = buildingBounds(entities)
+  while (entry.next < entities.length) {
+    signal?.throwIfAborted()
+    if (document.revision !== revision) return false
+    const start = performance.now()
+    do {
+      advanceBounds(entities, entry, Math.min(entities.length, entry.next + SNAP_BLOCK * 8))
+    } while (entry.next < entities.length && performance.now() - start < 4)
+    if (entry.next < entities.length) await yieldImportTask()
+  }
+  signal?.throwIfAborted()
+  return document.revision === revision
+}
+
+function nearSnapEntities(entities: SnapEntities, [x, y]: readonly [number, number], radius: number): SnapEntities {
+  if (!Number.isFinite(radius) || entities.length < 256 || !Object.isFrozen(entities) ||
+      Math.abs(x) > 1e100 || Math.abs(y) > 1e100) return entities
+  let boxes = snapBounds.get(entities)
+  if (!boxes) {
+    const entry = buildingBounds(entities)
+    advanceBounds(entities, entry, entities.length)
+    boxes = entry.boxes
+  }
+  const r = radius + Math.max(1, radius, Math.abs(x), Math.abs(y)) * Number.EPSILON * 16
+  const left = x - r, bottom = y - r, right = x + r, top = y + r
+  const outside = (i: number) => boxes[4 * i]! > right || boxes[4 * i + 1]! > top ||
+    boxes[4 * i + 2]! < left || boxes[4 * i + 3]! < bottom
+  const result: KJReadonlyObjectRecord[] = []
+  for (let start = 0; start < entities.length; start += SNAP_BLOCK) {
+    if (outside(entities.length + start / SNAP_BLOCK)) continue
+    const end = Math.min(entities.length, start + SNAP_BLOCK)
+    for (let i = start; i < end; i++) if (!outside(i)) result.push(entities[i]!)
+  }
+  return result
+}
+
 export function findSnapCandidates(document: KJDocument, cursorInput: KJSnapPointInput, options: KJSnapOptions = {}): readonly Readonly<KJSnapCandidate>[] {
   if (!document?.listEntities) throw new KJValidationError('Snapping requires a KJDocument')
   const cursor = vec2(cursorInput, 'cursor')
@@ -1380,9 +1556,22 @@ export function findSnapCandidates(document: KJDocument, cursorInput: KJSnapPoin
   const spaceId = options.spaceId === undefined ? document.spaces.modelSpaceId : String(options.spaceId)
   if (!spaceId) throw new KJValidationError('Snap spaceId must be a non-empty string')
   const allowed = options.entityIds ? new Set(options.entityIds.map(String)) : null
+  const excluded = options.excludeEntityIds?.length ? new Set(options.excludeEntityIds.map(String)) : null
   const layers = new Map(document.getTable('layers')?.records.map(layer => [layer.id, layer.payload]) ?? [])
-  const entities = document.listEntities({ ownerId: spaceId }).filter(entity => {
-    if (allowed && !allowed.has(entity.id) || entity.payload.visible === false) return false
+  const scene = takeSnapScene(cursorInput)
+  const extremeReference = reference && (Math.abs(reference[0]) > 1e100 || Math.abs(reference[1]) > 1e100)
+  let nearby: SnapEntities | null = null
+  if (scene && !extremeReference && Number.isFinite(radius) && Math.max(Math.abs(cursor[0]), Math.abs(cursor[1])) <= 1e100) {
+    const [x, y] = cursor
+    const r = radius + Math.max(1, radius, Math.abs(x), Math.abs(y)) * Number.EPSILON * 16
+    if (Number.isFinite(r)) nearby = scene.snapCandidates(document, spaceId, [x - r, y - r, x + r, y + r])
+  }
+  if (nearby === null) {
+    const source = document.listEntities({ ownerId: spaceId })
+    nearby = extremeReference ? source : nearSnapEntities(source, cursor, radius)
+  }
+  const entities = nearby.filter(entity => {
+    if (allowed && !allowed.has(entity.id) || excluded?.has(entity.id) || entity.payload.visible === false) return false
     const layer = layers.get(String(entity.payload.layerId ?? ''))
     return layer?.visible !== false && layer?.frozen !== true
   })

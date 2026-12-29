@@ -11,9 +11,19 @@
 <main>
 <header><a class="brand" href="../../"><img src="../../docs/assets/mark.svg" width="29" height="29" alt=""> KJDraw</a>
 <a id="docs" href="../../docs/latest/geometry/" data-zh="操作指南">Guide</a><a id="lang" href="?lang=zh" data-zh="English">中文</a></header>
-<h1 data-zh="用两个圆画一个垫圈">Cut a hole in a disk</h1>
-<p data-zh="外圆半径 20 毫米，内圆半径 8 毫米。先预览差集，再决定是否生成轮廓。">The outer radius is 20 mm and the inner radius is 8 mm. Preview the difference before adding the contours.</p>
-<nav aria-label="Geometry" data-zh-label="几何操作">
+<section class="intro" aria-labelledby="title">
+  <div>
+    <h1 id="title" data-zh="用两个圆画一个垫圈">Cut a hole in a disk</h1>
+    <p data-zh="填充两圆之间的区域，保留中心孔。选择「分析闭合区域」可查看中线如何分割图形。">Fill between the circles to leave the center open. Choose Analyze regions to see how the line splits the disk.</p>
+  </div>
+  <output id="measure" aria-live="polite">
+    <span data-zh="圆环净面积">Ring area</span>
+    <strong id="area">—</strong>
+    <span id="holes"></span>
+  </output>
+</section>
+<nav aria-label="Geometry">
+<button id="fill" disabled data-zh="填充圆环">Fill ring</button>
 <button id="washer" disabled data-zh="预览开孔">Preview cut</button>
 <button id="network" disabled data-zh="分析闭合区域">Analyze regions</button>
 <button id="check" disabled data-zh="检查 DXF 回读">Check DXF</button>

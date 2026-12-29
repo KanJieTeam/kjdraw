@@ -1,16 +1,17 @@
 // Generated from document.ts by scripts/build-typescript.mjs. Do not edit directly.
+import { documentFingerprint, planContent } from './document-content.js';
 import { KJ_EVENT_NAMES } from './constants.js';
 import { KJEventBus } from './events.js';
 import { KJRevisionConflictError, KJTransactionError, KJValidationError } from './errors.js';
 import { createEmptyDocumentState, migrateDocumentState, validateDocumentState, validateDocumentStateAsync } from './schema.js';
-import { yieldImportTask } from './import-scheduler.js';
+import { DxfLinePages, isDxfImport, yieldImportTask } from './import-scheduler.js';
 import { syncPlateAssociations } from './engineering.js';
 import { KJTransaction } from './transaction.js';
 import { envelope, forkRegistry, lookupRecord, publishRegistry, registryKeys, replaceRecord, replacementIds } from './object-registry.js';
 import { normalizeStandardEntityPayload } from './standard-entities.js';
 import { KJCoreDocumentSession } from './kernel/wasm-document.js';
 import { createId } from './ids.js';
-import { canonicalStringify, clone, deepFreeze, nowIso, stableHash } from './utils.js';
+import { canonicalStringify, clone, deepFreeze, nowIso, stableHash, fromHexHandle, toHexHandle } from './utils.js';
 export const KJ_DOCUMENT_HISTORY_ARCHIVE_SCHEMA = 'com.kanjie.kjdraw.document-history@1';
 export const KJ_DOCUMENT_HISTORY_ARCHIVE_LIMIT = 50;
 export const KJ_DOCUMENT_HISTORY_ARCHIVE_MAX_BYTES = 16777216;
@@ -157,6 +158,15 @@ function historyState(state) {
     publishRegistry(snapshot);
     return snapshot;
 }
+function freezeParsedTree(value) {
+    if (!value || typeof value !== 'object') return;
+    if (Array.isArray(value)) {
+        for (const item of value)freezeParsedTree(item);
+    } else {
+        for (const key of Object.keys(value))freezeParsedTree(value[key]);
+    }
+    Object.freeze(value);
+}
 export class KJDocument {
     #state;
     #events = new KJEventBus();
@@ -169,7 +179,8 @@ export class KJDocument {
     #snapshotCache = null;
     #headerCache = null;
     #fingerprintCache = null;
-    #frozenRecords = new WeakSet();
+    #planContent = null;
+    #frozenRecords = new WeakMap();
     #queryCache = new Map();
     #tableCache = new Map();
     #ownerEntityIndex = null;
@@ -193,6 +204,13 @@ export class KJDocument {
         const state = JSON.parse(metadata);
         if (!state || typeof state !== 'object' || Array.isArray(state) || Object.hasOwn(state, 'objects')) throw new KJValidationError('Invalid object page metadata');
         state.objects = Object.create(null);
+        const document = KJDocument.create();
+        const model = state.spaces?.modelSpaceId;
+        const large = objectCount >= 8192 && typeof model === 'string';
+        let ordered = large;
+        const entities = [], other = [];
+        const blockCounts = new Map();
+        let all;
         let loaded = 0;
         signal?.throwIfAborted();
         for await (const page of pages){
@@ -205,14 +223,133 @@ export class KJDocument {
                 const record = records[id];
                 if (!record || record.id !== id || Object.hasOwn(state.objects, id)) throw new KJValidationError('Invalid or duplicate object page ID');
                 state.objects[id] = record;
+                if (large && record.kind === 'entity' && !record.erased) {
+                    freezeParsedTree(record);
+                    document.#frozenRecords.set(record, 'frozen');
+                }
+                if (!ordered) continue;
+                if (id.length <= 10 && /^\d+$/.test(id)) ordered = false;
+                else if (record.kind !== 'entity') other.push(id);
+                else if (record.erased || typeof record.ownerId !== 'string') ordered = false;
+                else {
+                    const owner = record.ownerId;
+                    const index = owner === model ? entities.length : blockCounts.get(owner) ?? 0;
+                    if (state.objects[owner]?.payload?.entityIds?.[index] !== id) ordered = false;
+                    else if (owner === model) entities.push(record);
+                    else {
+                        all ??= entities.slice();
+                        blockCounts.set(owner, index + 1);
+                    }
+                    all?.push(record);
+                }
+            }
+        }
+        if (pages instanceof DxfLinePages) {
+            const { prefix, coordinates, handles, startHandle, layers } = pages.packet;
+            const members = state.objects[model]?.payload.entityIds;
+            if (!ordered || all || !members || members.length || entities.length || !prefix.startsWith('entity-') || handles && handles.length !== objectCount - loaded) {
+                throw new KJValidationError('Invalid DXF line resources');
+            }
+            const seed = fromHexHandle(startHandle);
+            let deadline = performance.now() + 8;
+            for (const values of coordinates){
+                if (!(values instanceof Float64Array) || values.length % 7 || loaded + values.length / 7 > objectCount) {
+                    throw new KJValidationError('Invalid DXF line page');
+                }
+                loaded += values.length / 7;
+                for(let j = 0; j < values.length; j += 7){
+                    const index = entities.length;
+                    if (index % 512 === 0 && performance.now() >= deadline) {
+                        await yieldImportTask();
+                        signal?.throwIfAborted();
+                        deadline = performance.now() + 8;
+                    }
+                    const id = prefix + index.toString(36);
+                    const layerIndex = values[j + 6];
+                    const layerId = layers[layerIndex];
+                    if (!Number.isInteger(layerIndex) || typeof layerId !== 'string' || !layerId || Object.hasOwn(state.objects, id)) throw new KJValidationError('Invalid DXF line identity');
+                    const originalHandle = handles?.[index] ?? null;
+                    if (handles && (typeof originalHandle !== 'string' || !/^[0-9A-F]+$/.test(originalHandle))) throw new KJValidationError('Invalid DXF line handle');
+                    const handle = originalHandle ?? toHexHandle(seed + BigInt(index));
+                    const start = [
+                        values[j],
+                        values[j + 1],
+                        values[j + 2]
+                    ];
+                    const end = [
+                        values[j + 3],
+                        values[j + 4],
+                        values[j + 5]
+                    ];
+                    const degenerate = Math.hypot(end[0] - start[0], end[1] - start[1]) <= 1e-15 && Math.abs(end[2] - start[2]) <= 1e-15;
+                    Object.freeze(start);
+                    Object.freeze(end);
+                    const extension = {
+                        hyperlinks: [],
+                        reactorIds: [],
+                        xdata: {},
+                        xrecordIds: []
+                    };
+                    Object.freeze(extension.hyperlinks);
+                    Object.freeze(extension.reactorIds);
+                    Object.freeze(extension.xdata);
+                    Object.freeze(extension.xrecordIds);
+                    const record = {
+                        erased: false,
+                        extension: Object.freeze(extension),
+                        handle,
+                        id,
+                        kind: 'entity',
+                        name: null,
+                        ownerId: model,
+                        payload: Object.freeze({
+                            contractVersion: 1,
+                            degenerate,
+                            end,
+                            layerId,
+                            start
+                        }),
+                        source: Object.freeze({
+                            entityIndex: index,
+                            format: 'DXF',
+                            originalHandle,
+                            scope: 'model-space'
+                        }),
+                        type: 'LINE'
+                    };
+                    Object.freeze(record);
+                    document.#frozenRecords.set(record, 'canonical');
+                    state.objects[id] = record;
+                    members.push(id);
+                    entities.push(record);
+                }
             }
         }
         if (loaded !== objectCount) throw new KJValidationError('Incomplete object pages');
         await validateDocumentStateAsync(state, signal);
-        const document = KJDocument.create();
+        signal?.throwIfAborted();
         document.#adoptState(state);
         document.#historyBaselineRevision = state.revision;
-        await document.#prepareLargeDrawing(signal);
+        const members = state.objects[model]?.payload.entityIds;
+        const byOwner = new Map();
+        if (ordered) {
+            for (const [owner, count] of blockCounts){
+                const ids = state.objects[owner]?.payload.entityIds;
+                if (!Array.isArray(ids) || ids.length !== count) {
+                    ordered = false;
+                    break;
+                }
+                byOwner.set(owner, ids);
+            }
+        }
+        if (ordered && Array.isArray(members) && members.length === entities.length && members.length >= 8192) {
+            document.#ownerEntityIndex = byOwner.set(model, members);
+            document.#nonEntityIds = other;
+            document.#queryCache.set('entity||' + model + '|0', Object.freeze(entities));
+            document.#queryCache.set('entity|||0', all ? Object.freeze(all) : entities);
+        } else {
+            await document.#prepareLargeDrawing(signal);
+        }
         return document;
     }
     static async fromCoreSession(session, metadata, signal) {
@@ -238,10 +375,38 @@ export class KJDocument {
             historyLimit: this.#historyLimit
         });
         branch.#state = this.#state;
+        branch.#frozenRecords = this.#frozenRecords;
         branch.#historyBaselineRevision = this.#state.revision;
         branch.#snapshotCache = this.#snapshotCache;
         branch.#fingerprintCache = this.#fingerprintCache;
         return branch;
+    }
+    sharesStateWith(other) {
+        return this.#state === other.#state;
+    }
+    changedRecordIds(other) {
+        const left = this.#state, right = other.#state;
+        if (left === right) return [];
+        const replacements = replacementIds(left, right) ?? replacementIds(right, left);
+        if (replacements && replacements.length < 2) return replacements;
+        const changed = [];
+        const wanted = replacements && new Set(replacements);
+        for (const id of registryKeys(right)){
+            if (wanted ? wanted.has(id) : lookupRecord(left, id) !== lookupRecord(right, id)) changed.push(id);
+        }
+        if (!wanted) for (const id of registryKeys(left)){
+            if (!Object.hasOwn(right.objects, id)) changed.push(id);
+        }
+        return changed;
+    }
+    changedSections(other) {
+        const left = envelope(this.#state), right = envelope(other.#state);
+        return [
+            ...new Set([
+                ...Object.keys(left),
+                ...Object.keys(right)
+            ])
+        ].filter((key)=>key !== 'revision' && key !== 'revisions' && canonicalStringify(left[key]) !== canonicalStringify(right[key]));
     }
     get id() {
         return this.#state.documentId;
@@ -430,6 +595,13 @@ export class KJDocument {
     get namedObjectsDictionaryId() {
         return this.#state.namedObjectsDictionaryId;
     }
+    hasOpaquePayloadPrefix(prefix) {
+        const data = this.#state.opaquePayloads;
+        if (data) {
+            for(const key in data)if (Object.hasOwn(data, key) && key.startsWith(prefix)) return true;
+        }
+        return false;
+    }
     getOpaquePayload(id) {
         const data = this.#state.opaquePayloads;
         return data && Object.hasOwn(data, id) ? clone(data[id]) : undefined;
@@ -448,8 +620,21 @@ export class KJDocument {
         }), pretty ? 2 : 0) ?? '';
     }
     fingerprint() {
-        this.#fingerprintCache ??= stableHash(contentForFingerprint(this.#state));
+        this.#fingerprintCache ??= documentFingerprint(this.#state, this.#frozenRecords);
         return this.#fingerprintCache;
+    }
+    async contentDigest() {
+        const state = this.#state;
+        const pending = this.#planContent ??= planContent(state, this.#frozenRecords);
+        try {
+            const result = await pending;
+            if (this.#state !== state) throw new KJValidationError('Document changed during content binding');
+            this.#fingerprintCache ??= result.fingerprint;
+            return result.digest;
+        } catch (error) {
+            if (this.#planContent === pending) this.#planContent = null;
+            throw error;
+        }
     }
     validate() {
         return validateDocumentState(this.#state, {
@@ -506,10 +691,10 @@ export class KJDocument {
     }
     getObject(id, { includeErased = false } = {}) {
         const object = lookupRecord(this.#state, String(id));
-        if (!object || object.erased && !includeErased) return null;
+        if (!object || object.id !== String(id) || object.erased && !includeErased) return null;
         if (!this.#frozenRecords.has(object)) {
             deepFreeze(object);
-            this.#frozenRecords.add(object);
+            this.#frozenRecords.set(object, 'frozen');
         }
         return object;
     }
@@ -558,6 +743,7 @@ export class KJDocument {
         this.#state = state;
         this.#snapshotCache = null;
         this.#headerCache = null;
+        this.#planContent = null;
         this.#fingerprintCache = fingerprint;
         this.#queryCache.clear();
         this.#tableCache.clear();
@@ -656,7 +842,16 @@ export class KJDocument {
         try {
             const result = await work(transaction);
             syncPlateAssociations(transaction, before);
-            const changes = validateChange(before, draft);
+            let changes;
+            if (isDxfImport(options)) {
+                try {
+                    await validateDocumentStateAsync(draft, options.signal);
+                    options.signal?.throwIfAborted();
+                } catch (error) {
+                    if (options.signal?.aborted) throw new KJValidationError('DXF read aborted');
+                    throw error;
+                }
+            } else changes = validateChange(before, draft);
             const revision = this.#state.revision + 1;
             draft.revision = revision;
             draft.metadata.modifiedAt = options.at ?? nowIso();

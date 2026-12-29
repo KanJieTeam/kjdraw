@@ -31,6 +31,12 @@ export interface KJFileAdapterOptions extends Record<string, unknown> {
   adapterId?: string | null
   /** Auto uses a module Worker for browser DXF Blobs of at least 1 MiB. */
   dxfWorker?: 'auto' | boolean
+  /** Opt in on both read and write for coordinate-only changes to the original
+   * DXF 2018 text. Retains a source snapshot in memory until the document is released. */
+  dxfSourceEdits?: 'coordinates'
+  /** Opt in to a separate recovery copy for a damaged DXF 2018 import.
+   * Keeps unresolved links, supports limited coordinate edits and never rebuilds missing targets. */
+  dxfMissingReferences?: 'preserve'
   /** Transient model-space segments in groups of x1, y1, x2, y2. */
   onDxfPreview?: (segments: Float64Array) => void
   /** Cancels cooperative file readers before they commit a document. */

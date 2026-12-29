@@ -10,6 +10,8 @@ summary.zh: 在编辑器里找闭合区域，预览开孔结果，检查 DXF 回
 
 [Open the example](../../../examples/geometry/index.html). It starts with two concentric circles of radius 20 and 8 mm, plus a line through the center.
 
+To try a fill first, check the net area of the two circles, then fill the ring. Its center should stay empty. Choose **Undo** to return to the three original objects before following the steps below. The region analysis in step 2 includes the dividing line.
+
 1. Choose **Preview cut**. The outer circle comes first. The preview shows one outer ring, one hole and 1,055.5751 mm² of material. **Swap order** and preview again to see why the reverse cut is empty.
 2. Choose **Close** and **Analyze regions** on the original drawing. The line divides the inner disk and the annulus into four bounded regions. The two ends outside the disk stay open.
 3. Choose **Preview cut** again, then **Create contours**. The three sources remain. Two closed contours are added in one edit. **Undo** and **Redo** remove and restore both together.
@@ -46,6 +48,8 @@ For a headless workflow, use `previewAlgebraicNetwork` or `previewPlanarContourE
 ## 用两个圆画一个垫圈 {#washer}
 
 [打开示例](../../../examples/geometry/index.html?lang=zh)。图纸上有两个半径分别为 20 和 8 毫米的同心圆，还有一条穿过圆心的直线。
+
+先看两个圆算出的净面积，再填充圆环。中心孔应保持空白。点 **撤销** 回到原来的三个图元，再按下面的步骤试一次。第 2 步分析区域时会把穿过圆心的直线也算进去。
 
 1. 点 **预览开孔**。外圆减内圆，得到一个外环、一个孔洞，材料面积为 1,055.5751 mm²。点 **交换顺序** 再预览，看看为什么反过来相减会得到空结果。
 2. 关闭窗口，点 **分析闭合区域**。直线将内圆和圆环分别分成两半，共有四个闭合区域，伸出外圆的两个端点保持开放。

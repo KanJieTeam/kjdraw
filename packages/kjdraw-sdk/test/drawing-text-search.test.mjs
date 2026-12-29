@@ -39,6 +39,28 @@ test('literal text search finds late objects, retains duplicate targets and comp
   assert.equal(findDrawingText(document, { expectedRevision: revision, search: 'ZK.*' }).totalMatches, 0)
 })
 
+test('rich MTEXT remains locatable without allowing lossy Agent text replacements', async () => {
+  const { document, session } = await drawing()
+  const expectedRevision = document.revision
+  const source = document.serialize()
+  const matches = findDrawingText(document, { expectedRevision, search: '粉质黏土' }).matches
+  const rich = matches.find(item => item.id === 'stratum')
+  const plain = matches.find(item => item.id === 'plain-stratum')
+  assert.ok(rich.bounds && rich.bounds.every(Number.isFinite))
+  assert.deepEqual(rich.position, [10, 40, 0])
+  assert.equal(rich.textEditCandidate, false)
+  assert.equal(plain.textEditCandidate, true)
+  for (const [target, replacement] of [[rich, plain], [plain, rich]]) {
+    const proposal = await session.call('cad_propose_text_edit', {
+      expectedRevision, units: 'millimeter',
+      changes: [{ id: target.id, expectedText: target.text, text: replacement.text }],
+    })
+    assert.equal(proposal.ok, false)
+    assert.match(proposal.error.message, /Rich MTEXT/)
+    assert.equal(document.serialize(), source)
+  }
+})
+
 test('search plus exact text proposal changes only the reviewed label and preserves geometry', async () => {
   const { document, session } = await drawing()
   const revision = document.revision

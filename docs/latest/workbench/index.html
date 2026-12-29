@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#0b1220">
   <link rel="canonical" href="https://kanjieteam.github.io/kjdraw/docs/latest/workbench/">
   <link rel="icon" href="../../assets/mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="../style.css?v=b399592b34da9f60">
+  <link rel="stylesheet" href="../style.css?v=0948ba5253e1fc90">
   <title>Using the workbench · KJDraw Docs</title>
 </head>
 <body>
@@ -21,7 +21,7 @@
   </header>
   <div class="shell">
     <aside id="sidebar" class="sidebar">
-      <div class="version"><span><span class="lang-en">Current documentation</span><span class="lang-zh">当前文档</span></span><select id="docs-version" aria-label="Documentation version"><option>v1.2.0 · current</option></select></div>
+      <div class="version"><span><span class="lang-en">Current documentation</span><span class="lang-zh">当前文档</span></span><select id="docs-version" aria-label="Documentation version"><option>v1.3.0 · current</option></select></div>
       <nav>
         <section class="nav-group">
           <h3 class="lang-en">Get started</h3><h3 class="lang-zh">开始使用</h3>
@@ -65,7 +65,7 @@
           <a class="api-nav" href="../api/"><b>API</b><span class="lang-en">Editor API and type reference</span><span class="lang-zh">Editor API 与类型参考</span></a>
         </section>
       </nav>
-      <footer><a href="https://github.com/KanJieTeam/kjdraw/blob/main/docs/site/pages/workbench.md"><span class="lang-en">Edit this page</span><span class="lang-zh">编辑此页</span> ↗</a><span>1.2.0</span></footer>
+      <footer><a href="https://github.com/KanJieTeam/kjdraw/blob/main/docs/site/pages/workbench.md"><span class="lang-en">Edit this page</span><span class="lang-zh">编辑此页</span> ↗</a><span>1.3.0</span></footer>
     </aside>
     <main>
       <div class="content">
@@ -77,6 +77,7 @@
 <p>The chat displays drawing reads, measurements and proposal activity. A proposed edit appears as a review card: <strong>Preview on drawing</strong>, <strong>Apply changes</strong>, or <strong>Discard</strong>. Applied changes can be undone or saved as a KJP project. Every model operation runs through a bounded CAD tool and produces structured results; model text alone is never treated as an execution receipt. Request a fresh proposal after the drawing changes.</p>
 <h2 id="en-workbench-open">Open a drawing</h2>
 <p><a href="../../latest/geometry/">Inspect a drawing</a> to count regions, preview a cut or check a DXF before delivery.</p>
+<p>For a large DXF, zoom in on the part you want to edit. Start a line and hover near a visible endpoint. Check the snap marker before placing the first point. The <a href="https://github.com/KanJieTeam/kjdraw/blob/main/docs/interactive-performance.md">browser benchmark</a> describes the tested view, snap settings and file limits.</p>
 <p>Open the Live Demo and choose an industry drawing, or choose <strong>Open</strong> to load a DXF, KJD or KJP file. You can also drag a supported file onto the canvas. The embedded editor opens DXF and KJD; the Demo project workspace also opens multi-drawing KJP packages.</p>
 <p>The active drawing appears in the title area. Choose <strong>Fit view</strong> after opening a file if the geometry is outside the current view. Opening a file replaces the current Demo workspace, so save edits you want to keep first.</p>
 <p>To start empty in the Demo, choose <strong>+</strong> beside the drawing tabs, give the drawing a name and select its units. The new drawing is added to the current project; existing drawings remain available.</p>
@@ -182,6 +183,7 @@ editor.setLayout(&#39;compact&#39;)</code></pre>
 <p>对话显示读图、测量和方案生成状态。绘图方案以卡片呈现，可选择 <strong>在图中预览</strong>、<strong>应用修改</strong> 或 <strong>放弃方案</strong>；应用后可撤销或保存为 KJP 工程。每次模型操作都通过有界 CAD 工具执行并返回结构化结果；模型文字本身不作为执行成功的回执。图纸发生变化后需要重新提出方案。</p>
 <h2 id="zh-workbench-open">打开图纸</h2>
 <p>使用<a href="../../latest/geometry/?lang=zh">图纸分析</a>统计区域、预览开孔，或在交付前检查 DXF 回读。</p>
+<p>打开大型 DXF 后，先放大要编辑的部分。启动直线工具，把鼠标移到可见的线段端点附近，确认捕捉标记后再落点。<a href="https://github.com/KanJieTeam/kjdraw/blob/main/docs/interactive-performance.md">浏览器性能测试</a>列出了测试视野、捕捉设置和文件限制。</p>
 <p>进入在线 Demo 后，可以选择一张行业图纸，也可以点击<strong>打开</strong>载入 DXF、KJD、KJP 文件；还可以把支持的文件直接拖到画布。嵌入式编辑器支持 DXF、KJD，Demo 工程工作区还支持包含多张图纸的 KJP 包。</p>
 <p>当前图纸会显示在标题区。打开文件后如果暂时看不到图形，点击<strong>全图</strong>。打开文件会替换 Demo 当前工作区，因此需要保留的修改请先保存。</p>
 <p>在 Demo 中从空白开始：点击图纸标签旁的 <strong>+</strong>，输入图纸名称并选择绘图单位。新图纸会加入当前工程，已有图纸仍可继续切换使用。</p>
@@ -285,6 +287,6 @@ editor.setLayout(&#39;compact&#39;)</code></pre>
     </main>
   </div>
   <dialog id="search-dialog"><form method="dialog"><div class="search-head"><span aria-hidden="true">⌕</span><input id="search" type="search" autocomplete="off" placeholder="Search KJDraw docs"><button aria-label="Close">Esc</button></div><div id="results" role="listbox"></div><p id="search-stats" class="search-foot"><span class="lang-en">Guides, Editor API and complete type reference</span><span class="lang-zh">指南、Editor API 与完整类型参考</span></p></form></dialog>
-  <script type="module" src="../app.js?v=b399592b34da9f60"></script>
+  <script type="module" src="../app.js?v=0948ba5253e1fc90"></script>
 </body>
 </html>

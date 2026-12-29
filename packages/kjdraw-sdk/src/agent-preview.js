@@ -5,6 +5,7 @@ import { validateTextEdits } from './text-edit.js';
 import { validateHatchPatternEdits } from './agent-hatch-pattern.js';
 import { canonicalStringify, deepFreeze } from './utils.js';
 import { projectDimension } from './geometry/annotation.js';
+import { layoutCadMText } from './geometry/text-layout.js';
 import { displayedEntityBounds } from './selection-geometry.js';
 import { readDesignRelations } from './design-relations.js';
 import { captureAgentBlockDependencies, agentBlockDependenciesMatchDocument } from './agent-preview-blocks.js';
@@ -65,9 +66,7 @@ function requireEditableAgentMember(document, entity, label) {
 }
 export function resolveAgentTransformEntityIds(document, sourceIds) {
     if (!Array.isArray(sourceIds) || !sourceIds.length || sourceIds.length > 64 || sourceIds.some((id)=>typeof id !== 'string' || !id) || new Set(sourceIds).size !== sourceIds.length) throw new KJValidationError('Transform object IDs must be 1–64 unique strings');
-    const result = [], added = new Set(), leaders = document.listEntities({
-        type: 'LEADER'
-    });
+    const result = [], added = new Set();
     const add = (id)=>{
         if (!added.has(id)) {
             added.add(id);
@@ -75,6 +74,9 @@ export function resolveAgentTransformEntityIds(document, sourceIds) {
         }
     };
     const pair = (member)=>{
+        const leaders = document.listEntities({
+            type: 'LEADER'
+        });
         const matches = member.type === 'LEADER' ? [
             member
         ] : leaders.filter((leader)=>leader.payload.annotationId === member.id);
@@ -612,8 +614,7 @@ export async function createAgentGeometryPreview(document, command, args, option
             }
         }
     }
-    const source = document.snapshot(), revision = document.revision;
-    if (Object.keys(source.objects).length > 250000) throw new KJValidationError('Agent preview exceeds the 250000 object document limit');
+    const revision = document.revision;
     const ids = annotationIds ?? structuralIds ?? bindingIds ?? (design ? design.entityIds : command === 'CREATEBATCH' || command === 'COMPONENTINSERT' ? [] : command === 'PEDIT' || command === 'LENGTHEN' || command === 'OFFSET' ? [
         String(args.id)
     ] : args.ids);
@@ -637,7 +638,8 @@ export async function createAgentGeometryPreview(document, command, args, option
             design: document.getObject(design.id)
         } : {}
     })).length > 4194304) throw new KJValidationError('Agent preview working set exceeds the 4 MiB limit');
-    const draft = document.fork();
+    const marker = document.fork();
+    const draft = marker.fork();
     const commands = new KJCommandRegistry();
     registerCoreCommands(commands);
     await commands.execute(command, {
@@ -645,16 +647,44 @@ export async function createAgentGeometryPreview(document, command, args, option
         expectedRevision: revision
     }, args);
     if (blockDependencies && canonicalStringify(captureAgentBlockDependencies(draft, ids)) !== canonicalStringify(blockDependencies)) throw new KJValidationError('Block definitions or styles changed during transform preview');
-    if (document.revision !== revision || document.snapshot() !== source) throw new KJValidationError('Drawing changed while preparing the preview; propose again');
-    const before = [], after = [];
-    const old = new Map(document.listEntities().map((entity)=>[
-            entity.id,
-            entity
-        ]));
-    for (const entity of draft.listEntities()){
-        const previous = old.get(entity.id);
-        if (!previous || canonicalStringify(project(previous)) !== canonicalStringify(project(entity))) {
+    if (document.revision !== revision || !document.sharesStateWith(marker)) throw new KJValidationError('Drawing changed while preparing the preview; propose again');
+    const before = [], after = [], removed = [];
+    const resources = [];
+    const recordChanges = [];
+    const afterLimit = command === 'CREATEBATCH' || command === 'COMPONENTINSERT' ? maxPreviewEntities : 64;
+    for (const id of document.changedRecordIds(draft)){
+        const original = document.getObject(id), current = draft.getObject(id);
+        if (command === 'STRUCTURALEDIT' && original && (original.kind === 'group' || original.type === 'SEQEND') && canonicalStringify(original) !== canonicalStringify(current)) {
+            recordChanges.push({
+                id,
+                before: original,
+                after: current
+            });
+            if (recordChanges.length > 64) throw new KJValidationError('STRUCTURALEDIT preview exceeds the 64 changed-record limit');
+        }
+        if (!original && current && (current.kind === 'table-record' || current.kind === 'block-record')) {
+            resources.push({
+                id,
+                type: current.type,
+                name: current.name,
+                payload: current.payload,
+                ...current.kind === 'block-record' ? {
+                    kind: current.kind
+                } : {}
+            });
+            if (resources.length > maxCreatedResources) throw new KJValidationError(`Preview exceeds the ${maxCreatedResources} new resource limit`);
+        }
+        const previous = original?.kind === 'entity' ? original : null;
+        if (current?.kind !== 'entity') {
+            if (previous) removed.push(project(previous));
+        } else if (!previous || canonicalStringify(project(previous)) !== canonicalStringify(project(current))) {
+            const entity = current;
             if (previous) before.push(project(previous));
+            if (command === 'TEXTEDIT' && entity.type === 'MTEXT') {
+                const style = draft.getObject(String(entity.payload.styleId ?? ''))?.payload;
+                if (previous) layoutCadMText(previous.payload, style);
+                layoutCadMText(entity.payload, style);
+            }
             if (command === 'MOVE' || command === 'COPY') validateMovableAnnotation(draft, entity, command === 'MOVE');
             if (affine) validateTransformGeometry(draft, entity);
             if (command === 'LENGTHEN') validateLengthenPreview(draft, args);
@@ -673,40 +703,16 @@ export async function createAgentGeometryPreview(document, command, args, option
             }
             after.push(project(entity));
         }
-        old.delete(entity.id);
+        if (before.length + removed.length > 64 || after.length > afterLimit) throw new KJValidationError('Preview exceeds the changed-entity limit');
     }
-    for (const entity of old.values())before.push(project(entity));
+    before.push(...removed);
     if (affine && !after.length) throw new KJValidationError('Transform would leave the selected geometry unchanged');
     if (command === 'STRETCH' && !after.length) throw new KJValidationError('STRETCH would leave the selected geometry unchanged');
     if (command === 'LENGTHEN' && !after.length) throw new KJValidationError('LENGTHEN would leave the selected geometry unchanged');
     if (command === 'PEDIT' && !after.length) throw new KJValidationError('Polyline edit would leave the selected geometry unchanged');
     if (command === 'PROPERTIES' && (before.length !== ids.length || after.length !== ids.length)) throw new KJValidationError('Properties preview must include complete before and after payloads for every changed entity');
-    if (before.length > 64 || after.length > (command === 'CREATEBATCH' || command === 'COMPONENTINSERT' ? maxPreviewEntities : 64)) throw new KJValidationError('Preview exceeds the changed-entity limit');
-    const draftState = draft.snapshot();
-    const recordChanges = command === 'STRUCTURALEDIT' ? Object.values(source.objects).filter((record)=>record.kind === 'group' || record.type === 'SEQEND').flatMap((beforeRecord)=>{
-        const rawAfter = draftState.objects[beforeRecord.id];
-        const afterRecord = !rawAfter || rawAfter.erased ? null : rawAfter;
-        return canonicalStringify(beforeRecord) === canonicalStringify(afterRecord) ? [] : [
-            {
-                id: beforeRecord.id,
-                before: beforeRecord,
-                after: afterRecord
-            }
-        ];
-    }) : [];
-    if (recordChanges.length > 64) throw new KJValidationError('STRUCTURALEDIT preview exceeds the 64 changed-record limit');
-    const resources = draft.listObjects().filter((item)=>(item.kind === 'table-record' || item.kind === 'block-record') && !document.getObject(item.id)).map((item)=>({
-            id: item.id,
-            type: item.type,
-            name: item.name,
-            payload: item.payload,
-            ...item.kind === 'block-record' ? {
-                kind: item.kind
-            } : {}
-        }));
-    if (resources.length > maxCreatedResources) throw new KJValidationError(`Preview exceeds the ${maxCreatedResources} new resource limit`);
     const designId = design?.id ?? (command === 'DESIGNCREATE' ? String(args.id) : undefined);
-    const dictionaryId = draft.snapshot().namedObjectsDictionaryId;
+    const dictionaryId = draft.namedObjectsDictionaryId;
     const dictionaryKey = designId ? Object.entries(draft.getObject(dictionaryId).payload.entries ?? {}).find(([key, target])=>key.startsWith('KJDRAW_DESIGN:') && target === designId)?.[0] : undefined;
     if (designId && !dictionaryKey) throw new KJValidationError('Design relation dictionary binding is missing');
     const designChange = designId ? {
@@ -754,26 +760,21 @@ export function createAgentHistoryPreview(document, command, targetHistoryId, ex
         targetHistoryId,
         expectedRevision
     });
-    const source = document.snapshot(), restored = draft.snapshot();
-    if (Object.keys(source.objects).length > 250000 || Object.keys(restored.objects).length > 250000) throw new KJValidationError('History preview exceeds the 250000 object document limit');
     const before = [], after = [];
     let changedRecordCount = 0;
-    for (const id of new Set([
-        ...Object.keys(source.objects),
-        ...Object.keys(restored.objects)
-    ])){
-        const previous = source.objects[id], next = restored.objects[id];
+    for (const id of document.changedRecordIds(draft)){
+        const previous = document.getObject(id, {
+            includeErased: true
+        }), next = draft.getObject(id, {
+            includeErased: true
+        });
         if (previous === next || canonicalStringify(previous) === canonicalStringify(next)) continue;
         changedRecordCount++;
         if (previous?.kind === 'entity' && !previous.erased) before.push(project(previous));
         if (next?.kind === 'entity' && !next.erased) after.push(project(next));
+        if (before.length > 4096 || after.length > 4096) throw new KJValidationError('History preview exceeds the 4096 changed entity limit; use the host history controls');
     }
-    if (before.length > 4096 || after.length > 4096) throw new KJValidationError('History preview exceeds the 4096 changed entity limit; use the host history controls');
-    const changedSections = Object.keys(source).filter((key)=>![
-            'objects',
-            'revision',
-            'revisions'
-        ].includes(key) && canonicalStringify(source[key]) !== canonicalStringify(restored[key]));
+    const changedSections = document.changedSections(draft);
     const preview = {
         documentId: document.id,
         revision: document.revision,

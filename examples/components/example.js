@@ -1,5 +1,5 @@
 import {
-  createKJDrawSDK, createKJDrawEditor, createDrawingSummary, createEntityBrowser,
+  createKJDrawSDK, createKJDrawEditor, createDrawingRecoveryPanel, createDXFTextPanel, createDrawingSummary, createEntityBrowser, extractRegions,
 } from '../../packages/kjdraw-sdk/src/index.js'
 
 // Six recessed mounting holes on an 88 mm pitch circle, with an axial section.
@@ -67,14 +67,114 @@ const byId = id => document.getElementById(id)
 const url = new URL(location.href)
 let zh = (url.searchParams.get('lang') ?? navigator.language).startsWith('zh')
 let dark = matchMedia('(prefers-color-scheme: dark)').matches
-let editor, widget, browsing = false, coding = false, busy = false
+let editor, widget, view = 'summary', coding = false, busy = false
 const t = (en, cn) => zh ? cn : en
 const labels = [...document.querySelectorAll('[data-zh]')].map(el => [el, el.textContent])
 const options = () => ({ locale: t('en', 'zh-CN'), theme: dark ? 'dark' : 'light' })
 const selectedHoles = () => editor.getSelection().filter(id => id.startsWith('bolt-')).length === 6
 const pitchCircle = () => editor.document.getObject('pitch-circle', { includeErased: true })
 
+// Keep manual edits to the eight referenced circles, excluding construction
+// lines, chamfers, the section and any unrelated geometry in the drawing.
+async function projectedArea(drawing, counterbores) {
+  const prefix = counterbores ? 'seat-' : 'bolt-'
+  const ids = ['ring-61', 'ring-17', ...Array.from({ length: 6 }, (_, i) => prefix + (i + 1))]
+  const expectedRevision = drawing.revision
+  const report = await extractRegions(drawing, { ids, expectedRevision })
+  const face = report.regions.find(r => r.outer.sourceIds.length === 1 && r.outer.sourceIds[0] === ids[0])
+  const holes = face?.holes ?? []
+  if (report.units !== 'millimeter' || !face || holes.length !== 7 ||
+      !ids.slice(1).every(id => holes.some(h => h.sourceIds.length === 1 && h.sourceIds[0] === id))) return null
+  return { ids, gross: face.outerArea, net: face.netArea, removed: holes.reduce((sum, h) => sum + h.area, 0) }
+}
+
+function areaCode() {
+  return `import { createKJDrawSDK, createKJDrawEditor, extractRegions } from '@kanjieteam/kjdraw'
+
+// ${t('Use the SDK build from this branch that exports extractRegions in a browser ESM project.', '请在浏览器 ESM 项目中使用本分支导出 extractRegions 的 SDK 构建。')}
+const cad = document.createElement('div')
+const area = document.createElement('output')
+document.body.append(cad, area)
+cad.style.height = '420px'
+const sdk = createKJDrawSDK()
+const drawing = sdk.createDocument({ units: 'millimeter' })
+const counterbores = ${counterbores}
+await drawing.transact('Flange', tx => {
+  const circle = (id, x, y, radius) =>
+    tx.createEntity('CIRCLE', { center: [x, y, 0], radius }, { id })
+  circle('ring-61', 0, 0, 61)
+  circle('ring-17', 0, 0, 17)
+  for (let i = 0; i < 6; i++) {
+    const a = (2 * i + 1) * Math.PI / 6
+    circle((counterbores ? 'seat-' : 'bolt-') + (i + 1),
+      44 * Math.cos(a), 44 * Math.sin(a), counterbores ? 8 : 6)
+  }
+})
+const editor = createKJDrawEditor(cad, {
+  sdk, document: drawing, layout: 'focus', grid: false,
+  theme: '${options().theme}', locale: '${options().locale}', readonly: ${byId('readonly').checked},
+})
+await editor.ready
+editor.fit()
+const result = await projectedArea(drawing, counterbores)
+if (result) area.value = result.net.toFixed(2) + ' mm²'
+
+${projectedArea.toString()}
+`
+}
+
+let counterbores = false, measurement = null, request = 0
+
+async function measure() {
+  const token = ++request
+  measurement = null
+  controls()
+  byId('area-values').hidden = true
+  byId('net').value = byId('gross').textContent = byId('deduct').textContent = ''
+  if (view !== 'area' || !editor) return
+  const drawing = editor.document
+  const revision = drawing.revision
+  const status = byId('area-state')
+  status.hidden = false
+  status.textContent = t('Measuring…', '正在计算…')
+  let result
+  try {
+    result = await projectedArea(drawing, counterbores)
+  } catch (error) {
+    if (token !== request) return
+    status.textContent = t('Cannot measure this profile. ', '无法计算该轮廓。') + error.message
+    return
+  }
+  if (request !== token || editor.document !== drawing || drawing.revision !== revision) return
+  if (!result) {
+    status.textContent = t('The profile needs seven separate holes inside the rim. Undo the last edit to check again.',
+      '外缘内需要七个独立孔。可撤销上次编辑后重新检查。')
+    return
+  }
+  measurement = { drawing, revision, ...result }
+  const format = new Intl.NumberFormat(options().locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  byId('net').value = format.format(result.net)
+  byId('gross').textContent = format.format(result.gross) + ' mm²'
+  byId('deduct').textContent = '−' + format.format(result.removed) + ' mm²'
+  byId('area-values').hidden = false
+  status.hidden = true
+  controls()
+}
+
+async function selectProfile(inspect) {
+  const current = measurement
+  if (!current || current.drawing !== editor.document || current.revision !== editor.document.revision) return
+  coding = false
+  showCode()
+  await editor.setSelection(current.ids)
+  if (inspect && measurement === current) editor.workbench.openInspection({ view: 'network', preview: true })
+}
+
 function controls() {
+  for (const id of ['select-rings', 'inspect-rings']) byId(id).disabled = busy || !measurement
+  for (const id of ['through', 'recess']) byId(id).disabled = busy || !editor
+  byId('through').setAttribute('aria-pressed', String(!counterbores))
+  byId('recess').setAttribute('aria-pressed', String(counterbores))
   const pitch = byId('pitch')
   const circle = editor && pitchCircle()
   const visible = circle && !circle.erased
@@ -91,7 +191,11 @@ function showCode() {
   byId('copy').hidden = byId('snippet').hidden = !coding
   byId('cad').inert = coding
   if (!coding) return
-  const api = browsing ? 'createEntityBrowser' : 'createDrawingSummary'
+  if (view === 'area') {
+    byId('snippet').querySelector('code').textContent = areaCode()
+    return
+  }
+  const api = view === 'entities' ? 'createEntityBrowser' : 'createDrawingSummary'
   byId('snippet').querySelector('code').textContent = `import {
   createKJDrawSDK, createKJDrawEditor, ${api},
 } from '@kanjieteam/kjdraw'
@@ -113,19 +217,31 @@ ${flange.toString()}
 }
 
 function panel() {
-  byId('summary').setAttribute('aria-pressed', String(!browsing))
-  byId('entities').setAttribute('aria-pressed', String(browsing))
-  if (editor) {
-    widget?.dispose()
-    const mount = browsing ? createEntityBrowser : createDrawingSummary
+  for (const id of ['summary', 'entities', 'area']) byId(id).setAttribute('aria-pressed', String(id === view))
+  byId('area-panel').hidden = view !== 'area'
+  byId('widget').hidden = view === 'area'
+  widget?.dispose()
+  widget = null
+  if (editor && view !== 'area') {
+    const mount = view === 'entities' ? createEntityBrowser : createDrawingSummary
     widget = mount(byId('widget'), editor, options())
     byId('widget').scrollTop = 0
   }
+  void measure()
   showCode()
 }
 
+let textPanel
+function showTextPanel() {
+  if (!byId('text-edit').parentElement.open) return
+  textPanel ??= createDXFTextPanel(byId('text-edit'), options())
+}
+byId('text-edit').parentElement.addEventListener('toggle', showTextPanel)
+
 function translate() {
+  textPanel?.setOptions(options())
   document.documentElement.lang = options().locale
+  document.querySelector('[data-area-options]').setAttribute('aria-label', t('Projection', '投影方式'))
   document.title = t('KJDraw · Components', 'KJDraw · 组件中心')
   for (const [el, en] of labels) el.textContent = t(en, el.dataset.zh)
   byId('language').textContent = t('中文', 'English')
@@ -161,8 +277,14 @@ byId('theme').onclick = () => {
   editor?.setTheme(options().theme)
   translate()
 }
-byId('summary').onclick = () => { browsing = false; panel() }
-byId('entities').onclick = () => { browsing = true; panel() }
+for (const id of ['summary', 'entities', 'area']) byId(id).onclick = () => { view = id; panel() }
+for (const id of ['through', 'recess']) byId(id).onclick = () => {
+  counterbores = id === 'recess'
+  showCode()
+  void measure()
+}
+byId('select-rings').onclick = () => act(() => selectProfile(false))
+byId('inspect-rings').onclick = () => act(() => selectProfile(true))
 byId('preview').onclick = () => { coding = false; showCode() }
 byId('code').onclick = () => { coding = true; showCode() }
 byId('copy').onclick = async () => {
@@ -224,8 +346,13 @@ try {
   editor.on('dispose', () => resize.disconnect())
   editor.element.querySelector('[data-action="nav-fit"]').addEventListener('click', fitFlange)
   fitFlange()
+  createDrawingRecoveryPanel(byId('recovery'), editor, { key: 'kjdraw-component-demo-flange-v1' })
   editor.on('selectionchange', controls)
-  editor.on('change', controls)
+  for (const event of ['change', 'documentchange']) editor.on(event, () => {
+    controls()
+    if (view === 'area') void measure()
+  })
+  editor.on('dispose', () => { request++ })
   controls()
   panel()
 } catch (error) {

@@ -25,6 +25,8 @@ export interface KJSnapOptions {
     radius?: number;
     modes?: readonly string[];
     entityIds?: readonly string[];
+    /** Exclusions win over entityIds, including both entities of an intersection. */
+    excludeEntityIds?: readonly string[];
     /** Space whose visible geometry can be used as snap references. Defaults to model space. */
     spaceId?: string;
     /** Last accepted construction point used by perpendicular and tangent snaps. */
@@ -37,6 +39,12 @@ export interface KJDocumentSnapSettings {
 }
 /** Resolve persisted object-snap settings. APERTURE is expressed in screen pixels by interactive hosts. */
 export declare function getDocumentSnapSettings(document: KJDocument): Readonly<KJDocumentSnapSettings>;
+/** Prepare a large space's snap bounds in small slices. The normal query
+ * also works without preparation. Returns false for a stale or small scene. */
+export declare function prepareSnapIndex(document: KJDocument, options?: {
+    spaceId?: string;
+    signal?: AbortSignal;
+}): Promise<boolean>;
 export declare function findSnapCandidates(document: KJDocument, cursorInput: KJSnapPointInput, options?: KJSnapOptions): readonly Readonly<KJSnapCandidate>[];
 export declare function findBestSnap(document: KJDocument, cursor: KJSnapPointInput, options?: KJSnapOptions): Readonly<KJSnapCandidate> | null;
 export interface KJNearestPointResult {

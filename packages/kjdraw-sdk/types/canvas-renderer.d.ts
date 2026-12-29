@@ -87,6 +87,7 @@ export interface KJCanvasPreviewResource {
     readonly payload: Readonly<Record<string, unknown>>;
 }
 type Point2 = readonly [number, number];
+type Bounds2 = readonly [number, number, number, number];
 /** AutoCAD Color Index projection including the 24 hue ramps and gray tail. */
 export declare function aciColor(input: unknown, theme?: KJCanvasTheme): string;
 /**
@@ -125,9 +126,14 @@ export declare class KJCanvasRenderer {
     setSpace(spaceId: string | null): this;
     setSceneProvider(provider: KJCanvasSceneProvider | null): this;
     resize(width?: number, height?: number): this;
+    /** For automatic layout notifications. Use render() or resize() to force
+     * a repaint after drawing directly on the host canvas. */
+    resizeIfNeeded(width?: number, height?: number): this;
     worldToScreen(input: Point2): Point2;
     screenToWorld(input: Point2): Point2;
-    panBy(screenDx: number, screenDy: number): this;
+    panBy(screenDx: number, screenDy: number, options?: {
+        render?: boolean;
+    }): this;
     zoomAt(factor: number, screenPoint?: Point2, options?: {
         render?: boolean;
     }): this;
@@ -143,7 +149,13 @@ export declare class KJCanvasRenderer {
     /** Optional handle overlay; render() clears it, leaving inspect/read-only hosts in control. */
     drawGrips(hoverId?: string): this;
     render(): Readonly<KJCanvasRenderReport>;
-    drawPreview(entities: readonly KJCanvasPreviewEntity[], color?: string, offset?: Point2, resources?: readonly KJCanvasPreviewResource[]): this;
+    /** Paint temporary geometry. An optional overlay uses the same camera and
+     * backing dimensions as the scene. Its owner clears it between frames. */
+    drawPreview(entities: readonly KJCanvasPreviewEntity[], color?: string, offset?: Point2, resources?: readonly KJCanvasPreviewResource[], overlay?: CanvasRenderingContext2D): this;
     dispose(): void;
+    /** Whether the current scene can supply conservative snap candidates. */
+    canSnapScene(document: KJDocument, spaceId: string): boolean;
+    /** Broad phase only. A null result requires the independent SDK path. */
+    snapCandidates(document: KJDocument, spaceId: string, bounds: Bounds2): readonly KJReadonlyObjectRecord[] | null;
 }
 export {};

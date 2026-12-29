@@ -36,3 +36,59 @@ LEADER annotation interchange resolves a nonzero group 340 to live MTEXT, TOLERA
 Omitted LEADER groups 74 and 75 remain omitted after KJD/DXF checkpoints and unrelated text edits. Their native payload values are explicitly `null` to preserve this distinction through JSON; explicit 0/1 source values remain numeric/boolean. A caller's explicit flag edit replaces `null` and is exported. Native-created leaders retain their existing 0/false defaults.
 
 Imported native DIMASSOC objects can be retained for **unrelated edits**, without stripping persistent reactors or rewriting dimension references. The adapter captures a bounded, complete supported reference graph and preserves its known source format. Referenced entities must remain unchanged and live; changes to their geometry or ownership, copied association reactors, unavailable targets, external XREF associations and unsupported dependency engines block export. This is opaque association preservation, **not** a solver for imported constraints or dynamic blocks. The synthetic [DIMASSOC regression](../packages/kjdraw-sdk/test/dxf-dimension-association-metadata.test.mjs) covers ten edit/history/checkpoint rounds, these rejection paths and actual independent ezdxf checks of dimension/geometry references with zero audit repairs. See the [Autodesk DIMASSOC reference](https://help.autodesk.com/cloudhelp/2024/ENU/AutoCAD-DXF/files/GUID-C0B96256-A911-4B4D-85E6-EB4AF2C91E27.htm).
+
+## Choose how to save an imported drawing
+
+Use ordinary DXF export for structural edits. It rebuilds supported tables and
+objects. Keep your original if it contains vendor-specific records, unused
+styles or dictionary entries. A group with an unavailable member or an unresolved
+reactor can prevent ordinary export.
+
+For **coordinate-only changes** in a UTF-8 ASCII DXF 2018 drawing, request source
+retention when opening it. This uses extra memory for the original text and
+the imported state. It works with the browser Worker as well.
+
+```js
+const options = { format: 'DXF', dxfSourceEdits: 'coordinates' }
+const doc = await sdk.readDocument(file, options)
+const line = doc.listEntities({ ownerId: doc.spaces.modelSpaceId })
+  .find(entity => entity.type === 'LINE')
+if (!line) throw new Error('Select a model-space line first')
+await sdk.executeCommand('MOVE', { ids: [line.id], dx: 2, dy: 3 }, { document: doc })
+const edited = await sdk.writeDocument(doc, options)
+```
+
+The writer checks the original record, unique handle, group codes and old
+values. It replaces only edited numeric fields. It supports model-space LINE
+endpoints, POINT positions, CIRCLE and ARC centers, and TEXT positioning and
+alignment points. It rejects other edits, missing coordinate fields, ambiguous
+handles and version changes. Text content, radii, object creation and deletion
+need a different workflow. For literal TEXT edits see [DXF text editing](dxf-preserve.md).
+Changing a point does not recalculate related application data.
+
+### Damaged sources
+
+When DXF 2018 input has missing HATCH boundary or reactor targets, the workbench
+offers a separate `-recovered.dxf` file after confirmation. To request the same
+copy explicitly in the SDK, use the original imported document.
+
+```js
+const missing = doc.getOpaquePayload('dxf:missing-references:v1')
+if (missing) {
+  // First tell the user which references will remain unresolved.
+  const copy = await sdk.writeDocument(doc, { format: 'DXF', dxfMissingReferences: 'preserve' })
+  // Offer a new filename. Never overwrite the original.
+}
+```
+
+This copy retains dangling handles and can append missing ENDSEC and EOF
+markers. It cannot restore lost records. It supports the coordinate edits
+above except TEXT. Keep a KJD copy for other edits. Neither source-backed
+mode can be resumed from a KJD checkpoint.
+
+A HATCH path that declares a source count but contains no handles before
+the next path or hatch style gets an empty source list. Its original count
+and zero-based loop index are available in `payload.dxfOmittedBoundaryHandles`.
+Ordinary export emits the actual count. Partial or invalid lists still fail.
+Missing text styles and linetypes can appear as named placeholders. Check
+the original fonts and patterns before relying on plotted appearance.

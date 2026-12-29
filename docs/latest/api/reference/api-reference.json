@@ -1,9 +1,9 @@
 {
   "schema": "com.kanjie.kjdraw.api-reference@1",
   "package": "@kanjieteam/kjdraw",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "source": "packages/kjdraw-sdk/types",
-  "sourceDigest": "sha256:605775c9616300aee32a5c2641561b35de1911d64c90630dad6e52c44e733205",
+  "sourceDigest": "sha256:faf2a03cc42b67cb2b9d19c6fad31a460c82b6edac18a4d1fdb2030edc614c14",
   "modules": [
     {
       "exportPath": "./planar-boundaries",
@@ -135,14 +135,14 @@
         {
           "name": "computeAlgebraicNetwork",
           "kind": "function",
-          "declaration": "export declare function computeAlgebraicNetwork(input: readonly KJNetworkSource[], options?: KJContourBackendOptions): Promise<KJAlgebraicNetwork>;",
+          "declaration": "export declare function computeAlgebraicNetwork(input: readonly KJNetworkSource[], options?: KJNetworkOptions): Promise<KJAlgebraicNetwork>;",
           "source": "planar-contours.d.ts",
           "anchor": "planar-contours-function-computealgebraicnetwork"
         },
         {
           "name": "computeAlgebraicNetworkRegion",
           "kind": "function",
-          "declaration": "export declare function computeAlgebraicNetworkRegion(input: KJNetworkRegionRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicNetworkRegion>;",
+          "declaration": "export declare function computeAlgebraicNetworkRegion(input: KJNetworkRegionRequest, options?: KJNetworkOptions): Promise<KJAlgebraicNetworkRegion>;",
           "source": "planar-contours.d.ts",
           "anchor": "planar-contours-function-computealgebraicnetworkregion"
         },
@@ -159,6 +159,20 @@
           "declaration": "export declare function computeAlgebraicSequence(input: KJAlgebraicSequenceRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicSequence>;",
           "source": "planar-contours.d.ts",
           "anchor": "planar-contours-function-computealgebraicsequence"
+        },
+        {
+          "name": "computeAuditedAlgebraicNetwork",
+          "kind": "function",
+          "declaration": "export declare function computeAuditedAlgebraicNetwork(input: readonly KJNetworkSource[], options?: KJNetworkOptions): Promise<Readonly<{\n    network: KJAlgebraicNetwork;\n    audit: Readonly<import(\"./geometry/algebraic-boundary.js\").KJNetworkContactAudit>;\n    embedding: Readonly<{\n        components: number;\n        halfEdges: number;\n        faces: number;\n        sections: number;\n        visits: number;\n        method: 'fan-and-sections';\n    }> | Readonly<{\n        components: number;\n        halfEdges: number;\n        faces: number;\n        sections: number;\n        visits: number;\n        method: 'fan-and-witnesses';\n        witnessColumns: number;\n    }>;\n}>>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-function-computeauditedalgebraicnetwork"
+        },
+        {
+          "name": "computeJoinedAlgebraicNetwork",
+          "kind": "function",
+          "declaration": "export declare function computeJoinedAlgebraicNetwork(input: readonly KJNetworkSource[], options: KJNetworkJoinOptions): Promise<Readonly<{\n    network: KJAlgebraicNetwork;\n    blocks: number;\n}>>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-function-computejoinedalgebraicnetwork"
         },
         {
           "name": "computePlanarContourApproximation",
@@ -191,7 +205,7 @@
         {
           "name": "default",
           "kind": "type",
-          "declaration": "export type { KJNetworkOperand, KJNetworkRegionRequest, KJAlgebraicNetworkRegion, KJAlgebraicCircle, KJRegionSource, KJNetworkSource, KJNetworkUse, KJNetworkArc, KJArcEndpointBounds, KJAlgebraicNetwork, KJNetworkCurve, KJAlgebraicBoundary, KJAlgebraicEdge, KJAlgebraicPoint, KJRegionFillRule, KJRegionOperation, KJRegionOperand, KJAlgebraicRegion, KJAlgebraicRegionRequest, KJRegionStep, KJAlgebraicSequence, KJAlgebraicSequenceRequest, } from './geometry/algebraic-boundary.js';\nexport type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js';\nexport type { KJPlanarApproximation, KJPlanarRationalBound } from './geometry/rounding.js';\nexport type { KJContourBackendOptions } from './geometry/contour-wasm.js';",
+          "declaration": "export type { KJNetworkOperand, KJNetworkRegionRequest, KJAlgebraicNetworkRegion, KJAlgebraicCircle, KJRegionSource, KJNetworkSource, KJNetworkUse, KJNetworkContactAudit, KJNetworkArc, KJArcEndpointBounds, KJAlgebraicNetwork, KJNetworkCurve, KJAlgebraicBoundary, KJAlgebraicEdge, KJAlgebraicPoint, KJRegionFillRule, KJRegionOperation, KJRegionOperand, KJAlgebraicRegion, KJAlgebraicRegionRequest, KJRegionStep, KJAlgebraicSequence, KJAlgebraicSequenceRequest, } from './geometry/algebraic-boundary.js';\nexport type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js';\nexport type { KJPlanarApproximation, KJPlanarRationalBound } from './geometry/rounding.js';\nexport type { KJContourBackendOptions } from './geometry/contour-wasm.js';",
           "source": "planar-contours.d.ts",
           "anchor": "planar-contours-type-default"
         },
@@ -222,6 +236,27 @@
           "declaration": "export interface KJAlgebraicPreviewRequest {\n    readonly expectedRevision: number;\n    readonly operation: KJRegionOperation;\n    readonly operands: readonly [KJRegionSelection, KJRegionSelection];\n}",
           "source": "planar-contours.d.ts",
           "anchor": "planar-contours-interface-kjalgebraicpreviewrequest"
+        },
+        {
+          "name": "KJNetworkBlock",
+          "kind": "type",
+          "declaration": "export type KJNetworkBlock = Awaited<ReturnType<typeof computeAuditedAlgebraicNetwork>> & {\n    readonly sourceIds: readonly number[];\n    readonly pointBase: number;\n    readonly edgeBase: number;\n    readonly walkBase: number;\n    /** Add only to positive face indices. All local faces zero share one exterior. */\n    readonly faceBase: number;\n};",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-type-kjnetworkblock"
+        },
+        {
+          "name": "KJNetworkJoinOptions",
+          "kind": "interface",
+          "declaration": "export interface KJNetworkJoinOptions extends KJNetworkOptions {\n    /** Split along constant X or constant Y. Cuts are strictly increasing. */\n    readonly axis: 'x' | 'y';\n    readonly cuts: readonly number[];\n    /** True adds an exact midpoint to every bounded gap (at least two cuts).\n     * Adaptive adds rational fences only in overflowing slabs, including\n     * exterior slabs. Both modes construct one globally audited network. */\n    readonly refineCuts?: boolean | 'adaptive';\n    /** Extra fences allowed only with adaptive refinement. Default 64,\n     * range 0 through 4096. The result counts only actual blocks. */\n    readonly maxExtraCuts?: number;\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-interface-kjnetworkjoinoptions"
+        },
+        {
+          "name": "KJNetworkOptions",
+          "kind": "interface",
+          "declaration": "export interface KJNetworkOptions extends KJContourBackendOptions {\n    /** Initial source spans before splitting. Full circles count twice.\n     * Integer 1 through 1048576. Default 131072. Shared by all blocks.\n     * This does not increase the output or contact search budgets. */\n    readonly maxInputSpans?: number;\n    /** Maximum directed source intervals in the network, counting repeated\n     * and reversed uses separately. Integer 1 through 1048576. Default 131072.\n     * Increasing this can substantially increase memory use. The input\n     * limit, angular precision and contact search budgets are unchanged. */\n    readonly maxSubdivisions?: number;\n    /** Compact mode spends twice the fractional bits internally\n     * to choose a tighter rational within the same output budget. Default dyadic. */\n    readonly angularWitness?: 'dyadic' | 'compact';\n    /** Default support protects even unused ARC extensions. Occupied protects\n     * the input spans and their contacts throughout endpoint motion. */\n    readonly angularContacts?: 'support' | 'occupied';\n    /** Alternative decision paths after batch and local repair in occupied\n     * compact mode. Positive safe integer, or 'all' for a potentially\n     * exponential search. Default scales with input size, at most 64.\n     * Exhausting this budget with a pending branch reports\n     * precision_exhausted with contactSearch set to 'truncated' unless\n     * the optional ranked recovery succeeds. */\n    readonly maxContactBranches?: number | 'all';\n    /** 'ranked' tries joint placement for compact occupied contacts.\n     * 'adjacent' retries neighbouring dyadic sites under support policy.\n     * 'grid' also tries all ordered dyadic sites within the chord budget\n     * at the cap, in a separate audited trial. Disabled by default. */\n    readonly contactRecovery?: 'ranked' | 'adjacent' | 'grid';\n    /** Maximum output fractional bits per non-exact ARC endpoint. Starts at 96,\n     * doubling only for ambiguous comparisons. Default 6144. Exhaustion\n     * refuses the network with precision_exhausted. */\n    readonly maxAngularBits?: 96 | 192 | 384 | 768 | 1536 | 3072 | 6144 | 12288 | 24576;\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-interface-kjnetworkoptions"
         },
         {
           "name": "KJNetworkPreview",
@@ -401,7 +436,7 @@
         {
           "name": "previewAlgebraicNetwork",
           "kind": "function",
-          "declaration": "export declare function previewAlgebraicNetwork(document: KJDocument, input: KJNetworkSelection, options?: KJContourBackendOptions): Promise<KJNetworkPreview>;",
+          "declaration": "export declare function previewAlgebraicNetwork(document: KJDocument, input: KJNetworkSelection, options?: KJNetworkOptions): Promise<KJNetworkPreview>;",
           "source": "planar-contours.d.ts",
           "anchor": "planar-contours-function-previewalgebraicnetwork"
         },
@@ -425,6 +460,13 @@
           "declaration": "export declare function readPlanarContourFrame(data: string, format: KJPlanarContourFileFormat, units: string): Promise<KJPlanarContourFrame>;",
           "source": "planar-contours.d.ts",
           "anchor": "planar-contours-function-readplanarcontourframe"
+        },
+        {
+          "name": "streamAuditedAlgebraicNetwork",
+          "kind": "function",
+          "declaration": "export declare function streamAuditedAlgebraicNetwork(input: readonly KJNetworkSource[], onBlock: (block: KJNetworkBlock) => void | PromiseLike<void>, options?: KJNetworkOptions): Promise<Readonly<{\n    blocks: number;\n    sources: number;\n    points: number;\n    edges: number;\n    walks: number;\n    faces: number;\n    uses: number;\n}>>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "planar-contours-function-streamauditedalgebraicnetwork"
         },
         {
           "name": "verifyPlanarContourApproximation",
@@ -1367,7 +1409,7 @@
         {
           "name": "KJAgentToolSession",
           "kind": "class",
-          "declaration": "export declare class KJAgentToolSession {\n    #private;\n    /** Read-only identity used to bind persisted tasks to this exact drawing. */\n    get documentId(): string;\n    get revision(): number;\n    get units(): string;\n    /** Immutable constructor policy. It narrows tools, not read-evidence or caller-intent guarantees. */\n    get toolProfile(): KJAgentToolProfile;\n    get geologyColumnKnowledge(): Readonly<{\n        id: string;\n        version: string;\n        sha256: string;\n    }> | undefined;\n    /** Exact instance/SDK attachment check for trusted host orchestration. */\n    get geologySectionKnowledge(): Readonly<{\n        id: string;\n        version: string;\n        sha256: string;\n    }> | undefined;\n    isBoundTo(document: KJDocument): boolean;\n    /** Bind unit schemas to the drawing so models see its canonical unit name. */\n    get definitions(): readonly KJAgentToolDefinition[];\n    constructor(sdk: KJDrawSDK, document: KJDocument, options?: KJAgentToolSessionOptions);\n    /** Trusted host operation: verify saved parameters against all current generated objects.\n     * Registration is bound to this exact document revision and is not model-callable. */\n    registerRoadDrawingRecipe(recipe: unknown): Promise<ReadonlyDeep<KJRestoredRoadDrawingRecipe>>;\n    /** Host-only registration of explicitly selected data. Assets belong to this\n     * exact session/document instance; they are never loaded by model paths or URLs. */\n    registerInputAsset(input: unknown): Promise<ReadonlyDeep<KJAgentInputAssetDescriptor>>;\n    call(name: string, input: unknown): Promise<KJAgentToolResult>;\n    /** Bind one in-memory reviewed proposal to the exact persisted running task. Host-only. */\n    bindTaskProposal(planId: string, input: KJAgentTaskProposalBinding): void;\n    /** Approve an exact task-bound mutation; geometry, checks and task receipt commit atomically. */\n    approveTask(planId: string, reviewerId: string, at: string): Promise<KJAgentToolResult>;\n    /** Invoke only after an authenticated host collected review of these exact arguments. */\n    approve(planId: string, reviewerId: string): Promise<KJAgentToolResult>;\n    reject(planId: string, reviewerId: string): KJAgentToolResult;\n}",
+          "declaration": "export declare class KJAgentToolSession {\n    #private;\n    /** Read-only identity used to bind persisted tasks to this exact drawing. */\n    get documentId(): string;\n    get revision(): number;\n    get units(): string;\n    /** Immutable constructor policy. It narrows tools, not read-evidence or caller-intent guarantees. */\n    get toolProfile(): KJAgentToolProfile;\n    get geologyColumnKnowledge(): Readonly<{\n        id: string;\n        version: string;\n        sha256: string;\n    }> | undefined;\n    /** Exact instance/SDK attachment check for trusted host orchestration. */\n    get geologySectionKnowledge(): Readonly<{\n        id: string;\n        version: string;\n        sha256: string;\n    }> | undefined;\n    isBoundTo(document: KJDocument): boolean;\n    /** Bind unit schemas to the drawing so models see its canonical unit name. */\n    get definitions(): readonly KJAgentToolDefinition[];\n    constructor(sdk: KJDrawSDK, document: KJDocument, options?: KJAgentToolSessionOptions);\n    /** Trusted host operation: verify saved parameters against all current generated objects.\n     * Registration is bound to this exact document revision and is not model-callable. */\n    registerRoadDrawingRecipe(recipe: unknown): Promise<ReadonlyDeep<KJRestoredRoadDrawingRecipe>>;\n    /** Host-only registration of explicitly selected data. Assets belong to this\n     * exact session/document instance; they are never loaded by model paths or URLs. */\n    registerInputAsset(input: unknown): Promise<ReadonlyDeep<KJAgentInputAssetDescriptor>>;\n    call(name: string, input: unknown): Promise<KJAgentToolResult>;\n    /** Bind one in-memory reviewed proposal to the exact persisted running task. Host-only. */\n    bindTaskProposal(planId: string, input: KJAgentTaskProposalBinding): void;\n    /** Approve an exact task-bound mutation; geometry, checks and task receipt commit atomically. */\n    approveTask(planId: string, reviewerId: string, at: string): Promise<KJAgentToolResult>;\n    /** Host-only. Build a fresh proposal from the original explicit request.\n     * No implicit approval, stale plan reuse or transfer of task bindings. */\n    repreview(planId: string, expectedRevision: number): Promise<KJAgentToolResult>;\n    /** Invoke only after an authenticated host collected review of these exact arguments. */\n    approve(planId: string, reviewerId: string): Promise<KJAgentToolResult>;\n    reject(planId: string, reviewerId: string): KJAgentToolResult;\n}",
           "source": "agent-tools.d.ts",
           "anchor": "agent-tools-class-kjagenttoolsession"
         },
@@ -2153,7 +2195,7 @@
         {
           "name": "KJDrawEditorOptions",
           "kind": "interface",
-          "declaration": "export interface KJDrawEditorOptions {\n    /** Drawing to open initially. Defaults to the included sample. */\n    document?: KJDocument | 'sample' | 'blank' | null;\n    /** Reuse an application SDK to share commands and plugins. */\n    sdk?: KJDrawSDK;\n    /** Workbench language. Default: en. */\n    locale?: KJWorkbenchLocale;\n    /** Panel and canvas appearance. Default: dark. */\n    theme?: KJWorkbenchTheme;\n    /** Workbench chrome arrangement. Default: classic. */\n    layout?: KJWorkbenchLayout;\n    /** Enable inspection and file export with editing controls disabled. Default: false. */\n    readonly?: boolean;\n    /** Show the drawing grid. Default: true. */\n    grid?: boolean;\n    /** Show the ribbon toolbar. Default: true. */\n    toolbar?: boolean;\n    /** Show the layers panel. Default: true. */\n    layers?: boolean;\n    /** Show the properties panel. Default: true. */\n    properties?: boolean;\n    /** Editor title displayed above the drawing. */\n    title?: string;\n    /** Maximum input file size in bytes. Default: 20 MiB. */\n    maxFileBytes?: number;\n    onReady?: (editor: KJDrawEditor) => void;\n    onChange?: (event: KJDrawWorkbenchChange) => void;\n    onSelectionChange?: (event: KJDrawEditorSelectionEvent) => void;\n    onError?: (error: unknown) => void;\n}",
+          "declaration": "export interface KJDrawEditorOptions {\n    /** Drawing to open initially. Defaults to the included sample. */\n    document?: KJDocument | 'sample' | 'blank' | null;\n    /** Reuse an application SDK to share commands and plugins. */\n    sdk?: KJDrawSDK;\n    /** Workbench language. Default: en. */\n    locale?: KJWorkbenchLocale;\n    /** Panel and canvas appearance. Default: dark. */\n    theme?: KJWorkbenchTheme;\n    /** Workbench chrome arrangement. Default: classic. */\n    layout?: KJWorkbenchLayout;\n    /** Enable inspection and file export with editing controls disabled. Default: false. */\n    readonly?: boolean;\n    /** Show the drawing grid. Default: true. */\n    grid?: boolean;\n    /** Show the ribbon toolbar. Default: true. */\n    toolbar?: boolean;\n    /** Show the layers panel. Default: true. */\n    layers?: boolean;\n    /** Show the properties panel. Default: true. */\n    properties?: boolean;\n    /** Editor title displayed above the drawing. */\n    title?: string;\n    /** Maximum input file size in bytes. Default: 20 MiB. */\n    maxFileBytes?: number;\n    /** Ask the host before expanding limits for one DXF selected in the toolbar. */\n    confirmLargeDxf?: NonNullable<KJDrawWorkbenchOptions['confirmLargeDxf']>;\n    onReady?: (editor: KJDrawEditor) => void;\n    onChange?: (event: KJDrawWorkbenchChange) => void;\n    onSelectionChange?: (event: KJDrawEditorSelectionEvent) => void;\n    onError?: (error: unknown) => void;\n}",
           "source": "editor.d.ts",
           "anchor": "editor-interface-kjdraweditoroptions"
         },
@@ -3603,7 +3645,7 @@
         {
           "name": "KJDocument",
           "kind": "class",
-          "declaration": "export declare class KJDocument {\n    #private;\n    constructor(input?: KJDocumentInput, options?: KJDocumentConstructorOptions);\n    static create(options?: KJDocumentOptions & KJDocumentConstructorOptions): KJDocument;\n    static open(input: string | KJDocumentState | KJLegacyScene | Record<string, unknown>, options?: KJDocumentConstructorOptions): KJDocument;\n    /** Assemble detached, current-schema JSON pages. Nothing is published until\n     * the complete graph, including cross-page references, passes validation. */\n    static openObjectPages(metadata: string, objectCount: number, pages: AsyncIterable<string>, signal?: AbortSignal): Promise<KJDocument>;\n    /** Take ownership of a new native session and read its validated graph once. */\n    static fromCoreSession(session: KJCoreDocumentSession, metadata: string, signal?: AbortSignal): Promise<KJDocument>;\n    /** Detached copy-on-write branch at the current revision. Shares unchanged\n     * internal records, never authority, listeners, queued work or undo history.\n     * Edits on either branch still undergo normal document validation. */\n    fork(): KJDocument;\n    get id(): string;\n    get revision(): number;\n    get schemaVersion(): number;\n    get hasAuthoritativeBackend(): boolean;\n    get history(): Readonly<KJDocumentHistory>;\n    /** Preview the actual next history snapshot without invoking or altering history. */\n    previewHistory(kind: 'undo' | 'redo', options?: KJDocumentHistoryOptions): KJDocumentHistoryPreview;\n    /** Establish an import/open baseline without changing content or audit records. Host-only. */\n    clearHistory(options?: Pick<KJDocumentHistoryOptions, 'expectedRevision'>): Promise<Readonly<KJDocumentHistory>>;\n    /** Export bounded engine snapshots for a trusted host's local session store. */\n    exportHistory(options?: KJDocumentHistoryArchiveOptions): ReadonlyDeep<KJDocumentHistoryArchive>;\n    /** Validate a local archive against current content, then install fresh history identities.\n     * No geometry, document revision or saved approval registry is restored here. */\n    restoreHistory(input: unknown, options?: Pick<KJDocumentHistoryOptions, 'expectedRevision'>): Promise<Readonly<KJDocumentHistory>>;\n    on<Name extends keyof KJDocumentEvents>(name: Name, listener: (payload: KJDocumentEvents[Name]) => void, options?: {\n        signal?: AbortSignal;\n    }): () => boolean;\n    once<Name extends keyof KJDocumentEvents>(name: Name, listener: (payload: KJDocumentEvents[Name]) => void, options?: {\n        signal?: AbortSignal;\n    }): () => boolean;\n    snapshot(): ReadonlyDeep<KJDocumentState>;\n    /** Cached per revision so rendering can resolve system variables without a full snapshot. */\n    get header(): ReadonlyDeep<KJDocumentState['header']>;\n    /** Lightweight immutable document metadata without cloning the object graph. */\n    get metadata(): ReadonlyDeep<KJDocumentMetadata>;\n    /** Object ID of the root dictionary. */\n    get namedObjectsDictionaryId(): string;\n    /** Return a detached copy of one opaque payload if present. */\n    getOpaquePayload(id: string): unknown;\n    /** Lightweight immutable layout/space registry without cloning the object graph. */\n    get spaces(): ReadonlyDeep<KJDocumentSpaces>;\n    toJSON({ includeRevisions }?: {\n        includeRevisions?: boolean;\n    }): KJDocumentState;\n    serialize({ pretty, includeRevisions }?: {\n        pretty?: boolean;\n        includeRevisions?: boolean;\n    }): string;\n    fingerprint(): string;\n    validate(): KJValidationResult;\n    /** Capture one revision. Each yielded map is detached from the live document. */\n    objectBatches(batchSize?: number, serialized?: boolean): KJCoreDocumentBatches;\n    bindAuthority(session: KJDocumentAuthority): this;\n    unbindAuthority(): boolean;\n    getObject(id: string, { includeErased }?: {\n        includeErased?: boolean;\n    }): KJReadonlyObjectRecord | null;\n    listObjects({ kind, type, ownerId, includeErased }?: KJDocumentQuery): ReadonlyArray<KJReadonlyObjectRecord>;\n    listEntities(options?: Omit<KJDocumentQuery, 'kind'>): ReadonlyArray<KJReadonlyObjectRecord>;\n    getTable(name: KJTableName | string): Readonly<KJDocumentTableView> | null;\n    getActiveLayout(): KJReadonlyObjectRecord | null;\n    transact<TResult>(label: string, work: (transaction: KJTransaction) => TResult | Promise<TResult>, options?: KJDocumentTransactionOptions): Promise<TResult>;\n    undo(options?: KJDocumentHistoryOptions): Promise<boolean>;\n    redo(options?: KJDocumentHistoryOptions): Promise<boolean>;\n}",
+          "declaration": "export declare class KJDocument {\n    #private;\n    constructor(input?: KJDocumentInput, options?: KJDocumentConstructorOptions);\n    static create(options?: KJDocumentOptions & KJDocumentConstructorOptions): KJDocument;\n    static open(input: string | KJDocumentState | KJLegacyScene | Record<string, unknown>, options?: KJDocumentConstructorOptions): KJDocument;\n    /** Assemble detached, current-schema JSON pages. Nothing is published until\n     * the complete graph, including cross-page references, passes validation. */\n    static openObjectPages(metadata: string, objectCount: number, pages: AsyncIterable<string>, signal?: AbortSignal): Promise<KJDocument>;\n    /** Take ownership of a new native session and read its validated graph once. */\n    static fromCoreSession(session: KJCoreDocumentSession, metadata: string, signal?: AbortSignal): Promise<KJDocument>;\n    /** Detached copy-on-write branch at the current revision. Shares unchanged\n     * internal records, never authority, listeners, queued work or undo history.\n     * Edits on either branch still undergo normal document validation. */\n    fork(): KJDocument;\n    /** True only for the exact same immutable revision, e.g. a fresh fork. */\n    sharesStateWith(other: KJDocument): boolean;\n    /** Candidate changes by record identity, in target order then removals.\n     * A copied record may have identical content. Includes erased records. */\n    changedRecordIds(other: KJDocument): readonly string[];\n    /** Changed non-object sections, excluding revision bookkeeping. */\n    changedSections(other: KJDocument): string[];\n    get id(): string;\n    get revision(): number;\n    get schemaVersion(): number;\n    get hasAuthoritativeBackend(): boolean;\n    get history(): Readonly<KJDocumentHistory>;\n    /** Preview the actual next history snapshot without invoking or altering history. */\n    previewHistory(kind: 'undo' | 'redo', options?: KJDocumentHistoryOptions): KJDocumentHistoryPreview;\n    /** Establish an import/open baseline without changing content or audit records. Host-only. */\n    clearHistory(options?: Pick<KJDocumentHistoryOptions, 'expectedRevision'>): Promise<Readonly<KJDocumentHistory>>;\n    /** Export bounded engine snapshots for a trusted host's local session store. */\n    exportHistory(options?: KJDocumentHistoryArchiveOptions): ReadonlyDeep<KJDocumentHistoryArchive>;\n    /** Validate a local archive against current content, then install fresh history identities.\n     * No geometry, document revision or saved approval registry is restored here. */\n    restoreHistory(input: unknown, options?: Pick<KJDocumentHistoryOptions, 'expectedRevision'>): Promise<Readonly<KJDocumentHistory>>;\n    on<Name extends keyof KJDocumentEvents>(name: Name, listener: (payload: KJDocumentEvents[Name]) => void, options?: {\n        signal?: AbortSignal;\n    }): () => boolean;\n    once<Name extends keyof KJDocumentEvents>(name: Name, listener: (payload: KJDocumentEvents[Name]) => void, options?: {\n        signal?: AbortSignal;\n    }): () => boolean;\n    snapshot(): ReadonlyDeep<KJDocumentState>;\n    /** Cached per revision so rendering can resolve system variables without a full snapshot. */\n    get header(): ReadonlyDeep<KJDocumentState['header']>;\n    /** Lightweight immutable document metadata without cloning the object graph. */\n    get metadata(): ReadonlyDeep<KJDocumentMetadata>;\n    /** Object ID of the root dictionary. */\n    get namedObjectsDictionaryId(): string;\n    /** Test opaque payload names without cloning their values or the drawing. */\n    hasOpaquePayloadPrefix(prefix: string): boolean;\n    /** Return a detached copy of one opaque payload if present. */\n    getOpaquePayload(id: string): unknown;\n    /** Lightweight immutable layout/space registry without cloning the object graph. */\n    get spaces(): ReadonlyDeep<KJDocumentSpaces>;\n    toJSON({ includeRevisions }?: {\n        includeRevisions?: boolean;\n    }): KJDocumentState;\n    serialize({ pretty, includeRevisions }?: {\n        pretty?: boolean;\n        includeRevisions?: boolean;\n    }): string;\n    fingerprint(): string;\n    /** SHA-256 of the complete canonical document, including revisions.\n     * Cached only for this immutable state. Reject a concurrent replacement. */\n    contentDigest(): Promise<string>;\n    validate(): KJValidationResult;\n    /** Capture one revision. Each yielded map is detached from the live document. */\n    objectBatches(batchSize?: number, serialized?: boolean): KJCoreDocumentBatches;\n    bindAuthority(session: KJDocumentAuthority): this;\n    unbindAuthority(): boolean;\n    getObject(id: string, { includeErased }?: {\n        includeErased?: boolean;\n    }): KJReadonlyObjectRecord | null;\n    listObjects({ kind, type, ownerId, includeErased }?: KJDocumentQuery): ReadonlyArray<KJReadonlyObjectRecord>;\n    listEntities(options?: Omit<KJDocumentQuery, 'kind'>): ReadonlyArray<KJReadonlyObjectRecord>;\n    getTable(name: KJTableName | string): Readonly<KJDocumentTableView> | null;\n    getActiveLayout(): KJReadonlyObjectRecord | null;\n    transact<TResult>(label: string, work: (transaction: KJTransaction) => TResult | Promise<TResult>, options?: KJDocumentTransactionOptions): Promise<TResult>;\n    undo(options?: KJDocumentHistoryOptions): Promise<boolean>;\n    redo(options?: KJDocumentHistoryOptions): Promise<boolean>;\n}",
           "source": "document.d.ts",
           "anchor": "core-class-kjdocument"
         },
@@ -3855,7 +3897,7 @@
         {
           "name": "KJDRAW_VERSION",
           "kind": "const",
-          "declaration": "export declare const KJDRAW_VERSION: '1.2.0';",
+          "declaration": "export declare const KJDRAW_VERSION: '1.3.0';",
           "source": "version.d.ts",
           "anchor": "core-const-kjdraw-version"
         },
@@ -3960,7 +4002,7 @@
         {
           "name": "KJDwgConversionReadOptions",
           "kind": "interface",
-          "declaration": "export interface KJDwgConversionReadOptions extends KJFileAdapterOptions {\n    fileName?: string;\n    targetFormat?: KJDwgConversionTarget;\n    limits?: Partial<KJDwgConversionLimits>;\n    onConversionProgress?: (progress: Readonly<KJDwgConversionProgress>) => void;\n}",
+          "declaration": "export interface KJDwgConversionReadOptions extends KJFileAdapterOptions {\n    fileName?: string;\n    targetFormat?: KJDwgConversionTarget;\n    /** Refuse provider-declared approximations. Undeclared losses cannot be ruled out. */\n    rejectApproximations?: boolean;\n    limits?: Partial<KJDwgConversionLimits>;\n    onConversionProgress?: (progress: Readonly<KJDwgConversionProgress>) => void;\n}",
           "source": "dwg-conversion.d.ts",
           "anchor": "core-interface-kjdwgconversionreadoptions"
         },
@@ -4163,7 +4205,7 @@
         {
           "name": "KJFileAdapterOptions",
           "kind": "interface",
-          "declaration": "export interface KJFileAdapterOptions extends Record<string, unknown> {\n    format?: string;\n    version?: string | number | null;\n    adapterId?: string | null;\n    /** Auto uses a module Worker for browser DXF Blobs of at least 1 MiB. */\n    dxfWorker?: 'auto' | boolean;\n    /** Transient model-space segments in groups of x1, y1, x2, y2. */\n    onDxfPreview?: (segments: Float64Array) => void;\n    /** Cancels cooperative file readers before they commit a document. */\n    signal?: AbortSignal;\n    /** Bounded host progress without exposing file contents. */\n    onProgress?: (progress: Readonly<KJFileReadProgress>) => void;\n}",
+          "declaration": "export interface KJFileAdapterOptions extends Record<string, unknown> {\n    format?: string;\n    version?: string | number | null;\n    adapterId?: string | null;\n    /** Auto uses a module Worker for browser DXF Blobs of at least 1 MiB. */\n    dxfWorker?: 'auto' | boolean;\n    /** Opt in on both read and write for coordinate-only changes to the original\n     * DXF 2018 text. Retains a source snapshot in memory until the document is released. */\n    dxfSourceEdits?: 'coordinates';\n    /** Opt in to a separate recovery copy for a damaged DXF 2018 import.\n     * Keeps unresolved links, supports limited coordinate edits and never rebuilds missing targets. */\n    dxfMissingReferences?: 'preserve';\n    /** Transient model-space segments in groups of x1, y1, x2, y2. */\n    onDxfPreview?: (segments: Float64Array) => void;\n    /** Cancels cooperative file readers before they commit a document. */\n    signal?: AbortSignal;\n    /** Bounded host progress without exposing file contents. */\n    onProgress?: (progress: Readonly<KJFileReadProgress>) => void;\n}",
           "source": "file-adapters.d.ts",
           "anchor": "core-interface-kjfileadapteroptions"
         },
@@ -4982,7 +5024,7 @@
         {
           "name": "KJSnapOptions",
           "kind": "interface",
-          "declaration": "export interface KJSnapOptions {\n    radius?: number;\n    modes?: readonly string[];\n    entityIds?: readonly string[];\n    /** Space whose visible geometry can be used as snap references. Defaults to model space. */\n    spaceId?: string;\n    /** Last accepted construction point used by perpendicular and tangent snaps. */\n    referencePoint?: KJSnapPointInput;\n    maxIntersectionPairs?: number;\n}",
+          "declaration": "export interface KJSnapOptions {\n    radius?: number;\n    modes?: readonly string[];\n    entityIds?: readonly string[];\n    /** Exclusions win over entityIds, including both entities of an intersection. */\n    excludeEntityIds?: readonly string[];\n    /** Space whose visible geometry can be used as snap references. Defaults to model space. */\n    spaceId?: string;\n    /** Last accepted construction point used by perpendicular and tangent snaps. */\n    referencePoint?: KJSnapPointInput;\n    maxIntersectionPairs?: number;\n}",
           "source": "snapping.d.ts",
           "anchor": "core-interface-kjsnapoptions"
         },
@@ -5115,7 +5157,7 @@
         {
           "name": "KJTransaction",
           "kind": "class",
-          "declaration": "export declare class KJTransaction {\n    #private;\n    readonly label: string;\n    readonly metadata: Record<string, unknown>;\n    constructor(state: KJDocumentState, { label, metadata }?: KJTransactionOptions);\n    get operations(): KJTransactionOperation[];\n    get operationCount(): number;\n    get closed(): boolean;\n    _draft(): ReadonlyDeep<KJDocumentState>;\n    _editedObjectIds(): Iterable<string>;\n    _close(): void;\n    _revisionOperations(maxEmbeddedOperations?: number): KJTransactionOperation[];\n    _associatedDimensionIds(): readonly string[];\n    getObject(id: string): KJObjectRecord | null;\n    /** Apply one containing-space matrix to an INSERT and its attached attributes. */\n    transformEntity(id: string, matrix: AffineMatrix3Input): KJObjectRecord[];\n    createObject(spec?: KJObjectSpec): KJObjectRecord;\n    /** Internal import receipt. The adapter never receives a live draft record. */\n    _createImportedEntity(type: string, payload: KJObjectPayload, options: {\n        ownerId?: string;\n        handle?: string;\n        source: {\n            format: 'DXF';\n            scope: string;\n            entityIndex: number;\n            originalHandle: string | null;\n            arcDegrees?: readonly [number, number];\n        };\n    }): Pick<KJObjectRecord, 'id' | 'handle' | 'type'>;\n    createEntity(type: string, payload?: KJObjectPayload, options?: KJObjectSpec): KJObjectRecord;\n    updateObject(id: string, patch?: KJObjectPatch): KJObjectRecord;\n    reparentObject(id: string, ownerId: string | null): KJObjectRecord;\n    eraseObject(id: string, { hard }?: {\n        hard?: boolean;\n    }): KJObjectRecord | null;\n    restoreObject(id: string): KJObjectRecord;\n    setHeader<T>(name: string, value: T): T;\n    setSystemVariable<T>(name: string, value: T): T;\n    upsertTableRecord(tableName: KJTableName, record?: KJTableRecordInput): KJObjectRecord;\n    setCurrentTableRecord(tableName: KJTableName, id: string): KJObjectRecord;\n    removeTableRecord(tableName: KJTableName, id: string): KJObjectRecord | null;\n    setActiveLayout(id: string): KJObjectRecord;\n    createLayout(options?: KJLayoutOptions): KJObjectRecord;\n    putResource<T>(collection: KJResourceCollectionName, id: string, descriptor: T): T;\n    removeResource(collection: KJResourceCollectionName, id: string): unknown;\n    addDictionaryEntry(dictionaryId: string, key: string, targetId: string): KJObjectRecord;\n    removeDictionaryEntry(dictionaryId: string, key: string): string | string[] | undefined;\n    setXData<T>(id: string, applicationName: string, values: T): KJObjectRecord;\n    putOpaquePayload<T>(id: string, payload: T): T;\n}",
+          "declaration": "export declare class KJTransaction {\n    #private;\n    readonly label: string;\n    readonly metadata: Record<string, unknown>;\n    constructor(state: KJDocumentState, { label, metadata }?: KJTransactionOptions);\n    get operations(): KJTransactionOperation[];\n    get operationCount(): number;\n    get closed(): boolean;\n    _draft(): ReadonlyDeep<KJDocumentState>;\n    _editedObjectIds(): Iterable<string>;\n    _close(): void;\n    _revisionOperations(maxEmbeddedOperations?: number): KJTransactionOperation[];\n    _associatedDimensionIds(): readonly string[];\n    getObject(id: string): KJObjectRecord | null;\n    /** Apply one containing-space matrix to an INSERT and its attached attributes. */\n    transformEntity(id: string, matrix: AffineMatrix3Input): KJObjectRecord[];\n    createObject(spec?: KJObjectSpec): KJObjectRecord;\n    /** Internal import receipt. The adapter never receives a live draft record. */\n    _createImportedEntity(type: string, payload: KJObjectPayload, options: {\n        ownerId?: string;\n        handle?: string;\n        source: {\n            format: 'DXF';\n            scope: string;\n            entityIndex: number;\n            originalHandle: string | null;\n            arcDegrees?: readonly [number, number];\n        };\n    }): Pick<KJObjectRecord, 'id' | 'handle' | 'type'>;\n    /** Attach freshly imported children without returning or cloning a draft record for the adapter. */\n    [attachDxfAttributes](options: object, id: string, attributeIds: string[], sequenceEndId: string): void;\n    createEntity(type: string, payload?: KJObjectPayload, options?: KJObjectSpec): KJObjectRecord;\n    updateObject(id: string, patch?: KJObjectPatch): KJObjectRecord;\n    reparentObject(id: string, ownerId: string | null): KJObjectRecord;\n    eraseObject(id: string, { hard }?: {\n        hard?: boolean;\n    }): KJObjectRecord | null;\n    restoreObject(id: string): KJObjectRecord;\n    setHeader<T>(name: string, value: T): T;\n    setSystemVariable<T>(name: string, value: T): T;\n    upsertTableRecord(tableName: KJTableName, record?: KJTableRecordInput): KJObjectRecord;\n    setCurrentTableRecord(tableName: KJTableName, id: string): KJObjectRecord;\n    removeTableRecord(tableName: KJTableName, id: string): KJObjectRecord | null;\n    setActiveLayout(id: string): KJObjectRecord;\n    createLayout(options?: KJLayoutOptions): KJObjectRecord;\n    putResource<T>(collection: KJResourceCollectionName, id: string, descriptor: T): T;\n    removeResource(collection: KJResourceCollectionName, id: string): unknown;\n    addDictionaryEntry(dictionaryId: string, key: string, targetId: string): KJObjectRecord;\n    removeDictionaryEntry(dictionaryId: string, key: string): string | string[] | undefined;\n    setXData<T>(id: string, applicationName: string, values: T): KJObjectRecord;\n    putOpaquePayload<T>(id: string, payload: T): T;\n}",
           "source": "transaction.d.ts",
           "anchor": "core-class-kjtransaction"
         },
@@ -5440,6 +5482,13 @@
           "declaration": "export type PolylineVertex = readonly unknown[] | BulgedPolylineVertex;",
           "source": "geometry/measure.d.ts",
           "anchor": "core-type-polylinevertex"
+        },
+        {
+          "name": "prepareSnapIndex",
+          "kind": "function",
+          "declaration": "export declare function prepareSnapIndex(document: KJDocument, options?: {\n    spaceId?: string;\n    signal?: AbortSignal;\n}): Promise<boolean>;",
+          "source": "snapping.d.ts",
+          "anchor": "core-function-preparesnapindex"
         },
         {
           "name": "prepareStructuralEdit",
@@ -5977,7 +6026,7 @@
         {
           "name": "KJDwgConversionReadOptions",
           "kind": "interface",
-          "declaration": "export interface KJDwgConversionReadOptions extends KJFileAdapterOptions {\n    fileName?: string;\n    targetFormat?: KJDwgConversionTarget;\n    limits?: Partial<KJDwgConversionLimits>;\n    onConversionProgress?: (progress: Readonly<KJDwgConversionProgress>) => void;\n}",
+          "declaration": "export interface KJDwgConversionReadOptions extends KJFileAdapterOptions {\n    fileName?: string;\n    targetFormat?: KJDwgConversionTarget;\n    /** Refuse provider-declared approximations. Undeclared losses cannot be ruled out. */\n    rejectApproximations?: boolean;\n    limits?: Partial<KJDwgConversionLimits>;\n    onConversionProgress?: (progress: Readonly<KJDwgConversionProgress>) => void;\n}",
           "source": "dwg-conversion.d.ts",
           "anchor": "files-interface-kjdwgconversionreadoptions"
         },
@@ -6040,7 +6089,7 @@
         {
           "name": "KJFileAdapterOptions",
           "kind": "interface",
-          "declaration": "export interface KJFileAdapterOptions extends Record<string, unknown> {\n    format?: string;\n    version?: string | number | null;\n    adapterId?: string | null;\n    /** Auto uses a module Worker for browser DXF Blobs of at least 1 MiB. */\n    dxfWorker?: 'auto' | boolean;\n    /** Transient model-space segments in groups of x1, y1, x2, y2. */\n    onDxfPreview?: (segments: Float64Array) => void;\n    /** Cancels cooperative file readers before they commit a document. */\n    signal?: AbortSignal;\n    /** Bounded host progress without exposing file contents. */\n    onProgress?: (progress: Readonly<KJFileReadProgress>) => void;\n}",
+          "declaration": "export interface KJFileAdapterOptions extends Record<string, unknown> {\n    format?: string;\n    version?: string | number | null;\n    adapterId?: string | null;\n    /** Auto uses a module Worker for browser DXF Blobs of at least 1 MiB. */\n    dxfWorker?: 'auto' | boolean;\n    /** Opt in on both read and write for coordinate-only changes to the original\n     * DXF 2018 text. Retains a source snapshot in memory until the document is released. */\n    dxfSourceEdits?: 'coordinates';\n    /** Opt in to a separate recovery copy for a damaged DXF 2018 import.\n     * Keeps unresolved links, supports limited coordinate edits and never rebuilds missing targets. */\n    dxfMissingReferences?: 'preserve';\n    /** Transient model-space segments in groups of x1, y1, x2, y2. */\n    onDxfPreview?: (segments: Float64Array) => void;\n    /** Cancels cooperative file readers before they commit a document. */\n    signal?: AbortSignal;\n    /** Bounded host progress without exposing file contents. */\n    onProgress?: (progress: Readonly<KJFileReadProgress>) => void;\n}",
           "source": "file-adapters.d.ts",
           "anchor": "files-interface-kjfileadapteroptions"
         },
@@ -6632,7 +6681,7 @@
         {
           "name": "KJDraw",
           "kind": "const",
-          "declaration": "export declare const KJDraw: import(\"vue\").DefineComponent<import(\"vue\").ExtractPropTypes<{\n    document: {\n        type: PropType<KJDocument | 'sample' | 'blank' | null>;\n        default: string;\n    };\n    sdk: {\n        type: PropType<KJDrawSDK>;\n        default: undefined;\n    };\n    locale: {\n        type: PropType<KJWorkbenchLocale>;\n        default: string;\n    };\n    theme: {\n        type: PropType<KJWorkbenchTheme>;\n        default: string;\n    };\n    layout: {\n        type: PropType<KJWorkbenchLayout>;\n        default: string;\n    };\n    readonly: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    grid: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    toolbar: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    layers: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    properties: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    title: {\n        type: StringConstructor;\n        default: undefined;\n    };\n    maxFileBytes: {\n        type: NumberConstructor;\n        default: undefined;\n    };\n    onReady: {\n        type: PropType<(editor: KJDrawEditor) => void>;\n        default: undefined;\n    };\n    onChange: {\n        type: PropType<(event: KJDrawWorkbenchChange) => void>;\n        default: undefined;\n    };\n    onSelectionChange: {\n        type: PropType<(event: KJDrawEditorSelectionEvent) => void>;\n        default: undefined;\n    };\n    onError: {\n        type: PropType<(error: unknown) => void>;\n        default: undefined;\n    };\n}>, () => import(\"vue\").VNode<import(\"vue\").RendererNode, import(\"vue\").RendererElement, {\n    [key: string]: any;\n}>, {}, {}, {}, import(\"vue\").ComponentOptionsMixin, import(\"vue\").ComponentOptionsMixin, {}, string, import(\"vue\").PublicProps, Readonly<import(\"vue\").ExtractPropTypes<{\n    document: {\n        type: PropType<KJDocument | 'sample' | 'blank' | null>;\n        default: string;\n    };\n    sdk: {\n        type: PropType<KJDrawSDK>;\n        default: undefined;\n    };\n    locale: {\n        type: PropType<KJWorkbenchLocale>;\n        default: string;\n    };\n    theme: {\n        type: PropType<KJWorkbenchTheme>;\n        default: string;\n    };\n    layout: {\n        type: PropType<KJWorkbenchLayout>;\n        default: string;\n    };\n    readonly: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    grid: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    toolbar: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    layers: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    properties: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    title: {\n        type: StringConstructor;\n        default: undefined;\n    };\n    maxFileBytes: {\n        type: NumberConstructor;\n        default: undefined;\n    };\n    onReady: {\n        type: PropType<(editor: KJDrawEditor) => void>;\n        default: undefined;\n    };\n    onChange: {\n        type: PropType<(event: KJDrawWorkbenchChange) => void>;\n        default: undefined;\n    };\n    onSelectionChange: {\n        type: PropType<(event: KJDrawEditorSelectionEvent) => void>;\n        default: undefined;\n    };\n    onError: {\n        type: PropType<(error: unknown) => void>;\n        default: undefined;\n    };\n}>> & Readonly<{}>, {\n    document: \"blank\" | \"sample\" | KJDocument | null;\n    sdk: KJDrawSDK;\n    locale: KJWorkbenchLocale;\n    theme: KJWorkbenchTheme;\n    layout: \"classic\" | \"compact\" | \"focus\";\n    readonly: boolean;\n    grid: boolean;\n    toolbar: boolean;\n    layers: boolean;\n    properties: boolean;\n    title: string;\n    maxFileBytes: number;\n    onReady: (editor: KJDrawEditor) => void;\n    onChange: (event: KJDrawWorkbenchChange) => void;\n    onSelectionChange: (event: KJDrawEditorSelectionEvent) => void;\n    onError: (error: unknown) => void;\n}, {}, {}, {}, string, import(\"vue\").ComponentProvideOptions, true, {}, any>;",
+          "declaration": "export declare const KJDraw: import(\"vue\").DefineComponent<import(\"vue\").ExtractPropTypes<{\n    document: {\n        type: PropType<KJDocument | 'sample' | 'blank' | null>;\n        default: string;\n    };\n    sdk: {\n        type: PropType<KJDrawSDK>;\n        default: undefined;\n    };\n    locale: {\n        type: PropType<KJWorkbenchLocale>;\n        default: string;\n    };\n    theme: {\n        type: PropType<KJWorkbenchTheme>;\n        default: string;\n    };\n    layout: {\n        type: PropType<KJWorkbenchLayout>;\n        default: string;\n    };\n    readonly: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    grid: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    toolbar: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    layers: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    properties: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    title: {\n        type: StringConstructor;\n        default: undefined;\n    };\n    maxFileBytes: {\n        type: NumberConstructor;\n        default: undefined;\n    };\n    confirmLargeDxf: {\n        type: PropType<NonNullable<KJDrawEditorOptions['confirmLargeDxf']>>;\n        default: undefined;\n    };\n    onReady: {\n        type: PropType<(editor: KJDrawEditor) => void>;\n        default: undefined;\n    };\n    onChange: {\n        type: PropType<(event: KJDrawWorkbenchChange) => void>;\n        default: undefined;\n    };\n    onSelectionChange: {\n        type: PropType<(event: KJDrawEditorSelectionEvent) => void>;\n        default: undefined;\n    };\n    onError: {\n        type: PropType<(error: unknown) => void>;\n        default: undefined;\n    };\n}>, () => import(\"vue\").VNode<import(\"vue\").RendererNode, import(\"vue\").RendererElement, {\n    [key: string]: any;\n}>, {}, {}, {}, import(\"vue\").ComponentOptionsMixin, import(\"vue\").ComponentOptionsMixin, {}, string, import(\"vue\").PublicProps, Readonly<import(\"vue\").ExtractPropTypes<{\n    document: {\n        type: PropType<KJDocument | 'sample' | 'blank' | null>;\n        default: string;\n    };\n    sdk: {\n        type: PropType<KJDrawSDK>;\n        default: undefined;\n    };\n    locale: {\n        type: PropType<KJWorkbenchLocale>;\n        default: string;\n    };\n    theme: {\n        type: PropType<KJWorkbenchTheme>;\n        default: string;\n    };\n    layout: {\n        type: PropType<KJWorkbenchLayout>;\n        default: string;\n    };\n    readonly: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    grid: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    toolbar: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    layers: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    properties: {\n        type: BooleanConstructor;\n        default: boolean;\n    };\n    title: {\n        type: StringConstructor;\n        default: undefined;\n    };\n    maxFileBytes: {\n        type: NumberConstructor;\n        default: undefined;\n    };\n    confirmLargeDxf: {\n        type: PropType<NonNullable<KJDrawEditorOptions['confirmLargeDxf']>>;\n        default: undefined;\n    };\n    onReady: {\n        type: PropType<(editor: KJDrawEditor) => void>;\n        default: undefined;\n    };\n    onChange: {\n        type: PropType<(event: KJDrawWorkbenchChange) => void>;\n        default: undefined;\n    };\n    onSelectionChange: {\n        type: PropType<(event: KJDrawEditorSelectionEvent) => void>;\n        default: undefined;\n    };\n    onError: {\n        type: PropType<(error: unknown) => void>;\n        default: undefined;\n    };\n}>> & Readonly<{}>, {\n    document: \"blank\" | \"sample\" | KJDocument | null;\n    sdk: KJDrawSDK;\n    locale: KJWorkbenchLocale;\n    theme: KJWorkbenchTheme;\n    layout: \"classic\" | \"compact\" | \"focus\";\n    readonly: boolean;\n    grid: boolean;\n    toolbar: boolean;\n    layers: boolean;\n    properties: boolean;\n    title: string;\n    maxFileBytes: number;\n    confirmLargeDxf: (request: Readonly<{\n        fileName: string;\n        bytes: number;\n        reason: 'size' | 'entity' | 'tag';\n        signal: AbortSignal;\n    }>) => boolean | Promise<boolean>;\n    onReady: (editor: KJDrawEditor) => void;\n    onChange: (event: KJDrawWorkbenchChange) => void;\n    onSelectionChange: (event: KJDrawEditorSelectionEvent) => void;\n    onError: (error: unknown) => void;\n}, {}, {}, {}, string, import(\"vue\").ComponentProvideOptions, true, {}, any>;",
           "source": "vue.d.ts",
           "anchor": "vue-const-kjdraw"
         },
@@ -6699,6 +6748,13 @@
           "declaration": "export declare function applyDrawingRepairs(doc: KJDocument, plan: DrawingRepairPlan, options: {\n    approved: boolean;\n}): Promise<string[]>;",
           "source": "drawing-review.d.ts",
           "anchor": "root-function-applydrawingrepairs"
+        },
+        {
+          "name": "applyDXFTextPatch",
+          "kind": "function",
+          "declaration": "export declare function applyDXFTextPatch(source: Uint8Array, plan: KJDXFTextPatch): Promise<Uint8Array>;",
+          "source": "dxf-preserve.d.ts",
+          "anchor": "root-function-applydxftextpatch"
         },
         {
           "name": "applyGeologyDrawingRevision",
@@ -7172,14 +7228,14 @@
         {
           "name": "computeAlgebraicNetwork",
           "kind": "function",
-          "declaration": "export declare function computeAlgebraicNetwork(input: readonly KJNetworkSource[], options?: KJContourBackendOptions): Promise<KJAlgebraicNetwork>;",
+          "declaration": "export declare function computeAlgebraicNetwork(input: readonly KJNetworkSource[], options?: KJNetworkOptions): Promise<KJAlgebraicNetwork>;",
           "source": "planar-contours.d.ts",
           "anchor": "root-function-computealgebraicnetwork"
         },
         {
           "name": "computeAlgebraicNetworkRegion",
           "kind": "function",
-          "declaration": "export declare function computeAlgebraicNetworkRegion(input: KJNetworkRegionRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicNetworkRegion>;",
+          "declaration": "export declare function computeAlgebraicNetworkRegion(input: KJNetworkRegionRequest, options?: KJNetworkOptions): Promise<KJAlgebraicNetworkRegion>;",
           "source": "planar-contours.d.ts",
           "anchor": "root-function-computealgebraicnetworkregion"
         },
@@ -7196,6 +7252,20 @@
           "declaration": "export declare function computeAlgebraicSequence(input: KJAlgebraicSequenceRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicSequence>;",
           "source": "planar-contours.d.ts",
           "anchor": "root-function-computealgebraicsequence"
+        },
+        {
+          "name": "computeAuditedAlgebraicNetwork",
+          "kind": "function",
+          "declaration": "export declare function computeAuditedAlgebraicNetwork(input: readonly KJNetworkSource[], options?: KJNetworkOptions): Promise<Readonly<{\n    network: KJAlgebraicNetwork;\n    audit: Readonly<import(\"./geometry/algebraic-boundary.js\").KJNetworkContactAudit>;\n    embedding: Readonly<{\n        components: number;\n        halfEdges: number;\n        faces: number;\n        sections: number;\n        visits: number;\n        method: 'fan-and-sections';\n    }> | Readonly<{\n        components: number;\n        halfEdges: number;\n        faces: number;\n        sections: number;\n        visits: number;\n        method: 'fan-and-witnesses';\n        witnessColumns: number;\n    }>;\n}>>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-function-computeauditedalgebraicnetwork"
+        },
+        {
+          "name": "computeJoinedAlgebraicNetwork",
+          "kind": "function",
+          "declaration": "export declare function computeJoinedAlgebraicNetwork(input: readonly KJNetworkSource[], options: KJNetworkJoinOptions): Promise<Readonly<{\n    network: KJAlgebraicNetwork;\n    blocks: number;\n}>>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-function-computejoinedalgebraicnetwork"
         },
         {
           "name": "computePlanarContourApproximation",
@@ -7317,6 +7387,20 @@
           "anchor": "root-function-createdrawingprinthtml"
         },
         {
+          "name": "createDrawingRecovery",
+          "kind": "function",
+          "declaration": "export declare function createDrawingRecovery(drawing: KJDocument, options: KJRecoveryOptions): {\n    readonly state: KJRecoveryState;\n    flush: () => Promise<void>;\n    dispose(): void;\n};",
+          "source": "drawing-recovery.d.ts",
+          "anchor": "root-function-createdrawingrecovery"
+        },
+        {
+          "name": "createDrawingRecoveryPanel",
+          "kind": "function",
+          "declaration": "export declare function createDrawingRecoveryPanel(host: HTMLElement, editor: KJDrawEditor, options: {\n    key: string;\n    delayMs?: number;\n}): {\n    dispose: () => void;\n    flush: () => Promise<void>;\n};",
+          "source": "drawing-recovery-panel.d.ts",
+          "anchor": "root-function-createdrawingrecoverypanel"
+        },
+        {
           "name": "createDrawingSummary",
           "kind": "function",
           "declaration": "export declare function createDrawingSummary(host: HTMLElement, editor: KJDrawEditor, options?: {\n    locale?: 'en' | 'zh-CN';\n    theme?: 'light' | 'dark';\n}): {\n    refresh(): void;\n    dispose(): void;\n};",
@@ -7336,6 +7420,13 @@
           "declaration": "export declare function createDXFFileAdapter(options?: DxfAdapterOptions): Readonly<KJFileAdapter<KJDocument, string>>;",
           "source": "dxf-adapter.d.ts",
           "anchor": "root-function-createdxffileadapter"
+        },
+        {
+          "name": "createDXFTextPanel",
+          "kind": "function",
+          "declaration": "export declare function createDXFTextPanel(host: HTMLElement, options?: {\n    locale?: 'en' | 'zh-CN';\n    theme?: 'light' | 'dark';\n}): {\n    reset: () => void;\n    setOptions: (next: {\n        locale?: 'en' | 'zh-CN';\n        theme?: 'light' | 'dark';\n    }) => void;\n    dispose: () => void;\n};",
+          "source": "dxf-text-panel.d.ts",
+          "anchor": "root-function-createdxftextpanel"
         },
         {
           "name": "createEmptyDocumentState",
@@ -7501,7 +7592,7 @@
         {
           "name": "default",
           "kind": "type",
-          "declaration": "export type { KJWorkbenchLayout } from './workbench.js';\nexport type { KJNativeCurveQueryOptions, KJNativeCurveNeighborhoodOptions, KJNativeCurveBoundsPage, KJNativeCurveNeighborhoodPage } from './agent-native-geometry-query.js';\nexport type { KJAgentInputAssetDescriptor, KJAgentInputAssetReference, KJAgentInputAssetRegistration } from './input-assets.js';\nexport type { KJAgentRoadRevisionInput, KJAgentRoadRevisionProposal } from './agent-road-revision.js';\nexport type { KJAgentRoadDrawingInput } from './agent-road-drawing.js';\nexport type { KJAgentTopologyQuery } from './agent-topology-context.js';\nexport type { KJEraseImpact, KJEraseImpactBlocker, KJEraseImpactQuery } from './erase-impact.js';\nexport type { KJAgentDrawingInput, KJAgentPoint } from './agent-drawing.js';\nexport type { KJAgentCompactDrawingInput } from './agent-drawing-compact.js';\nexport type { KJAgentGeometryPreview, KJAgentPreviewEntity } from './agent-preview.js';\nexport type { KJNetworkOperand, KJNetworkRegionRequest, KJAlgebraicNetworkRegion, KJAlgebraicCircle, KJRegionSource, KJNetworkSource, KJNetworkUse, KJNetworkArc, KJArcEndpointBounds, KJAlgebraicNetwork, KJNetworkCurve, KJAlgebraicBoundary, KJAlgebraicEdge, KJAlgebraicPoint, KJRegionFillRule, KJRegionOperation, KJRegionOperand, KJAlgebraicRegion, KJAlgebraicRegionRequest, KJRegionStep, KJAlgebraicSequence, KJAlgebraicSequenceRequest, } from './geometry/algebraic-boundary.js';\nexport type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js';\nexport type { KJPlanarApproximation, KJPlanarRationalBound } from './geometry/rounding.js';\nexport type { KJContourBackendOptions } from './geometry/contour-wasm.js';\nexport type { KJDxfPlotSettings } from './plot-settings.js';\nexport type { KJBoxSelectionMode, KJSpatialSelectionOptions } from './selection-geometry.js';\nexport type { KJBoxSelectionMode, KJSpatialSelectionOptions } from './selection-geometry.js';",
+          "declaration": "export type { KJWorkbenchLayout } from './workbench.js';\nexport type { KJNativeCurveQueryOptions, KJNativeCurveNeighborhoodOptions, KJNativeCurveBoundsPage, KJNativeCurveNeighborhoodPage } from './agent-native-geometry-query.js';\nexport type { KJAgentInputAssetDescriptor, KJAgentInputAssetReference, KJAgentInputAssetRegistration } from './input-assets.js';\nexport type { KJAgentRoadRevisionInput, KJAgentRoadRevisionProposal } from './agent-road-revision.js';\nexport type { KJAgentRoadDrawingInput } from './agent-road-drawing.js';\nexport type { KJAgentTopologyQuery } from './agent-topology-context.js';\nexport type { KJEraseImpact, KJEraseImpactBlocker, KJEraseImpactQuery } from './erase-impact.js';\nexport type { KJAgentDrawingInput, KJAgentPoint } from './agent-drawing.js';\nexport type { KJAgentCompactDrawingInput } from './agent-drawing-compact.js';\nexport type { KJAgentGeometryPreview, KJAgentPreviewEntity } from './agent-preview.js';\nexport type { KJNetworkOperand, KJNetworkRegionRequest, KJAlgebraicNetworkRegion, KJAlgebraicCircle, KJRegionSource, KJNetworkSource, KJNetworkUse, KJNetworkContactAudit, KJNetworkArc, KJArcEndpointBounds, KJAlgebraicNetwork, KJNetworkCurve, KJAlgebraicBoundary, KJAlgebraicEdge, KJAlgebraicPoint, KJRegionFillRule, KJRegionOperation, KJRegionOperand, KJAlgebraicRegion, KJAlgebraicRegionRequest, KJRegionStep, KJAlgebraicSequence, KJAlgebraicSequenceRequest, } from './geometry/algebraic-boundary.js';\nexport type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js';\nexport type { KJPlanarApproximation, KJPlanarRationalBound } from './geometry/rounding.js';\nexport type { KJContourBackendOptions } from './geometry/contour-wasm.js';\nexport type { KJDxfPlotSettings } from './plot-settings.js';\nexport type { KJBoxSelectionMode, KJSpatialSelectionOptions } from './selection-geometry.js';\nexport type { KJBoxSelectionMode, KJSpatialSelectionOptions } from './selection-geometry.js';",
           "source": "editor.d.ts",
           "anchor": "root-type-default"
         },
@@ -7553,6 +7644,13 @@
           "declaration": "export declare function diffDrawings(before: KJDocument, after: KJDocument): DrawingDiff;",
           "source": "drawing-review.d.ts",
           "anchor": "root-function-diffdrawings"
+        },
+        {
+          "name": "discardDrawingRecovery",
+          "kind": "function",
+          "declaration": "export declare function discardDrawingRecovery(key: string, expectedToken: string): Promise<void>;",
+          "source": "drawing-recovery.d.ts",
+          "anchor": "root-function-discarddrawingrecovery"
         },
         {
           "name": "distance2",
@@ -7821,11 +7919,25 @@
           "anchor": "root-function-extractkjmodelusage"
         },
         {
+          "name": "extractRegions",
+          "kind": "function",
+          "declaration": "export declare function extractRegions(document: KJDocument, input: KJRegionRequest, options?: KJNetworkOptions): Promise<KJRegionReport>;",
+          "source": "planar-regions.d.ts",
+          "anchor": "root-function-extractregions"
+        },
+        {
           "name": "filletLinePair",
           "kind": "function",
           "declaration": "export declare function filletLinePair(first: KJEditingEntity, second: KJEditingEntity, options?: KJLinePairOptions): KJLinePairEditResult;",
           "source": "editing.d.ts",
           "anchor": "root-function-filletlinepair"
+        },
+        {
+          "name": "fillRegion",
+          "kind": "function",
+          "declaration": "export declare function fillRegion(document: KJDocument, report: KJRegionReport, regionId: string, options?: KJNetworkOptions): Promise<KJRegionFillResult>;",
+          "source": "planar-region-fill.d.ts",
+          "anchor": "root-function-fillregion"
         },
         {
           "name": "findBestSnap",
@@ -7952,6 +8064,13 @@
           "declaration": "export declare function hatchPatternFromKnowledgePack(packSource: unknown, semanticKey: string, options?: {\n    scale?: number;\n    angleDegrees?: number;\n}): Readonly<Record<string, unknown>>;",
           "source": "hatch-pattern-catalog.d.ts",
           "anchor": "root-function-hatchpatternfromknowledgepack"
+        },
+        {
+          "name": "holesOf",
+          "kind": "function",
+          "declaration": "export declare function holesOf(report: KJRegionReport, id: string): readonly KJRegionRing[];",
+          "source": "planar-regions.d.ts",
+          "anchor": "root-function-holesof"
         },
         {
           "name": "identity3",
@@ -9048,7 +9167,7 @@
         {
           "name": "KJAgentToolSession",
           "kind": "class",
-          "declaration": "export declare class KJAgentToolSession {\n    #private;\n    /** Read-only identity used to bind persisted tasks to this exact drawing. */\n    get documentId(): string;\n    get revision(): number;\n    get units(): string;\n    /** Immutable constructor policy. It narrows tools, not read-evidence or caller-intent guarantees. */\n    get toolProfile(): KJAgentToolProfile;\n    get geologyColumnKnowledge(): Readonly<{\n        id: string;\n        version: string;\n        sha256: string;\n    }> | undefined;\n    /** Exact instance/SDK attachment check for trusted host orchestration. */\n    get geologySectionKnowledge(): Readonly<{\n        id: string;\n        version: string;\n        sha256: string;\n    }> | undefined;\n    isBoundTo(document: KJDocument): boolean;\n    /** Bind unit schemas to the drawing so models see its canonical unit name. */\n    get definitions(): readonly KJAgentToolDefinition[];\n    constructor(sdk: KJDrawSDK, document: KJDocument, options?: KJAgentToolSessionOptions);\n    /** Trusted host operation: verify saved parameters against all current generated objects.\n     * Registration is bound to this exact document revision and is not model-callable. */\n    registerRoadDrawingRecipe(recipe: unknown): Promise<ReadonlyDeep<KJRestoredRoadDrawingRecipe>>;\n    /** Host-only registration of explicitly selected data. Assets belong to this\n     * exact session/document instance; they are never loaded by model paths or URLs. */\n    registerInputAsset(input: unknown): Promise<ReadonlyDeep<KJAgentInputAssetDescriptor>>;\n    call(name: string, input: unknown): Promise<KJAgentToolResult>;\n    /** Bind one in-memory reviewed proposal to the exact persisted running task. Host-only. */\n    bindTaskProposal(planId: string, input: KJAgentTaskProposalBinding): void;\n    /** Approve an exact task-bound mutation; geometry, checks and task receipt commit atomically. */\n    approveTask(planId: string, reviewerId: string, at: string): Promise<KJAgentToolResult>;\n    /** Invoke only after an authenticated host collected review of these exact arguments. */\n    approve(planId: string, reviewerId: string): Promise<KJAgentToolResult>;\n    reject(planId: string, reviewerId: string): KJAgentToolResult;\n}",
+          "declaration": "export declare class KJAgentToolSession {\n    #private;\n    /** Read-only identity used to bind persisted tasks to this exact drawing. */\n    get documentId(): string;\n    get revision(): number;\n    get units(): string;\n    /** Immutable constructor policy. It narrows tools, not read-evidence or caller-intent guarantees. */\n    get toolProfile(): KJAgentToolProfile;\n    get geologyColumnKnowledge(): Readonly<{\n        id: string;\n        version: string;\n        sha256: string;\n    }> | undefined;\n    /** Exact instance/SDK attachment check for trusted host orchestration. */\n    get geologySectionKnowledge(): Readonly<{\n        id: string;\n        version: string;\n        sha256: string;\n    }> | undefined;\n    isBoundTo(document: KJDocument): boolean;\n    /** Bind unit schemas to the drawing so models see its canonical unit name. */\n    get definitions(): readonly KJAgentToolDefinition[];\n    constructor(sdk: KJDrawSDK, document: KJDocument, options?: KJAgentToolSessionOptions);\n    /** Trusted host operation: verify saved parameters against all current generated objects.\n     * Registration is bound to this exact document revision and is not model-callable. */\n    registerRoadDrawingRecipe(recipe: unknown): Promise<ReadonlyDeep<KJRestoredRoadDrawingRecipe>>;\n    /** Host-only registration of explicitly selected data. Assets belong to this\n     * exact session/document instance; they are never loaded by model paths or URLs. */\n    registerInputAsset(input: unknown): Promise<ReadonlyDeep<KJAgentInputAssetDescriptor>>;\n    call(name: string, input: unknown): Promise<KJAgentToolResult>;\n    /** Bind one in-memory reviewed proposal to the exact persisted running task. Host-only. */\n    bindTaskProposal(planId: string, input: KJAgentTaskProposalBinding): void;\n    /** Approve an exact task-bound mutation; geometry, checks and task receipt commit atomically. */\n    approveTask(planId: string, reviewerId: string, at: string): Promise<KJAgentToolResult>;\n    /** Host-only. Build a fresh proposal from the original explicit request.\n     * No implicit approval, stale plan reuse or transfer of task bindings. */\n    repreview(planId: string, expectedRevision: number): Promise<KJAgentToolResult>;\n    /** Invoke only after an authenticated host collected review of these exact arguments. */\n    approve(planId: string, reviewerId: string): Promise<KJAgentToolResult>;\n    reject(planId: string, reviewerId: string): KJAgentToolResult;\n}",
           "source": "agent-tools.d.ts",
           "anchor": "root-class-kjagenttoolsession"
         },
@@ -9748,7 +9867,7 @@
         {
           "name": "KJDocument",
           "kind": "class",
-          "declaration": "export declare class KJDocument {\n    #private;\n    constructor(input?: KJDocumentInput, options?: KJDocumentConstructorOptions);\n    static create(options?: KJDocumentOptions & KJDocumentConstructorOptions): KJDocument;\n    static open(input: string | KJDocumentState | KJLegacyScene | Record<string, unknown>, options?: KJDocumentConstructorOptions): KJDocument;\n    /** Assemble detached, current-schema JSON pages. Nothing is published until\n     * the complete graph, including cross-page references, passes validation. */\n    static openObjectPages(metadata: string, objectCount: number, pages: AsyncIterable<string>, signal?: AbortSignal): Promise<KJDocument>;\n    /** Take ownership of a new native session and read its validated graph once. */\n    static fromCoreSession(session: KJCoreDocumentSession, metadata: string, signal?: AbortSignal): Promise<KJDocument>;\n    /** Detached copy-on-write branch at the current revision. Shares unchanged\n     * internal records, never authority, listeners, queued work or undo history.\n     * Edits on either branch still undergo normal document validation. */\n    fork(): KJDocument;\n    get id(): string;\n    get revision(): number;\n    get schemaVersion(): number;\n    get hasAuthoritativeBackend(): boolean;\n    get history(): Readonly<KJDocumentHistory>;\n    /** Preview the actual next history snapshot without invoking or altering history. */\n    previewHistory(kind: 'undo' | 'redo', options?: KJDocumentHistoryOptions): KJDocumentHistoryPreview;\n    /** Establish an import/open baseline without changing content or audit records. Host-only. */\n    clearHistory(options?: Pick<KJDocumentHistoryOptions, 'expectedRevision'>): Promise<Readonly<KJDocumentHistory>>;\n    /** Export bounded engine snapshots for a trusted host's local session store. */\n    exportHistory(options?: KJDocumentHistoryArchiveOptions): ReadonlyDeep<KJDocumentHistoryArchive>;\n    /** Validate a local archive against current content, then install fresh history identities.\n     * No geometry, document revision or saved approval registry is restored here. */\n    restoreHistory(input: unknown, options?: Pick<KJDocumentHistoryOptions, 'expectedRevision'>): Promise<Readonly<KJDocumentHistory>>;\n    on<Name extends keyof KJDocumentEvents>(name: Name, listener: (payload: KJDocumentEvents[Name]) => void, options?: {\n        signal?: AbortSignal;\n    }): () => boolean;\n    once<Name extends keyof KJDocumentEvents>(name: Name, listener: (payload: KJDocumentEvents[Name]) => void, options?: {\n        signal?: AbortSignal;\n    }): () => boolean;\n    snapshot(): ReadonlyDeep<KJDocumentState>;\n    /** Cached per revision so rendering can resolve system variables without a full snapshot. */\n    get header(): ReadonlyDeep<KJDocumentState['header']>;\n    /** Lightweight immutable document metadata without cloning the object graph. */\n    get metadata(): ReadonlyDeep<KJDocumentMetadata>;\n    /** Object ID of the root dictionary. */\n    get namedObjectsDictionaryId(): string;\n    /** Return a detached copy of one opaque payload if present. */\n    getOpaquePayload(id: string): unknown;\n    /** Lightweight immutable layout/space registry without cloning the object graph. */\n    get spaces(): ReadonlyDeep<KJDocumentSpaces>;\n    toJSON({ includeRevisions }?: {\n        includeRevisions?: boolean;\n    }): KJDocumentState;\n    serialize({ pretty, includeRevisions }?: {\n        pretty?: boolean;\n        includeRevisions?: boolean;\n    }): string;\n    fingerprint(): string;\n    validate(): KJValidationResult;\n    /** Capture one revision. Each yielded map is detached from the live document. */\n    objectBatches(batchSize?: number, serialized?: boolean): KJCoreDocumentBatches;\n    bindAuthority(session: KJDocumentAuthority): this;\n    unbindAuthority(): boolean;\n    getObject(id: string, { includeErased }?: {\n        includeErased?: boolean;\n    }): KJReadonlyObjectRecord | null;\n    listObjects({ kind, type, ownerId, includeErased }?: KJDocumentQuery): ReadonlyArray<KJReadonlyObjectRecord>;\n    listEntities(options?: Omit<KJDocumentQuery, 'kind'>): ReadonlyArray<KJReadonlyObjectRecord>;\n    getTable(name: KJTableName | string): Readonly<KJDocumentTableView> | null;\n    getActiveLayout(): KJReadonlyObjectRecord | null;\n    transact<TResult>(label: string, work: (transaction: KJTransaction) => TResult | Promise<TResult>, options?: KJDocumentTransactionOptions): Promise<TResult>;\n    undo(options?: KJDocumentHistoryOptions): Promise<boolean>;\n    redo(options?: KJDocumentHistoryOptions): Promise<boolean>;\n}",
+          "declaration": "export declare class KJDocument {\n    #private;\n    constructor(input?: KJDocumentInput, options?: KJDocumentConstructorOptions);\n    static create(options?: KJDocumentOptions & KJDocumentConstructorOptions): KJDocument;\n    static open(input: string | KJDocumentState | KJLegacyScene | Record<string, unknown>, options?: KJDocumentConstructorOptions): KJDocument;\n    /** Assemble detached, current-schema JSON pages. Nothing is published until\n     * the complete graph, including cross-page references, passes validation. */\n    static openObjectPages(metadata: string, objectCount: number, pages: AsyncIterable<string>, signal?: AbortSignal): Promise<KJDocument>;\n    /** Take ownership of a new native session and read its validated graph once. */\n    static fromCoreSession(session: KJCoreDocumentSession, metadata: string, signal?: AbortSignal): Promise<KJDocument>;\n    /** Detached copy-on-write branch at the current revision. Shares unchanged\n     * internal records, never authority, listeners, queued work or undo history.\n     * Edits on either branch still undergo normal document validation. */\n    fork(): KJDocument;\n    /** True only for the exact same immutable revision, e.g. a fresh fork. */\n    sharesStateWith(other: KJDocument): boolean;\n    /** Candidate changes by record identity, in target order then removals.\n     * A copied record may have identical content. Includes erased records. */\n    changedRecordIds(other: KJDocument): readonly string[];\n    /** Changed non-object sections, excluding revision bookkeeping. */\n    changedSections(other: KJDocument): string[];\n    get id(): string;\n    get revision(): number;\n    get schemaVersion(): number;\n    get hasAuthoritativeBackend(): boolean;\n    get history(): Readonly<KJDocumentHistory>;\n    /** Preview the actual next history snapshot without invoking or altering history. */\n    previewHistory(kind: 'undo' | 'redo', options?: KJDocumentHistoryOptions): KJDocumentHistoryPreview;\n    /** Establish an import/open baseline without changing content or audit records. Host-only. */\n    clearHistory(options?: Pick<KJDocumentHistoryOptions, 'expectedRevision'>): Promise<Readonly<KJDocumentHistory>>;\n    /** Export bounded engine snapshots for a trusted host's local session store. */\n    exportHistory(options?: KJDocumentHistoryArchiveOptions): ReadonlyDeep<KJDocumentHistoryArchive>;\n    /** Validate a local archive against current content, then install fresh history identities.\n     * No geometry, document revision or saved approval registry is restored here. */\n    restoreHistory(input: unknown, options?: Pick<KJDocumentHistoryOptions, 'expectedRevision'>): Promise<Readonly<KJDocumentHistory>>;\n    on<Name extends keyof KJDocumentEvents>(name: Name, listener: (payload: KJDocumentEvents[Name]) => void, options?: {\n        signal?: AbortSignal;\n    }): () => boolean;\n    once<Name extends keyof KJDocumentEvents>(name: Name, listener: (payload: KJDocumentEvents[Name]) => void, options?: {\n        signal?: AbortSignal;\n    }): () => boolean;\n    snapshot(): ReadonlyDeep<KJDocumentState>;\n    /** Cached per revision so rendering can resolve system variables without a full snapshot. */\n    get header(): ReadonlyDeep<KJDocumentState['header']>;\n    /** Lightweight immutable document metadata without cloning the object graph. */\n    get metadata(): ReadonlyDeep<KJDocumentMetadata>;\n    /** Object ID of the root dictionary. */\n    get namedObjectsDictionaryId(): string;\n    /** Test opaque payload names without cloning their values or the drawing. */\n    hasOpaquePayloadPrefix(prefix: string): boolean;\n    /** Return a detached copy of one opaque payload if present. */\n    getOpaquePayload(id: string): unknown;\n    /** Lightweight immutable layout/space registry without cloning the object graph. */\n    get spaces(): ReadonlyDeep<KJDocumentSpaces>;\n    toJSON({ includeRevisions }?: {\n        includeRevisions?: boolean;\n    }): KJDocumentState;\n    serialize({ pretty, includeRevisions }?: {\n        pretty?: boolean;\n        includeRevisions?: boolean;\n    }): string;\n    fingerprint(): string;\n    /** SHA-256 of the complete canonical document, including revisions.\n     * Cached only for this immutable state. Reject a concurrent replacement. */\n    contentDigest(): Promise<string>;\n    validate(): KJValidationResult;\n    /** Capture one revision. Each yielded map is detached from the live document. */\n    objectBatches(batchSize?: number, serialized?: boolean): KJCoreDocumentBatches;\n    bindAuthority(session: KJDocumentAuthority): this;\n    unbindAuthority(): boolean;\n    getObject(id: string, { includeErased }?: {\n        includeErased?: boolean;\n    }): KJReadonlyObjectRecord | null;\n    listObjects({ kind, type, ownerId, includeErased }?: KJDocumentQuery): ReadonlyArray<KJReadonlyObjectRecord>;\n    listEntities(options?: Omit<KJDocumentQuery, 'kind'>): ReadonlyArray<KJReadonlyObjectRecord>;\n    getTable(name: KJTableName | string): Readonly<KJDocumentTableView> | null;\n    getActiveLayout(): KJReadonlyObjectRecord | null;\n    transact<TResult>(label: string, work: (transaction: KJTransaction) => TResult | Promise<TResult>, options?: KJDocumentTransactionOptions): Promise<TResult>;\n    undo(options?: KJDocumentHistoryOptions): Promise<boolean>;\n    redo(options?: KJDocumentHistoryOptions): Promise<boolean>;\n}",
           "source": "document.d.ts",
           "anchor": "root-class-kjdocument"
         },
@@ -10357,7 +10476,7 @@
         {
           "name": "KJDRAW_VERSION",
           "kind": "const",
-          "declaration": "export declare const KJDRAW_VERSION: '1.2.0';",
+          "declaration": "export declare const KJDRAW_VERSION: '1.3.0';",
           "source": "version.d.ts",
           "anchor": "root-const-kjdraw-version"
         },
@@ -10392,7 +10511,7 @@
         {
           "name": "KJDrawEditorOptions",
           "kind": "interface",
-          "declaration": "export interface KJDrawEditorOptions {\n    /** Drawing to open initially. Defaults to the included sample. */\n    document?: KJDocument | 'sample' | 'blank' | null;\n    /** Reuse an application SDK to share commands and plugins. */\n    sdk?: KJDrawSDK;\n    /** Workbench language. Default: en. */\n    locale?: KJWorkbenchLocale;\n    /** Panel and canvas appearance. Default: dark. */\n    theme?: KJWorkbenchTheme;\n    /** Workbench chrome arrangement. Default: classic. */\n    layout?: KJWorkbenchLayout;\n    /** Enable inspection and file export with editing controls disabled. Default: false. */\n    readonly?: boolean;\n    /** Show the drawing grid. Default: true. */\n    grid?: boolean;\n    /** Show the ribbon toolbar. Default: true. */\n    toolbar?: boolean;\n    /** Show the layers panel. Default: true. */\n    layers?: boolean;\n    /** Show the properties panel. Default: true. */\n    properties?: boolean;\n    /** Editor title displayed above the drawing. */\n    title?: string;\n    /** Maximum input file size in bytes. Default: 20 MiB. */\n    maxFileBytes?: number;\n    onReady?: (editor: KJDrawEditor) => void;\n    onChange?: (event: KJDrawWorkbenchChange) => void;\n    onSelectionChange?: (event: KJDrawEditorSelectionEvent) => void;\n    onError?: (error: unknown) => void;\n}",
+          "declaration": "export interface KJDrawEditorOptions {\n    /** Drawing to open initially. Defaults to the included sample. */\n    document?: KJDocument | 'sample' | 'blank' | null;\n    /** Reuse an application SDK to share commands and plugins. */\n    sdk?: KJDrawSDK;\n    /** Workbench language. Default: en. */\n    locale?: KJWorkbenchLocale;\n    /** Panel and canvas appearance. Default: dark. */\n    theme?: KJWorkbenchTheme;\n    /** Workbench chrome arrangement. Default: classic. */\n    layout?: KJWorkbenchLayout;\n    /** Enable inspection and file export with editing controls disabled. Default: false. */\n    readonly?: boolean;\n    /** Show the drawing grid. Default: true. */\n    grid?: boolean;\n    /** Show the ribbon toolbar. Default: true. */\n    toolbar?: boolean;\n    /** Show the layers panel. Default: true. */\n    layers?: boolean;\n    /** Show the properties panel. Default: true. */\n    properties?: boolean;\n    /** Editor title displayed above the drawing. */\n    title?: string;\n    /** Maximum input file size in bytes. Default: 20 MiB. */\n    maxFileBytes?: number;\n    /** Ask the host before expanding limits for one DXF selected in the toolbar. */\n    confirmLargeDxf?: NonNullable<KJDrawWorkbenchOptions['confirmLargeDxf']>;\n    onReady?: (editor: KJDrawEditor) => void;\n    onChange?: (event: KJDrawWorkbenchChange) => void;\n    onSelectionChange?: (event: KJDrawEditorSelectionEvent) => void;\n    onError?: (error: unknown) => void;\n}",
           "source": "editor.d.ts",
           "anchor": "root-interface-kjdraweditoroptions"
         },
@@ -10476,7 +10595,7 @@
         {
           "name": "KJDrawingInspectionOptions",
           "kind": "interface",
-          "declaration": "export interface KJDrawingInspectionOptions {\n    root: HTMLElement;\n    getDocument: () => KJDocument | null;\n    getSelection: () => readonly string[];\n    locale?: 'en' | 'zh-CN';\n    theme?: 'light' | 'dark';\n    view?: KJInspectionView;\n    operation?: KJPlanarContourOperation;\n    /** Start the displayed check on open. Applying contours always requires confirmation. */\n    preview?: boolean;\n    backend?: KJContourBackendOptions;\n    signal?: AbortSignal;\n    apply?: (request: KJPlanarContourEditRequest) => Promise<unknown>;\n}",
+          "declaration": "export interface KJDrawingInspectionOptions {\n    root: HTMLElement;\n    getDocument: () => KJDocument | null;\n    getSelection: () => readonly string[];\n    locale?: 'en' | 'zh-CN';\n    theme?: 'light' | 'dark';\n    view?: KJInspectionView;\n    operation?: KJPlanarContourOperation;\n    /** Start the displayed check on open. Applying contours always requires confirmation. */\n    preview?: boolean;\n    /** Auto at 64 selected entities or estimated vertices. True requires a\n     * module worker. False always computes on the host thread. */\n    regionWorker?: boolean;\n    backend?: KJContourBackendOptions;\n    signal?: AbortSignal;\n    apply?: (request: KJPlanarContourEditRequest) => Promise<unknown>;\n}",
           "source": "drawing-inspection.d.ts",
           "anchor": "root-interface-kjdrawinginspectionoptions"
         },
@@ -10507,6 +10626,13 @@
           "declaration": "export interface KJDrawingPrintWindowOptions extends KJDrawingPrintOptions {\n    /** Window receiving the user gesture; defaults to the current browser window. */\n    ownerWindow?: Window;\n    /** Host identity guard, checked before opening and after fonts are ready. */\n    isCurrent?: () => boolean;\n}",
           "source": "print-export.d.ts",
           "anchor": "root-interface-kjdrawingprintwindowoptions"
+        },
+        {
+          "name": "KJDrawingRegion",
+          "kind": "interface",
+          "declaration": "export interface KJDrawingRegion extends Checked {\n    readonly id: string;\n    readonly outer: KJRegionRing;\n    readonly outerArea: number;\n    readonly holes: readonly KJRegionRing[];\n    readonly netArea: number;\n}",
+          "source": "planar-regions.d.ts",
+          "anchor": "root-interface-kjdrawingregion"
         },
         {
           "name": "KJDrawingTextQuery",
@@ -10651,7 +10777,7 @@
         {
           "name": "KJDwgConversionReadOptions",
           "kind": "interface",
-          "declaration": "export interface KJDwgConversionReadOptions extends KJFileAdapterOptions {\n    fileName?: string;\n    targetFormat?: KJDwgConversionTarget;\n    limits?: Partial<KJDwgConversionLimits>;\n    onConversionProgress?: (progress: Readonly<KJDwgConversionProgress>) => void;\n}",
+          "declaration": "export interface KJDwgConversionReadOptions extends KJFileAdapterOptions {\n    fileName?: string;\n    targetFormat?: KJDwgConversionTarget;\n    /** Refuse provider-declared approximations. Undeclared losses cannot be ruled out. */\n    rejectApproximations?: boolean;\n    limits?: Partial<KJDwgConversionLimits>;\n    onConversionProgress?: (progress: Readonly<KJDwgConversionProgress>) => void;\n}",
           "source": "dwg-conversion.d.ts",
           "anchor": "root-interface-kjdwgconversionreadoptions"
         },
@@ -10682,6 +10808,20 @@
           "declaration": "export type KJDwgConversionTarget = 'DXF' | 'KJD';",
           "source": "dwg-conversion.d.ts",
           "anchor": "root-type-kjdwgconversiontarget"
+        },
+        {
+          "name": "KJDXFTextEdit",
+          "kind": "interface",
+          "declaration": "export interface KJDXFTextEdit {\n    readonly handle: string;\n    /** Exact group 1 value, including leading and trailing spaces. */\n    readonly expectedText: string;\n    readonly text: string;\n}",
+          "source": "dxf-preserve.d.ts",
+          "anchor": "root-interface-kjdxftextedit"
+        },
+        {
+          "name": "KJDXFTextPatch",
+          "kind": "interface",
+          "declaration": "export interface KJDXFTextPatch {\n    readonly edits: readonly KJDXFTextEdit[];\n    readonly version: string;\n    readonly sourceSha256: string;\n    readonly outputSha256: string;\n    readonly sourceBytes: number;\n    readonly outputBytes: number;\n}",
+          "source": "dxf-preserve.d.ts",
+          "anchor": "root-interface-kjdxftextpatch"
         },
         {
           "name": "KJEditingEntity",
@@ -10889,7 +11029,7 @@
         {
           "name": "KJFileAdapterOptions",
           "kind": "interface",
-          "declaration": "export interface KJFileAdapterOptions extends Record<string, unknown> {\n    format?: string;\n    version?: string | number | null;\n    adapterId?: string | null;\n    /** Auto uses a module Worker for browser DXF Blobs of at least 1 MiB. */\n    dxfWorker?: 'auto' | boolean;\n    /** Transient model-space segments in groups of x1, y1, x2, y2. */\n    onDxfPreview?: (segments: Float64Array) => void;\n    /** Cancels cooperative file readers before they commit a document. */\n    signal?: AbortSignal;\n    /** Bounded host progress without exposing file contents. */\n    onProgress?: (progress: Readonly<KJFileReadProgress>) => void;\n}",
+          "declaration": "export interface KJFileAdapterOptions extends Record<string, unknown> {\n    format?: string;\n    version?: string | number | null;\n    adapterId?: string | null;\n    /** Auto uses a module Worker for browser DXF Blobs of at least 1 MiB. */\n    dxfWorker?: 'auto' | boolean;\n    /** Opt in on both read and write for coordinate-only changes to the original\n     * DXF 2018 text. Retains a source snapshot in memory until the document is released. */\n    dxfSourceEdits?: 'coordinates';\n    /** Opt in to a separate recovery copy for a damaged DXF 2018 import.\n     * Keeps unresolved links, supports limited coordinate edits and never rebuilds missing targets. */\n    dxfMissingReferences?: 'preserve';\n    /** Transient model-space segments in groups of x1, y1, x2, y2. */\n    onDxfPreview?: (segments: Float64Array) => void;\n    /** Cancels cooperative file readers before they commit a document. */\n    signal?: AbortSignal;\n    /** Bounded host progress without exposing file contents. */\n    onProgress?: (progress: Readonly<KJFileReadProgress>) => void;\n}",
           "source": "file-adapters.d.ts",
           "anchor": "root-interface-kjfileadapteroptions"
         },
@@ -12091,6 +12231,27 @@
           "anchor": "root-interface-kjnearestpointresult"
         },
         {
+          "name": "KJNetworkBlock",
+          "kind": "type",
+          "declaration": "export type KJNetworkBlock = Awaited<ReturnType<typeof computeAuditedAlgebraicNetwork>> & {\n    readonly sourceIds: readonly number[];\n    readonly pointBase: number;\n    readonly edgeBase: number;\n    readonly walkBase: number;\n    /** Add only to positive face indices. All local faces zero share one exterior. */\n    readonly faceBase: number;\n};",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-type-kjnetworkblock"
+        },
+        {
+          "name": "KJNetworkJoinOptions",
+          "kind": "interface",
+          "declaration": "export interface KJNetworkJoinOptions extends KJNetworkOptions {\n    /** Split along constant X or constant Y. Cuts are strictly increasing. */\n    readonly axis: 'x' | 'y';\n    readonly cuts: readonly number[];\n    /** True adds an exact midpoint to every bounded gap (at least two cuts).\n     * Adaptive adds rational fences only in overflowing slabs, including\n     * exterior slabs. Both modes construct one globally audited network. */\n    readonly refineCuts?: boolean | 'adaptive';\n    /** Extra fences allowed only with adaptive refinement. Default 64,\n     * range 0 through 4096. The result counts only actual blocks. */\n    readonly maxExtraCuts?: number;\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-interface-kjnetworkjoinoptions"
+        },
+        {
+          "name": "KJNetworkOptions",
+          "kind": "interface",
+          "declaration": "export interface KJNetworkOptions extends KJContourBackendOptions {\n    /** Initial source spans before splitting. Full circles count twice.\n     * Integer 1 through 1048576. Default 131072. Shared by all blocks.\n     * This does not increase the output or contact search budgets. */\n    readonly maxInputSpans?: number;\n    /** Maximum directed source intervals in the network, counting repeated\n     * and reversed uses separately. Integer 1 through 1048576. Default 131072.\n     * Increasing this can substantially increase memory use. The input\n     * limit, angular precision and contact search budgets are unchanged. */\n    readonly maxSubdivisions?: number;\n    /** Compact mode spends twice the fractional bits internally\n     * to choose a tighter rational within the same output budget. Default dyadic. */\n    readonly angularWitness?: 'dyadic' | 'compact';\n    /** Default support protects even unused ARC extensions. Occupied protects\n     * the input spans and their contacts throughout endpoint motion. */\n    readonly angularContacts?: 'support' | 'occupied';\n    /** Alternative decision paths after batch and local repair in occupied\n     * compact mode. Positive safe integer, or 'all' for a potentially\n     * exponential search. Default scales with input size, at most 64.\n     * Exhausting this budget with a pending branch reports\n     * precision_exhausted with contactSearch set to 'truncated' unless\n     * the optional ranked recovery succeeds. */\n    readonly maxContactBranches?: number | 'all';\n    /** 'ranked' tries joint placement for compact occupied contacts.\n     * 'adjacent' retries neighbouring dyadic sites under support policy.\n     * 'grid' also tries all ordered dyadic sites within the chord budget\n     * at the cap, in a separate audited trial. Disabled by default. */\n    readonly contactRecovery?: 'ranked' | 'adjacent' | 'grid';\n    /** Maximum output fractional bits per non-exact ARC endpoint. Starts at 96,\n     * doubling only for ambiguous comparisons. Default 6144. Exhaustion\n     * refuses the network with precision_exhausted. */\n    readonly maxAngularBits?: 96 | 192 | 384 | 768 | 1536 | 3072 | 6144 | 12288 | 24576;\n}",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-interface-kjnetworkoptions"
+        },
+        {
           "name": "KJNetworkPreview",
           "kind": "interface",
           "declaration": "export interface KJNetworkPreview {\n    readonly revision: number;\n    readonly units: string;\n    /** One ID per graph source, repeated for spans from a polyline. */\n    readonly sourceIds: readonly string[];\n    /** Outgoing polyline vertex index, or zero for a standalone curve. */\n    readonly segmentIndices: readonly number[];\n    readonly graph: KJAlgebraicNetwork;\n}",
@@ -12742,11 +12903,60 @@
           "anchor": "root-type-kjreadonlyobjectrecord"
         },
         {
+          "name": "KJRecoveryOptions",
+          "kind": "interface",
+          "declaration": "export interface KJRecoveryOptions {\n    /** A stable key unique to this host, user and drawing within the current origin. */\n    key: string;\n    delayMs?: number;\n    /** Only pass the token from a draft the user explicitly resumed. */\n    resumeToken?: string;\n    onStatus?: (state: KJRecoveryState, error?: unknown) => void;\n}",
+          "source": "drawing-recovery.d.ts",
+          "anchor": "root-interface-kjrecoveryoptions"
+        },
+        {
+          "name": "KJRecoveryState",
+          "kind": "type",
+          "declaration": "export type KJRecoveryState = 'idle' | 'pending' | 'saving' | 'saved' | 'conflict' | 'error';",
+          "source": "drawing-recovery.d.ts",
+          "anchor": "root-type-kjrecoverystate"
+        },
+        {
+          "name": "KJRegionFillResult",
+          "kind": "interface",
+          "declaration": "export interface KJRegionFillResult {\n    readonly hatchId: string;\n    readonly regionId: string;\n    readonly revisionBefore: number;\n    readonly revisionAfter: number;\n}",
+          "source": "planar-region-fill.d.ts",
+          "anchor": "root-interface-kjregionfillresult"
+        },
+        {
+          "name": "KJRegionReport",
+          "kind": "interface",
+          "declaration": "export interface KJRegionReport extends Checked {\n    readonly documentId: string;\n    readonly revision: number;\n    readonly units: string;\n    readonly regions: readonly KJDrawingRegion[];\n    readonly stats: {\n        readonly openEnds: number;\n        readonly vertices: number;\n        readonly edges: number;\n        readonly closedRegions: number;\n    };\n}",
+          "source": "planar-regions.d.ts",
+          "anchor": "root-interface-kjregionreport"
+        },
+        {
+          "name": "KJRegionRequest",
+          "kind": "interface",
+          "declaration": "export interface KJRegionRequest {\n    readonly ids?: readonly string[];\n    readonly expectedRevision: number;\n}",
+          "source": "planar-regions.d.ts",
+          "anchor": "root-interface-kjregionrequest"
+        },
+        {
+          "name": "KJRegionRing",
+          "kind": "interface",
+          "declaration": "export interface KJRegionRing {\n    readonly vertices: readonly KJRegionVertex[];\n    readonly sourceIds: readonly string[];\n    readonly area: number;\n}",
+          "source": "planar-regions.d.ts",
+          "anchor": "root-interface-kjregionring"
+        },
+        {
           "name": "KJRegionSelection",
           "kind": "interface",
           "declaration": "export interface KJRegionSelection {\n    readonly fillRule: KJRegionFillRule;\n    /** A drawing CIRCLE is counterclockwise. Polyline winding is retained. */\n    readonly ids: readonly string[];\n}",
           "source": "planar-contours.d.ts",
           "anchor": "root-interface-kjregionselection"
+        },
+        {
+          "name": "KJRegionVertex",
+          "kind": "interface",
+          "declaration": "export interface KJRegionVertex {\n    readonly x: number;\n    readonly y: number;\n    /** Signed tangent of one quarter of the sweep to the next vertex. */\n    readonly bulge: number;\n    /** Original circle [cx,cy,r] or bulge [ax,ay,bx,by,m] for boundary picks. */\n    readonly nativeArc?: readonly [number, number, number] | readonly [number, number, number, number, number];\n}",
+          "source": "planar-regions.d.ts",
+          "anchor": "root-interface-kjregionvertex"
         },
         {
           "name": "KJRegisteredCommand",
@@ -12954,7 +13164,7 @@
         {
           "name": "KJSnapOptions",
           "kind": "interface",
-          "declaration": "export interface KJSnapOptions {\n    radius?: number;\n    modes?: readonly string[];\n    entityIds?: readonly string[];\n    /** Space whose visible geometry can be used as snap references. Defaults to model space. */\n    spaceId?: string;\n    /** Last accepted construction point used by perpendicular and tangent snaps. */\n    referencePoint?: KJSnapPointInput;\n    maxIntersectionPairs?: number;\n}",
+          "declaration": "export interface KJSnapOptions {\n    radius?: number;\n    modes?: readonly string[];\n    entityIds?: readonly string[];\n    /** Exclusions win over entityIds, including both entities of an intersection. */\n    excludeEntityIds?: readonly string[];\n    /** Space whose visible geometry can be used as snap references. Defaults to model space. */\n    spaceId?: string;\n    /** Last accepted construction point used by perpendicular and tangent snaps. */\n    referencePoint?: KJSnapPointInput;\n    maxIntersectionPairs?: number;\n}",
           "source": "snapping.d.ts",
           "anchor": "root-interface-kjsnapoptions"
         },
@@ -13115,7 +13325,7 @@
         {
           "name": "KJTransaction",
           "kind": "class",
-          "declaration": "export declare class KJTransaction {\n    #private;\n    readonly label: string;\n    readonly metadata: Record<string, unknown>;\n    constructor(state: KJDocumentState, { label, metadata }?: KJTransactionOptions);\n    get operations(): KJTransactionOperation[];\n    get operationCount(): number;\n    get closed(): boolean;\n    _draft(): ReadonlyDeep<KJDocumentState>;\n    _editedObjectIds(): Iterable<string>;\n    _close(): void;\n    _revisionOperations(maxEmbeddedOperations?: number): KJTransactionOperation[];\n    _associatedDimensionIds(): readonly string[];\n    getObject(id: string): KJObjectRecord | null;\n    /** Apply one containing-space matrix to an INSERT and its attached attributes. */\n    transformEntity(id: string, matrix: AffineMatrix3Input): KJObjectRecord[];\n    createObject(spec?: KJObjectSpec): KJObjectRecord;\n    /** Internal import receipt. The adapter never receives a live draft record. */\n    _createImportedEntity(type: string, payload: KJObjectPayload, options: {\n        ownerId?: string;\n        handle?: string;\n        source: {\n            format: 'DXF';\n            scope: string;\n            entityIndex: number;\n            originalHandle: string | null;\n            arcDegrees?: readonly [number, number];\n        };\n    }): Pick<KJObjectRecord, 'id' | 'handle' | 'type'>;\n    createEntity(type: string, payload?: KJObjectPayload, options?: KJObjectSpec): KJObjectRecord;\n    updateObject(id: string, patch?: KJObjectPatch): KJObjectRecord;\n    reparentObject(id: string, ownerId: string | null): KJObjectRecord;\n    eraseObject(id: string, { hard }?: {\n        hard?: boolean;\n    }): KJObjectRecord | null;\n    restoreObject(id: string): KJObjectRecord;\n    setHeader<T>(name: string, value: T): T;\n    setSystemVariable<T>(name: string, value: T): T;\n    upsertTableRecord(tableName: KJTableName, record?: KJTableRecordInput): KJObjectRecord;\n    setCurrentTableRecord(tableName: KJTableName, id: string): KJObjectRecord;\n    removeTableRecord(tableName: KJTableName, id: string): KJObjectRecord | null;\n    setActiveLayout(id: string): KJObjectRecord;\n    createLayout(options?: KJLayoutOptions): KJObjectRecord;\n    putResource<T>(collection: KJResourceCollectionName, id: string, descriptor: T): T;\n    removeResource(collection: KJResourceCollectionName, id: string): unknown;\n    addDictionaryEntry(dictionaryId: string, key: string, targetId: string): KJObjectRecord;\n    removeDictionaryEntry(dictionaryId: string, key: string): string | string[] | undefined;\n    setXData<T>(id: string, applicationName: string, values: T): KJObjectRecord;\n    putOpaquePayload<T>(id: string, payload: T): T;\n}",
+          "declaration": "export declare class KJTransaction {\n    #private;\n    readonly label: string;\n    readonly metadata: Record<string, unknown>;\n    constructor(state: KJDocumentState, { label, metadata }?: KJTransactionOptions);\n    get operations(): KJTransactionOperation[];\n    get operationCount(): number;\n    get closed(): boolean;\n    _draft(): ReadonlyDeep<KJDocumentState>;\n    _editedObjectIds(): Iterable<string>;\n    _close(): void;\n    _revisionOperations(maxEmbeddedOperations?: number): KJTransactionOperation[];\n    _associatedDimensionIds(): readonly string[];\n    getObject(id: string): KJObjectRecord | null;\n    /** Apply one containing-space matrix to an INSERT and its attached attributes. */\n    transformEntity(id: string, matrix: AffineMatrix3Input): KJObjectRecord[];\n    createObject(spec?: KJObjectSpec): KJObjectRecord;\n    /** Internal import receipt. The adapter never receives a live draft record. */\n    _createImportedEntity(type: string, payload: KJObjectPayload, options: {\n        ownerId?: string;\n        handle?: string;\n        source: {\n            format: 'DXF';\n            scope: string;\n            entityIndex: number;\n            originalHandle: string | null;\n            arcDegrees?: readonly [number, number];\n        };\n    }): Pick<KJObjectRecord, 'id' | 'handle' | 'type'>;\n    /** Attach freshly imported children without returning or cloning a draft record for the adapter. */\n    [attachDxfAttributes](options: object, id: string, attributeIds: string[], sequenceEndId: string): void;\n    createEntity(type: string, payload?: KJObjectPayload, options?: KJObjectSpec): KJObjectRecord;\n    updateObject(id: string, patch?: KJObjectPatch): KJObjectRecord;\n    reparentObject(id: string, ownerId: string | null): KJObjectRecord;\n    eraseObject(id: string, { hard }?: {\n        hard?: boolean;\n    }): KJObjectRecord | null;\n    restoreObject(id: string): KJObjectRecord;\n    setHeader<T>(name: string, value: T): T;\n    setSystemVariable<T>(name: string, value: T): T;\n    upsertTableRecord(tableName: KJTableName, record?: KJTableRecordInput): KJObjectRecord;\n    setCurrentTableRecord(tableName: KJTableName, id: string): KJObjectRecord;\n    removeTableRecord(tableName: KJTableName, id: string): KJObjectRecord | null;\n    setActiveLayout(id: string): KJObjectRecord;\n    createLayout(options?: KJLayoutOptions): KJObjectRecord;\n    putResource<T>(collection: KJResourceCollectionName, id: string, descriptor: T): T;\n    removeResource(collection: KJResourceCollectionName, id: string): unknown;\n    addDictionaryEntry(dictionaryId: string, key: string, targetId: string): KJObjectRecord;\n    removeDictionaryEntry(dictionaryId: string, key: string): string | string[] | undefined;\n    setXData<T>(id: string, applicationName: string, values: T): KJObjectRecord;\n    putOpaquePayload<T>(id: string, payload: T): T;\n}",
           "source": "transaction.d.ts",
           "anchor": "root-class-kjtransaction"
         },
@@ -13279,6 +13489,13 @@
           "declaration": "export declare function nearestPointOnEntity2(entity: KJReadonlyObjectRecord, pointInput: KJSnapPointInput): Readonly<KJNearestPointResult>;",
           "source": "snapping.d.ts",
           "anchor": "root-function-nearestpointonentity2"
+        },
+        {
+          "name": "netArea",
+          "kind": "function",
+          "declaration": "export declare function netArea(report: KJRegionReport, id: string): number;",
+          "source": "planar-regions.d.ts",
+          "anchor": "root-function-netarea"
         },
         {
           "name": "normalize2",
@@ -13540,6 +13757,13 @@
           "anchor": "root-function-preparegeologydrawingrevision"
         },
         {
+          "name": "prepareSnapIndex",
+          "kind": "function",
+          "declaration": "export declare function prepareSnapIndex(document: KJDocument, options?: {\n    spaceId?: string;\n    signal?: AbortSignal;\n}): Promise<boolean>;",
+          "source": "snapping.d.ts",
+          "anchor": "root-function-preparesnapindex"
+        },
+        {
           "name": "prepareStructuralEdit",
           "kind": "function",
           "declaration": "export declare function prepareStructuralEdit(document: KJDocument, args: KJCommandArguments): KJPreparedStructuralEdit;",
@@ -13549,7 +13773,7 @@
         {
           "name": "previewAlgebraicNetwork",
           "kind": "function",
-          "declaration": "export declare function previewAlgebraicNetwork(document: KJDocument, input: KJNetworkSelection, options?: KJContourBackendOptions): Promise<KJNetworkPreview>;",
+          "declaration": "export declare function previewAlgebraicNetwork(document: KJDocument, input: KJNetworkSelection, options?: KJNetworkOptions): Promise<KJNetworkPreview>;",
           "source": "planar-contours.d.ts",
           "anchor": "root-function-previewalgebraicnetwork"
         },
@@ -13559,6 +13783,13 @@
           "declaration": "export declare function previewAlgebraicRegion(document: KJDocument, input: KJAlgebraicPreviewRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicPreview>;",
           "source": "planar-contours.d.ts",
           "anchor": "root-function-previewalgebraicregion"
+        },
+        {
+          "name": "previewDXFTextPatch",
+          "kind": "function",
+          "declaration": "export declare function previewDXFTextPatch(source: Uint8Array, edits: readonly KJDXFTextEdit[]): Promise<KJDXFTextPatch>;",
+          "source": "dxf-preserve.d.ts",
+          "anchor": "root-function-previewdxftextpatch"
         },
         {
           "name": "previewKJModification",
@@ -13601,6 +13832,13 @@
           "declaration": "export declare function readDesignRelations(document: KJDocument, ids?: readonly string[]): KJDesignRelationView[];",
           "source": "design-relations.d.ts",
           "anchor": "root-function-readdesignrelations"
+        },
+        {
+          "name": "readDrawingRecovery",
+          "kind": "function",
+          "declaration": "export declare function readDrawingRecovery(key: string): Promise<{\n    drawing: KJDocument;\n    token: string;\n    savedAt: string;\n} | null>;",
+          "source": "drawing-recovery.d.ts",
+          "anchor": "root-function-readdrawingrecovery"
         },
         {
           "name": "readGeologyDrawingRecipe",
@@ -13650,6 +13888,13 @@
           "declaration": "export declare function reflectionAcrossLine3(start: Point2Input, end: Point2Input): AffineMatrix3;",
           "source": "geometry/matrix3.d.ts",
           "anchor": "root-function-reflectionacrossline3"
+        },
+        {
+          "name": "regionAt",
+          "kind": "function",
+          "declaration": "export declare function regionAt(report: KJRegionReport, point: XY): KJDrawingRegion | null;",
+          "source": "planar-regions.d.ts",
+          "anchor": "root-function-regionat"
         },
         {
           "name": "registerCoreCommands",
@@ -13867,6 +14112,13 @@
           "declaration": "export declare function stableHash(value: unknown): string;",
           "source": "utils.d.ts",
           "anchor": "root-function-stablehash"
+        },
+        {
+          "name": "streamAuditedAlgebraicNetwork",
+          "kind": "function",
+          "declaration": "export declare function streamAuditedAlgebraicNetwork(input: readonly KJNetworkSource[], onBlock: (block: KJNetworkBlock) => void | PromiseLike<void>, options?: KJNetworkOptions): Promise<Readonly<{\n    blocks: number;\n    sources: number;\n    points: number;\n    edges: number;\n    walks: number;\n    faces: number;\n    uses: number;\n}>>;",
+          "source": "planar-contours.d.ts",
+          "anchor": "root-function-streamauditedalgebraicnetwork"
         },
         {
           "name": "stretchEntityPayload",
@@ -14322,7 +14574,7 @@
         {
           "name": "KJDocument",
           "kind": "class",
-          "declaration": "export declare class KJDocument {\n    #private;\n    constructor(input?: KJDocumentInput, options?: KJDocumentConstructorOptions);\n    static create(options?: KJDocumentOptions & KJDocumentConstructorOptions): KJDocument;\n    static open(input: string | KJDocumentState | KJLegacyScene | Record<string, unknown>, options?: KJDocumentConstructorOptions): KJDocument;\n    /** Assemble detached, current-schema JSON pages. Nothing is published until\n     * the complete graph, including cross-page references, passes validation. */\n    static openObjectPages(metadata: string, objectCount: number, pages: AsyncIterable<string>, signal?: AbortSignal): Promise<KJDocument>;\n    /** Take ownership of a new native session and read its validated graph once. */\n    static fromCoreSession(session: KJCoreDocumentSession, metadata: string, signal?: AbortSignal): Promise<KJDocument>;\n    /** Detached copy-on-write branch at the current revision. Shares unchanged\n     * internal records, never authority, listeners, queued work or undo history.\n     * Edits on either branch still undergo normal document validation. */\n    fork(): KJDocument;\n    get id(): string;\n    get revision(): number;\n    get schemaVersion(): number;\n    get hasAuthoritativeBackend(): boolean;\n    get history(): Readonly<KJDocumentHistory>;\n    /** Preview the actual next history snapshot without invoking or altering history. */\n    previewHistory(kind: 'undo' | 'redo', options?: KJDocumentHistoryOptions): KJDocumentHistoryPreview;\n    /** Establish an import/open baseline without changing content or audit records. Host-only. */\n    clearHistory(options?: Pick<KJDocumentHistoryOptions, 'expectedRevision'>): Promise<Readonly<KJDocumentHistory>>;\n    /** Export bounded engine snapshots for a trusted host's local session store. */\n    exportHistory(options?: KJDocumentHistoryArchiveOptions): ReadonlyDeep<KJDocumentHistoryArchive>;\n    /** Validate a local archive against current content, then install fresh history identities.\n     * No geometry, document revision or saved approval registry is restored here. */\n    restoreHistory(input: unknown, options?: Pick<KJDocumentHistoryOptions, 'expectedRevision'>): Promise<Readonly<KJDocumentHistory>>;\n    on<Name extends keyof KJDocumentEvents>(name: Name, listener: (payload: KJDocumentEvents[Name]) => void, options?: {\n        signal?: AbortSignal;\n    }): () => boolean;\n    once<Name extends keyof KJDocumentEvents>(name: Name, listener: (payload: KJDocumentEvents[Name]) => void, options?: {\n        signal?: AbortSignal;\n    }): () => boolean;\n    snapshot(): ReadonlyDeep<KJDocumentState>;\n    /** Cached per revision so rendering can resolve system variables without a full snapshot. */\n    get header(): ReadonlyDeep<KJDocumentState['header']>;\n    /** Lightweight immutable document metadata without cloning the object graph. */\n    get metadata(): ReadonlyDeep<KJDocumentMetadata>;\n    /** Object ID of the root dictionary. */\n    get namedObjectsDictionaryId(): string;\n    /** Return a detached copy of one opaque payload if present. */\n    getOpaquePayload(id: string): unknown;\n    /** Lightweight immutable layout/space registry without cloning the object graph. */\n    get spaces(): ReadonlyDeep<KJDocumentSpaces>;\n    toJSON({ includeRevisions }?: {\n        includeRevisions?: boolean;\n    }): KJDocumentState;\n    serialize({ pretty, includeRevisions }?: {\n        pretty?: boolean;\n        includeRevisions?: boolean;\n    }): string;\n    fingerprint(): string;\n    validate(): KJValidationResult;\n    /** Capture one revision. Each yielded map is detached from the live document. */\n    objectBatches(batchSize?: number, serialized?: boolean): KJCoreDocumentBatches;\n    bindAuthority(session: KJDocumentAuthority): this;\n    unbindAuthority(): boolean;\n    getObject(id: string, { includeErased }?: {\n        includeErased?: boolean;\n    }): KJReadonlyObjectRecord | null;\n    listObjects({ kind, type, ownerId, includeErased }?: KJDocumentQuery): ReadonlyArray<KJReadonlyObjectRecord>;\n    listEntities(options?: Omit<KJDocumentQuery, 'kind'>): ReadonlyArray<KJReadonlyObjectRecord>;\n    getTable(name: KJTableName | string): Readonly<KJDocumentTableView> | null;\n    getActiveLayout(): KJReadonlyObjectRecord | null;\n    transact<TResult>(label: string, work: (transaction: KJTransaction) => TResult | Promise<TResult>, options?: KJDocumentTransactionOptions): Promise<TResult>;\n    undo(options?: KJDocumentHistoryOptions): Promise<boolean>;\n    redo(options?: KJDocumentHistoryOptions): Promise<boolean>;\n}",
+          "declaration": "export declare class KJDocument {\n    #private;\n    constructor(input?: KJDocumentInput, options?: KJDocumentConstructorOptions);\n    static create(options?: KJDocumentOptions & KJDocumentConstructorOptions): KJDocument;\n    static open(input: string | KJDocumentState | KJLegacyScene | Record<string, unknown>, options?: KJDocumentConstructorOptions): KJDocument;\n    /** Assemble detached, current-schema JSON pages. Nothing is published until\n     * the complete graph, including cross-page references, passes validation. */\n    static openObjectPages(metadata: string, objectCount: number, pages: AsyncIterable<string>, signal?: AbortSignal): Promise<KJDocument>;\n    /** Take ownership of a new native session and read its validated graph once. */\n    static fromCoreSession(session: KJCoreDocumentSession, metadata: string, signal?: AbortSignal): Promise<KJDocument>;\n    /** Detached copy-on-write branch at the current revision. Shares unchanged\n     * internal records, never authority, listeners, queued work or undo history.\n     * Edits on either branch still undergo normal document validation. */\n    fork(): KJDocument;\n    /** True only for the exact same immutable revision, e.g. a fresh fork. */\n    sharesStateWith(other: KJDocument): boolean;\n    /** Candidate changes by record identity, in target order then removals.\n     * A copied record may have identical content. Includes erased records. */\n    changedRecordIds(other: KJDocument): readonly string[];\n    /** Changed non-object sections, excluding revision bookkeeping. */\n    changedSections(other: KJDocument): string[];\n    get id(): string;\n    get revision(): number;\n    get schemaVersion(): number;\n    get hasAuthoritativeBackend(): boolean;\n    get history(): Readonly<KJDocumentHistory>;\n    /** Preview the actual next history snapshot without invoking or altering history. */\n    previewHistory(kind: 'undo' | 'redo', options?: KJDocumentHistoryOptions): KJDocumentHistoryPreview;\n    /** Establish an import/open baseline without changing content or audit records. Host-only. */\n    clearHistory(options?: Pick<KJDocumentHistoryOptions, 'expectedRevision'>): Promise<Readonly<KJDocumentHistory>>;\n    /** Export bounded engine snapshots for a trusted host's local session store. */\n    exportHistory(options?: KJDocumentHistoryArchiveOptions): ReadonlyDeep<KJDocumentHistoryArchive>;\n    /** Validate a local archive against current content, then install fresh history identities.\n     * No geometry, document revision or saved approval registry is restored here. */\n    restoreHistory(input: unknown, options?: Pick<KJDocumentHistoryOptions, 'expectedRevision'>): Promise<Readonly<KJDocumentHistory>>;\n    on<Name extends keyof KJDocumentEvents>(name: Name, listener: (payload: KJDocumentEvents[Name]) => void, options?: {\n        signal?: AbortSignal;\n    }): () => boolean;\n    once<Name extends keyof KJDocumentEvents>(name: Name, listener: (payload: KJDocumentEvents[Name]) => void, options?: {\n        signal?: AbortSignal;\n    }): () => boolean;\n    snapshot(): ReadonlyDeep<KJDocumentState>;\n    /** Cached per revision so rendering can resolve system variables without a full snapshot. */\n    get header(): ReadonlyDeep<KJDocumentState['header']>;\n    /** Lightweight immutable document metadata without cloning the object graph. */\n    get metadata(): ReadonlyDeep<KJDocumentMetadata>;\n    /** Object ID of the root dictionary. */\n    get namedObjectsDictionaryId(): string;\n    /** Test opaque payload names without cloning their values or the drawing. */\n    hasOpaquePayloadPrefix(prefix: string): boolean;\n    /** Return a detached copy of one opaque payload if present. */\n    getOpaquePayload(id: string): unknown;\n    /** Lightweight immutable layout/space registry without cloning the object graph. */\n    get spaces(): ReadonlyDeep<KJDocumentSpaces>;\n    toJSON({ includeRevisions }?: {\n        includeRevisions?: boolean;\n    }): KJDocumentState;\n    serialize({ pretty, includeRevisions }?: {\n        pretty?: boolean;\n        includeRevisions?: boolean;\n    }): string;\n    fingerprint(): string;\n    /** SHA-256 of the complete canonical document, including revisions.\n     * Cached only for this immutable state. Reject a concurrent replacement. */\n    contentDigest(): Promise<string>;\n    validate(): KJValidationResult;\n    /** Capture one revision. Each yielded map is detached from the live document. */\n    objectBatches(batchSize?: number, serialized?: boolean): KJCoreDocumentBatches;\n    bindAuthority(session: KJDocumentAuthority): this;\n    unbindAuthority(): boolean;\n    getObject(id: string, { includeErased }?: {\n        includeErased?: boolean;\n    }): KJReadonlyObjectRecord | null;\n    listObjects({ kind, type, ownerId, includeErased }?: KJDocumentQuery): ReadonlyArray<KJReadonlyObjectRecord>;\n    listEntities(options?: Omit<KJDocumentQuery, 'kind'>): ReadonlyArray<KJReadonlyObjectRecord>;\n    getTable(name: KJTableName | string): Readonly<KJDocumentTableView> | null;\n    getActiveLayout(): KJReadonlyObjectRecord | null;\n    transact<TResult>(label: string, work: (transaction: KJTransaction) => TResult | Promise<TResult>, options?: KJDocumentTransactionOptions): Promise<TResult>;\n    undo(options?: KJDocumentHistoryOptions): Promise<boolean>;\n    redo(options?: KJDocumentHistoryOptions): Promise<boolean>;\n}",
           "source": "document.d.ts",
           "anchor": "document-class-kjdocument"
         },
@@ -14808,7 +15060,7 @@
         {
           "name": "KJFileAdapterOptions",
           "kind": "interface",
-          "declaration": "export interface KJFileAdapterOptions extends Record<string, unknown> {\n    format?: string;\n    version?: string | number | null;\n    adapterId?: string | null;\n    /** Auto uses a module Worker for browser DXF Blobs of at least 1 MiB. */\n    dxfWorker?: 'auto' | boolean;\n    /** Transient model-space segments in groups of x1, y1, x2, y2. */\n    onDxfPreview?: (segments: Float64Array) => void;\n    /** Cancels cooperative file readers before they commit a document. */\n    signal?: AbortSignal;\n    /** Bounded host progress without exposing file contents. */\n    onProgress?: (progress: Readonly<KJFileReadProgress>) => void;\n}",
+          "declaration": "export interface KJFileAdapterOptions extends Record<string, unknown> {\n    format?: string;\n    version?: string | number | null;\n    adapterId?: string | null;\n    /** Auto uses a module Worker for browser DXF Blobs of at least 1 MiB. */\n    dxfWorker?: 'auto' | boolean;\n    /** Opt in on both read and write for coordinate-only changes to the original\n     * DXF 2018 text. Retains a source snapshot in memory until the document is released. */\n    dxfSourceEdits?: 'coordinates';\n    /** Opt in to a separate recovery copy for a damaged DXF 2018 import.\n     * Keeps unresolved links, supports limited coordinate edits and never rebuilds missing targets. */\n    dxfMissingReferences?: 'preserve';\n    /** Transient model-space segments in groups of x1, y1, x2, y2. */\n    onDxfPreview?: (segments: Float64Array) => void;\n    /** Cancels cooperative file readers before they commit a document. */\n    signal?: AbortSignal;\n    /** Bounded host progress without exposing file contents. */\n    onProgress?: (progress: Readonly<KJFileReadProgress>) => void;\n}",
           "source": "file-adapters.d.ts",
           "anchor": "file-interface-kjfileadapteroptions"
         },
@@ -16888,7 +17140,7 @@
         {
           "name": "KJSnapOptions",
           "kind": "interface",
-          "declaration": "export interface KJSnapOptions {\n    radius?: number;\n    modes?: readonly string[];\n    entityIds?: readonly string[];\n    /** Space whose visible geometry can be used as snap references. Defaults to model space. */\n    spaceId?: string;\n    /** Last accepted construction point used by perpendicular and tangent snaps. */\n    referencePoint?: KJSnapPointInput;\n    maxIntersectionPairs?: number;\n}",
+          "declaration": "export interface KJSnapOptions {\n    radius?: number;\n    modes?: readonly string[];\n    entityIds?: readonly string[];\n    /** Exclusions win over entityIds, including both entities of an intersection. */\n    excludeEntityIds?: readonly string[];\n    /** Space whose visible geometry can be used as snap references. Defaults to model space. */\n    spaceId?: string;\n    /** Last accepted construction point used by perpendicular and tangent snaps. */\n    referencePoint?: KJSnapPointInput;\n    maxIntersectionPairs?: number;\n}",
           "source": "snapping.d.ts",
           "anchor": "snapping-interface-kjsnapoptions"
         },
@@ -16912,6 +17164,13 @@
           "declaration": "export declare function nearestPointOnEntity2(entity: KJReadonlyObjectRecord, pointInput: KJSnapPointInput): Readonly<KJNearestPointResult>;",
           "source": "snapping.d.ts",
           "anchor": "snapping-function-nearestpointonentity2"
+        },
+        {
+          "name": "prepareSnapIndex",
+          "kind": "function",
+          "declaration": "export declare function prepareSnapIndex(document: KJDocument, options?: {\n    spaceId?: string;\n    signal?: AbortSignal;\n}): Promise<boolean>;",
+          "source": "snapping.d.ts",
+          "anchor": "snapping-function-preparesnapindex"
         }
       ]
     },
@@ -16966,7 +17225,7 @@
         {
           "name": "KJCanvasRenderer",
           "kind": "class",
-          "declaration": "export declare class KJCanvasRenderer {\n    #private;\n    readonly canvas: HTMLCanvasElement;\n    readonly context: CanvasRenderingContext2D;\n    readonly camera: KJCanvasCamera;\n    constructor(canvas: HTMLCanvasElement, options?: KJCanvasRendererOptions);\n    get document(): KJDocument | null;\n    get spaceId(): string | null;\n    get theme(): KJCanvasTheme;\n    get grid(): boolean;\n    get selection(): readonly string[];\n    get report(): Readonly<KJCanvasRenderReport>;\n    /** Prepare the default spatial index without changing the displayed drawing.\n     * Attach with setDocument when ready. A changed revision or space invalidates it. */\n    prepareDocument(document: KJDocument, options?: {\n        spaceId?: string | null;\n        signal?: AbortSignal;\n    }): Promise<void>;\n    /** Optionally fit the incoming drawing before painting the first frame. */\n    setDocument(document: KJDocument | null, options?: {\n        fit?: boolean;\n        spaceId?: string | null;\n    }): this;\n    setTheme(theme: KJCanvasTheme): this;\n    setGrid(enabled: boolean): this;\n    setBackground(background: string | null): this;\n    setSelection(ids?: readonly string[]): this;\n    setSpace(spaceId: string | null): this;\n    setSceneProvider(provider: KJCanvasSceneProvider | null): this;\n    resize(width?: number, height?: number): this;\n    worldToScreen(input: Point2): Point2;\n    screenToWorld(input: Point2): Point2;\n    panBy(screenDx: number, screenDy: number): this;\n    zoomAt(factor: number, screenPoint?: Point2, options?: {\n        render?: boolean;\n    }): this;\n    fit(): this;\n    hitTest(screenPoint: Point2, tolerancePixels?: number, options?: KJCanvasSelectionOptions): KJCanvasHit | null;\n    /** Screen-coordinate box query. Left to right defaults to window; right to left to crossing. */\n    selectBox(first: Point2, second: Point2, options?: KJCanvasBoxSelectionOptions): readonly string[];\n    selectFence(points: readonly Point2[], options?: KJCanvasSelectionOptions): readonly string[];\n    selectAll(options?: KJCanvasSelectionOptions): readonly string[];\n    /** Returns editable model-space handles without changing selection or document history. */\n    getGrips(ids?: readonly string[]): readonly KJEntityGrip[];\n    hitGrip(screenPoint: Point2, tolerancePixels?: number): KJEntityGrip | null;\n    /** Optional handle overlay; render() clears it, leaving inspect/read-only hosts in control. */\n    drawGrips(hoverId?: string): this;\n    render(): Readonly<KJCanvasRenderReport>;\n    drawPreview(entities: readonly KJCanvasPreviewEntity[], color?: string, offset?: Point2, resources?: readonly KJCanvasPreviewResource[]): this;\n    dispose(): void;\n}",
+          "declaration": "export declare class KJCanvasRenderer {\n    #private;\n    readonly canvas: HTMLCanvasElement;\n    readonly context: CanvasRenderingContext2D;\n    readonly camera: KJCanvasCamera;\n    constructor(canvas: HTMLCanvasElement, options?: KJCanvasRendererOptions);\n    get document(): KJDocument | null;\n    get spaceId(): string | null;\n    get theme(): KJCanvasTheme;\n    get grid(): boolean;\n    get selection(): readonly string[];\n    get report(): Readonly<KJCanvasRenderReport>;\n    /** Prepare the default spatial index without changing the displayed drawing.\n     * Attach with setDocument when ready. A changed revision or space invalidates it. */\n    prepareDocument(document: KJDocument, options?: {\n        spaceId?: string | null;\n        signal?: AbortSignal;\n    }): Promise<void>;\n    /** Optionally fit the incoming drawing before painting the first frame. */\n    setDocument(document: KJDocument | null, options?: {\n        fit?: boolean;\n        spaceId?: string | null;\n    }): this;\n    setTheme(theme: KJCanvasTheme): this;\n    setGrid(enabled: boolean): this;\n    setBackground(background: string | null): this;\n    setSelection(ids?: readonly string[]): this;\n    setSpace(spaceId: string | null): this;\n    setSceneProvider(provider: KJCanvasSceneProvider | null): this;\n    resize(width?: number, height?: number): this;\n    /** For automatic layout notifications. Use render() or resize() to force\n     * a repaint after drawing directly on the host canvas. */\n    resizeIfNeeded(width?: number, height?: number): this;\n    worldToScreen(input: Point2): Point2;\n    screenToWorld(input: Point2): Point2;\n    panBy(screenDx: number, screenDy: number, options?: {\n        render?: boolean;\n    }): this;\n    zoomAt(factor: number, screenPoint?: Point2, options?: {\n        render?: boolean;\n    }): this;\n    fit(): this;\n    hitTest(screenPoint: Point2, tolerancePixels?: number, options?: KJCanvasSelectionOptions): KJCanvasHit | null;\n    /** Screen-coordinate box query. Left to right defaults to window; right to left to crossing. */\n    selectBox(first: Point2, second: Point2, options?: KJCanvasBoxSelectionOptions): readonly string[];\n    selectFence(points: readonly Point2[], options?: KJCanvasSelectionOptions): readonly string[];\n    selectAll(options?: KJCanvasSelectionOptions): readonly string[];\n    /** Returns editable model-space handles without changing selection or document history. */\n    getGrips(ids?: readonly string[]): readonly KJEntityGrip[];\n    hitGrip(screenPoint: Point2, tolerancePixels?: number): KJEntityGrip | null;\n    /** Optional handle overlay; render() clears it, leaving inspect/read-only hosts in control. */\n    drawGrips(hoverId?: string): this;\n    render(): Readonly<KJCanvasRenderReport>;\n    /** Paint temporary geometry. An optional overlay uses the same camera and\n     * backing dimensions as the scene. Its owner clears it between frames. */\n    drawPreview(entities: readonly KJCanvasPreviewEntity[], color?: string, offset?: Point2, resources?: readonly KJCanvasPreviewResource[], overlay?: CanvasRenderingContext2D): this;\n    dispose(): void;\n    /** Whether the current scene can supply conservative snap candidates. */\n    canSnapScene(document: KJDocument, spaceId: string): boolean;\n    /** Broad phase only. A null result requires the independent SDK path. */\n    snapCandidates(document: KJDocument, spaceId: string, bounds: Bounds2): readonly KJReadonlyObjectRecord[] | null;\n}",
           "source": "canvas-renderer.d.ts",
           "anchor": "renderer-canvas-class-kjcanvasrenderer"
         },
@@ -17058,7 +17317,7 @@
         {
           "name": "KJDrawWorkbenchOptions",
           "kind": "interface",
-          "declaration": "export interface KJDrawWorkbenchOptions {\n    sdk?: KJDrawSDK;\n    document?: KJDocument | 'blank' | 'sample' | null;\n    locale?: KJWorkbenchLocale;\n    theme?: KJWorkbenchTheme;\n    readonly?: boolean;\n    grid?: boolean;\n    showLayers?: boolean;\n    showInspector?: boolean;\n    toolbar?: boolean;\n    layout?: KJWorkbenchLayout;\n    title?: string;\n    /** Browser-side ceiling checked before a selected file is read into memory. */\n    maxFileBytes?: number;\n    onChange?: (event: KJDrawWorkbenchChange) => void;\n    onError?: (error: unknown) => void;\n}",
+          "declaration": "export interface KJDrawWorkbenchOptions {\n    sdk?: KJDrawSDK;\n    document?: KJDocument | 'blank' | 'sample' | null;\n    locale?: KJWorkbenchLocale;\n    theme?: KJWorkbenchTheme;\n    readonly?: boolean;\n    grid?: boolean;\n    showLayers?: boolean;\n    showInspector?: boolean;\n    toolbar?: boolean;\n    layout?: KJWorkbenchLayout;\n    title?: string;\n    /** Browser-side ceiling checked before a selected file is read into memory. */\n    maxFileBytes?: number;\n    /** Opt into a request from the built-in file picker. Only true allows one\n     * larger DXF read. The host byte ceiling and document authority still apply. */\n    confirmLargeDxf?: (request: Readonly<{\n        fileName: string;\n        bytes: number;\n        reason: 'size' | 'entity' | 'tag';\n        signal: AbortSignal;\n    }>) => boolean | Promise<boolean>;\n    onChange?: (event: KJDrawWorkbenchChange) => void;\n    onError?: (error: unknown) => void;\n}",
           "source": "workbench.d.ts",
           "anchor": "workbench-interface-kjdrawworkbenchoptions"
         },
@@ -17072,7 +17331,7 @@
         {
           "name": "KJWorkbenchOpenOptions",
           "kind": "interface",
-          "declaration": "export interface KJWorkbenchOpenOptions extends KJFileAdapterOptions {\n    fileName?: string;\n}",
+          "declaration": "export interface KJWorkbenchOpenOptions extends KJFileAdapterOptions {\n    fileName?: string;\n    /** Authorize this DXF read only (64 MiB, 1M entities, 8M tags). Requires\n     * a module Worker by default. Explicit lower limits still apply. The SDK\n     * releases this import when its last editor switches or is disposed. */\n    largeDxf?: boolean;\n}",
           "source": "workbench.d.ts",
           "anchor": "workbench-interface-kjworkbenchopenoptions"
         },

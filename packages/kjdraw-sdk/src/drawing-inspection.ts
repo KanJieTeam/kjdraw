@@ -1,7 +1,10 @@
 import type { KJDocument } from './document.js'
+import { inspectRegions } from './drawing-region-client.js'
+import { regionAt, type KJRegionReport as RegionReport, type KJRegionRing } from './planar-regions.js'
+import { fillRegion } from './planar-region-fill.js'
 import { auditDrawing, verifyDrawingDXF } from './drawing-review.js'
 import {
-  previewAlgebraicNetwork, previewPlanarContourEdit,
+  previewPlanarContourEdit,
   type KJContourBackendOptions, type KJPlanarContourEditRequest,
   type KJPlanarContourOperation, type KJPlanarContourResult,
 } from './planar-contours.js'
@@ -9,7 +12,8 @@ import {
 export type KJInspectionView = 'network' | 'contours' | 'audit' | 'dxf'
 
 /** Host bindings are sampled again before showing a result or committing it.
- * Omit apply for inspection only. Bind writes to the supplied revision and digest. */
+ * Omit apply for inspection only. Writable hosts enable local region fills
+ * and supply the contour callback bound to the revision and geometry digest. */
 export interface KJDrawingInspectionOptions {
   root: HTMLElement
   getDocument: () => KJDocument | null
@@ -20,6 +24,9 @@ export interface KJDrawingInspectionOptions {
   operation?: KJPlanarContourOperation
   /** Start the displayed check on open. Applying contours always requires confirmation. */
   preview?: boolean
+  /** Auto at 64 selected entities or estimated vertices. True requires a
+   * module worker. False always computes on the host thread. */
+  regionWorker?: boolean
   backend?: KJContourBackendOptions
   signal?: AbortSignal
   apply?: (request: KJPlanarContourEditRequest) => Promise<unknown>
@@ -28,12 +35,15 @@ export interface KJDrawingInspectionOptions {
 const panelCss = `
 dialog.kj-inspect {
   --ki-bg:#fff;--ki-text:#152439;--ki-sub:#53657d;--ki-line:#d8e0eb;--ki-soft:#f3f6fb;--ki-accent:#215fe2;--ki-danger:#a63324;
-  color-scheme:light;position:fixed;inset:0;margin:auto;padding:0;width:min(580px,94vw);max-width:94vw;
-  max-height:90vh;max-height:90dvh;overflow:auto;border:1px solid var(--ki-line);border-radius:12px;
-  background:var(--ki-bg);color:var(--ki-text);font:14px/1.5 system-ui,sans-serif;text-align:left;
+  color-scheme:light;box-sizing:border-box;position:fixed;inset:0;margin:auto;padding:0;width:min(580px,94vw);max-width:94vw;
+  min-width:0;min-height:0;height:auto;max-height:90vh;max-height:90dvh;overflow:auto;overscroll-behavior:contain;border:1px solid var(--ki-line);border-radius:12px;
+  background:var(--ki-bg);color:var(--ki-text);font:14px/1.5 system-ui,sans-serif;text-align:left;letter-spacing:normal;text-transform:none;white-space:normal;
   box-shadow:0 16px 64px #08193433;
 }
-dialog.kj-inspect[open]{display:block}
+dialog.kj-inspect[open]{display:flex;flex-direction:column}
+dialog.kj-inspect > :is(.ki-top,.ki-tabs,.ki-bottom){flex:none}
+dialog.kj-inspect .ki-body{min-height:0;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
+dialog.kj-inspect .ki-selection{display:none}
 dialog.kj-inspect[data-mode=dark]{--ki-bg:#162133;--ki-text:#edf3ff;--ki-sub:#b4c1d4;--ki-line:#39495e;--ki-soft:#202e43;--ki-accent:#90b7ff;--ki-danger:#ffa99a;color-scheme:dark}
 dialog.kj-inspect::backdrop{background:rgb(5 17 36 / 38%)}
 dialog.kj-inspect *{box-sizing:border-box}
@@ -43,7 +53,7 @@ dialog.kj-inspect .ki-top{justify-content:space-between;padding-bottom:12px}
 dialog.kj-inspect strong{font-size:17px;font-weight:600}
 dialog.kj-inspect .ki-sub{color:var(--ki-sub);font-size:13px;line-height:1.6;overflow-wrap:anywhere}
 dialog.kj-inspect .ki-tabs{display:flex;overflow-x:auto;border-bottom:1px solid var(--ki-line);padding:0 14px}
-dialog.kj-inspect :is(button,select,input){display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:0;min-height:36px;height:auto;width:auto;padding:7px 12px;border:1px solid var(--ki-line);border-radius:6px;background:var(--ki-bg);color:var(--ki-text);font:inherit;line-height:1.35}
+dialog.kj-inspect :is(button,select,input){display:inline-flex;align-items:center;justify-content:center;gap:5px;position:static;margin:0;min-width:0;max-width:100%;min-height:36px;height:auto;width:auto;padding:7px 12px;border:1px solid var(--ki-line);border-radius:6px;background:var(--ki-bg);color:var(--ki-text);font:inherit;line-height:1.35;letter-spacing:normal;text-transform:none}
 dialog.kj-inspect button{cursor:pointer;white-space:nowrap}
 dialog.kj-inspect .ki-tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--ki-sub);min-width:max-content;padding:10px}
 dialog.kj-inspect .ki-tabs button[aria-pressed=true]{color:var(--ki-accent);border-bottom-color:currentColor}
@@ -62,10 +72,40 @@ dialog.kj-inspect .ki-stat{flex:1;min-width:70px;font-size:12px;color:var(--ki-s
 dialog.kj-inspect .ki-stat:last-child{flex:1.6}
 dialog.kj-inspect .ki-stat b{display:block;color:var(--ki-text);font:600 21px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
 dialog.kj-inspect .ki-bottom{justify-content:flex-end;border-top:1px solid var(--ki-line);padding:14px 22px}
-dialog.kj-inspect .ki-result svg{display:block;width:100%;height:168px;background:var(--ki-soft);color:var(--ki-accent);border-radius:8px;margin-bottom:12px}
+dialog.kj-inspect .ki-result svg{display:block;position:static;width:100%;max-width:none;height:168px;max-height:none;background:var(--ki-soft);color:var(--ki-accent);border-radius:8px;margin-bottom:12px}
+dialog.kj-inspect svg path{fill:currentColor;stroke:currentColor;fill-rule:evenodd;vector-effect:non-scaling-stroke}
+dialog.kj-inspect svg.ki-map{cursor:crosshair}
+dialog.kj-inspect .ki-map path{fill-opacity:.025;stroke:var(--ki-sub);stroke-width:1.25}
+dialog.kj-inspect .ki-map path[data-selected=true]{fill-opacity:.24;stroke:currentColor;stroke-width:2}
+dialog.kj-inspect select.ki-region{display:block;width:100%;text-overflow:ellipsis;margin:6px 0}
 dialog.kj-inspect ol{padding-left:20px;max-height:180px;overflow:auto}
 dialog.kj-inspect li{margin-bottom:5px}
-@media(max-width:500px){dialog.kj-inspect .ki-stat b{font-size:17px}dialog.kj-inspect .ki-stat{min-width:56px}dialog.kj-inspect .ki-stat:last-child{flex:2.3;min-width:132px}dialog.kj-inspect .ki-box{padding:14px}dialog.kj-inspect .ki-tabs{padding:0 6px}dialog.kj-inspect .ki-tabs button{padding:9px 6px;font-size:13px}}
+@media(max-width:500px){
+  dialog.kj-inspect .ki-stat b{font-size:17px}
+  dialog.kj-inspect .ki-stat{min-width:56px}
+  dialog.kj-inspect .ki-stat:last-child{flex:2.3;min-width:132px}
+  dialog.kj-inspect .ki-stats-4{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px}
+  dialog.kj-inspect .ki-stats-4 .ki-stat{min-width:0}
+  dialog.kj-inspect .ki-box{padding:12px 14px}
+  dialog.kj-inspect .ki-bottom{padding:10px;gap:6px}
+  dialog.kj-inspect .ki-bottom button{padding:8px;font-size:13px}
+  dialog.kj-inspect .ki-selection:not(:empty){display:block}
+  dialog.kj-inspect .ki-tabs{padding:0 6px}
+  dialog.kj-inspect .ki-tabs button{padding:9px 6px;font-size:13px}
+}
+@media(max-width:400px){
+  dialog.kj-inspect .ki-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  dialog.kj-inspect .ki-tabs button{min-width:0;white-space:normal;padding:6px}
+}
+@media(max-height:440px){
+  dialog.kj-inspect{max-height:96vh;max-height:96dvh}
+  dialog.kj-inspect .ki-box,dialog.kj-inspect .ki-bottom{padding:6px 12px}
+  dialog.kj-inspect .ki-tabs button{padding-block:5px}
+  dialog.kj-inspect .ki-result svg{height:120px}
+}
+@media(max-height:280px){
+  dialog.kj-inspect .ki-body{flex:none;overflow:visible}
+}
 `
 
 
@@ -88,45 +128,53 @@ function attachStyle(root: HTMLElement, dialog: HTMLDialogElement) {
   }
 }
 
-// Keep the preview in a local frame. One path preserves holes. The SVG
-// describes only the display and is never read back as CAD geometry.
-function contourImage(dom: Document, rings: readonly KJPlanarContourResult[], label: string) {
+type PreviewRing = Pick<KJPlanarContourResult, 'vertices'> | KJRegionRing
+
+// Use a common local frame and a separate even-odd path for each cell.
+// Clicks go back to the analytic classifier, never to the SVG fill mask.
+function contourImage(dom: Document, groups: readonly (readonly PreviewRing[])[], label: string) {
   const ns = 'http://www.w3.org/2000/svg'
-  const svg = dom.createElementNS(ns, 'svg'), path = dom.createElementNS(ns, 'path')
-  const [ox, oy] = rings[0]!.vertices[0]!.point
+  const svg = dom.createElementNS(ns, 'svg')
+  const xy = (v: PreviewRing['vertices'][number]) => 'point' in v ? v.point : [v.x, v.y] as const
+  const [ox, oy] = xy(groups[0]![0]!.vertices[0]!)
   let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity
-  const commands: string[] = []
-  for (const { vertices } of rings) {
-    for (const [index, { point: a, bulge = 0 }] of vertices.entries()) {
-      const b = vertices[(index + 1) % vertices.length]!.point
-      const x = a[0] - ox, y = oy - a[1], u = b[0] - ox, v = oy - b[1]
-      if (index === 0) commands.push('M', String(x), String(y))
-      const k = Math.abs(bulge)
-      const radius = k ? Math.hypot(u - x, v - y) * (k + 1 / k) / 4 : 0
-      const dx = k > 1 ? 2 * radius : Math.abs(v - y) * k / 2
-      const dy = k > 1 ? 2 * radius : Math.abs(u - x) * k / 2
-      left = Math.min(left, Math.min(x, u) - dx)
-      right = Math.max(right, Math.max(x, u) + dx)
-      bottom = Math.min(bottom, Math.min(y, v) - dy)
-      top = Math.max(top, Math.max(y, v) + dy)
-      commands.push(radius ? 'A ' + [radius, radius, 0, Number(k > 1), Number(bulge < 0)].join(' ') : 'L', String(u), String(v))
+  const paths = groups.map(rings => {
+    const path = dom.createElementNS(ns, 'path')
+    const commands: string[] = []
+    for (const { vertices } of rings) {
+      for (const [index, vertex] of vertices.entries()) {
+        const { bulge = 0 } = vertex
+        const a = xy(vertex), b = xy(vertices[(index + 1) % vertices.length]!)
+        const x = a[0] - ox, y = oy - a[1], u = b[0] - ox, v = oy - b[1]
+        if (index === 0) commands.push('M', String(x), String(y))
+        const k = Math.abs(bulge)
+        const radius = k ? Math.hypot(u - x, v - y) * (k + 1 / k) / 4 : 0
+        const dx = k > 1 ? 2 * radius : Math.abs(v - y) * k / 2
+        const dy = k > 1 ? 2 * radius : Math.abs(u - x) * k / 2
+        left = Math.min(left, Math.min(x, u) - dx)
+        right = Math.max(right, Math.max(x, u) + dx)
+        bottom = Math.min(bottom, Math.min(y, v) - dy)
+        top = Math.max(top, Math.max(y, v) + dy)
+        commands.push(radius ? 'A ' + [radius, radius, 0, Number(k > 1), Number(bulge < 0)].join(' ') : 'L', String(u), String(v))
+      }
+      commands.push('Z')
     }
-    commands.push('Z')
-  }
+    path.setAttribute('d', commands.join(' '))
+    path.setAttribute('fill-rule', 'evenodd')
+    path.setAttribute('fill', 'currentColor')
+    path.setAttribute('fill-opacity', '0.14')
+    path.setAttribute('stroke', 'currentColor')
+    path.setAttribute('stroke-width', '1.7')
+    path.setAttribute('vector-effect', 'non-scaling-stroke')
+    svg.append(path)
+    return path
+  })
   const pad = Math.max(right - left, top - bottom) * .085
   if (!Number.isFinite(pad) || pad <= 0) throw new Error(label)
   svg.setAttribute('viewBox', [left - pad, bottom - pad, right - left + 2 * pad, top - bottom + 2 * pad].join(' '))
   svg.setAttribute('role', 'img')
   svg.setAttribute('aria-label', label)
-  path.setAttribute('d', commands.join(' '))
-  path.setAttribute('fill-rule', 'evenodd')
-  path.setAttribute('fill', 'currentColor')
-  path.setAttribute('fill-opacity', '0.14')
-  path.setAttribute('stroke', 'currentColor')
-  path.setAttribute('stroke-width', '1.7')
-  path.setAttribute('vector-effect', 'non-scaling-stroke')
-  svg.append(path)
-  return svg
+  return { svg, paths, ox, oy }
 }
 
 /** Open a local drawing inspector in a host element. The caller owns the
@@ -165,7 +213,7 @@ export function openDrawingInspection(options: KJDrawingInspectionOptions): HTML
   dialog.setAttribute('aria-label', title)
   const head = node('div', '', 'ki-box ki-row ki-top')
   head.append(node('strong', title), node('span', t(ids.length + ' selected', '已选 ' + ids.length + ' 项') + ' · REV ' + revision, 'ki-sub'))
-  const tabs = node('div', '', 'ki-tabs'), body = node('div', '', 'ki-box')
+  const tabs = node('div', '', 'ki-tabs'), body = node('div', '', 'ki-box ki-body')
   const hint = node('div', '', 'ki-sub')
   const controls = node('div', '', 'ki-controls ki-row')
   const result = node('div', '', 'ki-result')
@@ -174,8 +222,11 @@ export function openDrawingInspection(options: KJDrawingInspectionOptions): HTML
   const foot = node('div', '', 'ki-row ki-bottom')
   const close = button(t('Close', '关闭'), () => dialog.close(), 'close')
   const run = button('', () => void calculate(), 'run')
+  let pending: AbortController | undefined
+  const cancel = button(t('Cancel analysis', '取消分析'), () => pending?.abort(), 'cancel')
   const add = button(t('Create contours', '生成轮廓'), () => void commit(), 'apply')
-  add.className = 'ki-primary'
+  const fill = button(t('Fill region', '填充区域'), () => void commitFill(), 'fill')
+  fill.className = add.className = 'ki-primary'
   const operation = node('select')
   operation.setAttribute('aria-label', t('Contour operation', '轮廓运算类型'))
   for (const [value, label] of Object.entries({
@@ -194,6 +245,7 @@ export function openDrawingInspection(options: KJDrawingInspectionOptions): HTML
   const reverse = button(t('Swap order', '交换顺序'), () => { reversed = !reversed; reset() }, 'reverse')
   let reversed = false, view = options.view ?? (ids.length ? 'network' : 'audit')
   let approved: KJPlanarContourEditRequest | undefined
+  let selected: { report: RegionReport; id: string } | undefined
   let busy = false, writing = false
   const current = () => {
     if (doc !== getDocument() || doc.revision !== revision) return false
@@ -212,12 +264,16 @@ export function openDrawingInspection(options: KJDrawingInspectionOptions): HTML
     result.replaceChildren()
     result.dataset.error = 'false'
     approved = undefined
+    selected = undefined
+    fill.remove()
     add.remove()
     run.className = 'ki-primary'
   }
   function reset() {
     clear()
+    const focused = controls.querySelector<HTMLElement>(':focus')
     controls.replaceChildren()
+    body.scrollTop = 0
     hint.textContent = {
       network: t('Select lines, arcs, circles or 2D polylines in one space. Open gaps stay open.', '请在同一空间选择直线、圆弧、圆或二维多段线。开口不会自动闭合。'),
       contours: t('Use closed lightweight polylines or circles with matching styles and explicit units.', '请选择样式一致的闭合轻量多段线或圆，并确保图纸已设置单位。'),
@@ -239,10 +295,11 @@ export function openDrawingInspection(options: KJDrawingInspectionOptions): HTML
         controls.append(node('span', '#' + a + ' − #' + b), reverse)
       }
     }
+    if (focused && controls.contains(focused)) focused.focus()
     for (const tab of tabs.querySelectorAll('button')) tab.setAttribute('aria-pressed', String(tab.dataset.inspection === view))
   }
   function stats(values: [string, number | string][]) {
-    const row = node('div', '', 'ki-row')
+    const row = node('div', '', values.length === 4 ? 'ki-row ki-stats-4' : 'ki-row')
     for (const [name, value] of values) {
       const cell = node('div', name, 'ki-stat')
       cell.append(node('b', String(value)))
@@ -263,24 +320,131 @@ export function openDrawingInspection(options: KJDrawingInspectionOptions): HTML
     result.dataset.error = 'true'
     result.textContent = error instanceof Error ? error.message : String(error)
   }
+  function networkStats({ closedRegions, openEnds, vertices, edges }: RegionReport['stats']) {
+    stats([[t('Closed regions', '闭合区域'), closedRegions], [t('Open ends', '开放端点'), openEnds],
+      [t('Vertices', '顶点'), vertices], [t('Edges', '边'), edges]])
+  }
+  function showRegions(report: RegionReport) {
+    const { regions } = report
+    if (!regions.length) return
+    const { svg, paths, ox, oy } = contourImage(dom, regions.map(r => [r.outer, ...r.holes]), t('Region preview', '区域预览'))
+    svg.classList.add('ki-map')
+    const list = node('select', '', 'ki-region')
+    list.dataset.inspection = 'region'
+    list.setAttribute('aria-label', t('Region, net area and holes', '区域、净面积及孔洞'))
+    for (const [i, region] of regions.entries()) {
+      const n = region.holes.length
+      const area = Number(region.netArea.toPrecision(8)) + ' ' + unitLabel + '²'
+      const label = t('Region ', '区域 ') + (i + 1) + '  ·  ' + t('Net ', '净面积 ') + area +
+        '  ·  ' + n + t(n === 1 ? ' hole' : ' holes', ' 孔')
+      const item = node('option', label)
+      item.value = region.id
+      list.append(item)
+    }
+    // Native select labels can truncate the area or the hole count on phones.
+    const summary = node('div', '', 'ki-selection')
+    const note = node('div', '', 'ki-sub')
+    let active: SVGPathElement | undefined
+    function choose(index: number, message = '') {
+      if (!dialog.open || !result.contains(svg) || writing) return
+      if (!current()) { failed(new Error(stale)); return }
+      active?.removeAttribute('data-selected')
+      active = paths[index]
+      active?.setAttribute('data-selected', 'true')
+      list.selectedIndex = index
+      const region = regions[index]
+      selected = region ? { report, id: region.id } : undefined
+      summary.textContent = list.options[index]?.text ?? ''
+      note.textContent = message || t('Pick a region in the preview or list.', '点选预览图或从列表选择区域。')
+      if (selected && options.apply) {
+        foot.append(fill)
+        run.className = ''
+      } else {
+        fill.remove()
+        run.className = 'ki-primary'
+      }
+    }
+    list.addEventListener('change', () => choose(list.selectedIndex))
+    svg.addEventListener('click', event => {
+      if (busy) return
+      const matrix = svg.getScreenCTM()
+      if (!matrix) return
+      const cursor = svg.createSVGPoint()
+      cursor.x = event.clientX
+      cursor.y = event.clientY
+      const p = cursor.matrixTransform(matrix.inverse())
+      try {
+        const hit = regionAt(report, [ox + p.x, oy - p.y])
+        if (hit) choose(regions.findIndex(r => r.id === hit.id))
+        else choose(-1, t('Outside all regions. Pick inside a boundary.', '未选中区域，请点在轮廓内部。'))
+      } catch {
+        choose(-1, t('Pick inside a region, away from its edge.', '请避开边界，点在区域内部。'))
+      }
+    })
+    result.append(svg, list, summary, note)
+    choose(0)
+  }
+  async function commitFill() {
+    if (busy || !selected || !doc || !options.apply || !dialog.open || view !== 'network') return
+    const { report, id } = selected
+    selected = undefined
+    writing = true
+    setBusy(true)
+    try {
+      if (!current() || signal?.aborted || report.revision !== revision) throw new Error(stale)
+      await fillRegion(doc, report, id, options.backend)
+      dialog.close()
+    } catch (error) { failed(error) }
+    finally { writing = false; setBusy(false) }
+  }
+  async function analyze(followFocus: boolean) {
+    if (!doc) return
+    const job = pending = new AbortController()
+    run.replaceWith(cancel)
+    if (followFocus) cancel.focus()
+    const changed = () => job.abort(new Error(stale))
+    const off = doc.on('document:change', changed)
+    const timer = setInterval(() => {
+      if (!dialog.open || !dialog.isConnected || !current()) changed()
+    }, 200)
+    try {
+      const response = await inspectRegions(doc, { ids, expectedRevision: revision }, job.signal,
+        options.regionWorker, options.backend)
+      if (job.signal.aborted || !dialog.open || !current()) throw new Error(stale)
+      result.replaceChildren()
+      if (response.type === 'counts') {
+        networkStats(response.stats)
+        result.append(node('div', t('Region preview unavailable. ', '区域无法预览。') + response.reason, 'ki-sub'))
+      } else {
+        const report = response.report
+        if (report.documentId !== doc.id || report.revision !== revision || report.units !== units ||
+            report.status !== 'verified_checked' || report.sourceIds.length !== ids.length ||
+            !report.sourceIds.every((id, i) => id === ids[i])) throw new Error(stale)
+        networkStats(report.stats)
+        showRegions(report)
+      }
+    } catch (error) {
+      if (!dialog.open || signal?.aborted) return
+      if (!current() || job.signal.reason instanceof Error && job.signal.reason.message === stale) failed(new Error(stale))
+      else if (job.signal.aborted) result.textContent = t('Analysis cancelled.', '已取消分析。')
+      else failed(error)
+    } finally {
+      clearInterval(timer)
+      off()
+      pending = undefined
+      cancel.replaceWith(run)
+    }
+  }
   async function calculate() {
     if (busy || !doc) return
+    const followFocus = dialog.matches(':focus-within')
     clear()
     setBusy(true)
     result.textContent = t('Checking…', '正在检查…')
     try {
       if (!current()) throw new Error(stale)
       if (view === 'network') {
-        const { graph } = await previewAlgebraicNetwork(doc, { ids, expectedRevision: revision }, options.backend)
-        if (!dialog.open || !current()) throw new Error(stale)
-        result.replaceChildren()
-        const degree = new Uint32Array(graph.points.length)
-        for (const { from, to } of graph.edges) {
-          degree[from] = degree[from]! + 1
-          degree[to] = degree[to]! + 1
-        }
-        stats([[t('Closed regions', '闭合区域'), graph.faces.length - 1], [t('Open ends', '开放端点'), degree.filter(n => n === 1).length],
-          [t('Vertices', '顶点'), graph.points.length], [t('Edges', '边'), graph.edges.length]])
+        await analyze(followFocus)
       } else if (view === 'contours') {
         const op = operation.value as KJPlanarContourOperation
         if (units === 'unitless') throw new Error(t('Set drawing units before generating contours.', '请先设置图纸单位，再进行轮廓运算。'))
@@ -297,7 +461,7 @@ export function openDrawingInspection(options: KJDrawingInspectionOptions): HTML
           result.textContent = t('Empty result. No contours to create.', '结果为空，没有可生成的轮廓。')
           return
         }
-        result.append(contourImage(dom, rings, t('Contour preview', '轮廓预览')))
+        result.append(contourImage(dom, [rings], t('Contour preview', '轮廓预览')).svg)
         stats([[t('Outer rings', '外环'), rings.length - holes], [t('Holes', '孔洞'), holes],
           [t('Area', '面积'), Number(preview.area.toPrecision(8)) + ' ' + unitLabel + '²']])
         if (options.apply) {
@@ -322,7 +486,15 @@ export function openDrawingInspection(options: KJDrawingInspectionOptions): HTML
         issues(check.issues)
       }
     } catch (error) { failed(error) }
-    finally { setBusy(false) }
+    finally {
+      setBusy(false)
+      // Disabled/replaced controls lose focus. Respect a move to Close and
+      // never make a write action the next target of a repeated Enter key.
+      if (followFocus && dialog.open && (!dialog.matches(':focus-within') || dialog.matches(':focus'))) {
+        const next = result.querySelector<HTMLSelectElement>('select.ki-region') ?? run
+        next.focus()
+      }
+    }
   }
   async function commit() {
     if (busy || !approved || !options.apply || !dialog.open) return
@@ -346,6 +518,7 @@ export function openDrawingInspection(options: KJDrawingInspectionOptions): HTML
   dialog.addEventListener('keydown', event => event.stopPropagation())
   dialog.addEventListener('cancel', event => { if (writing) event.preventDefault() })
   const remove = () => {
+    pending?.abort()
     signal?.removeEventListener('abort', remove)
     if (dialog.open) dialog.close()
     dialog.remove()

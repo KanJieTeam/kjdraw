@@ -14,7 +14,7 @@ export class KJDrawEditor {
         const host = typeof container === 'string' ? document.querySelector(container) : container;
         if (!host) throw new Error(`KJDraw container was not found: ${String(container)}`);
         this.#title = options.title ?? null;
-        this.#maxFileBytes = options.maxFileBytes ?? 20 * 1024 * 1024;
+        this.#maxFileBytes = options.maxFileBytes;
         if (options.onReady) this.#events.on('ready', options.onReady);
         if (options.onChange) this.#events.on('change', options.onChange);
         if (options.onSelectionChange) this.#events.on('selectionchange', options.onSelectionChange);
@@ -83,7 +83,8 @@ export class KJDrawEditor {
     open(source, options = {}) {
         return this.#enqueue(async ()=>{
             const bytes = typeof source === 'string' ? new TextEncoder().encode(source).byteLength : source instanceof Blob ? source.size : source.byteLength;
-            if (bytes > this.#maxFileBytes) throw new RangeError(`Input file exceeds maxFileBytes (${bytes} > ${this.#maxFileBytes})`);
+            const maxBytes = this.#maxFileBytes ?? (options.largeDxf === true ? 64 : 20) * 1024 ** 2;
+            if (bytes > maxBytes) throw new RangeError(`Input file exceeds maxFileBytes (${bytes} > ${maxBytes})`);
             const fileName = options.fileName ?? (typeof File !== 'undefined' && source instanceof File ? source.name : undefined);
             this.#assertMounted();
             return this.workbench.open(source, {

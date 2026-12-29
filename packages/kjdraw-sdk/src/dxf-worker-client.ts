@@ -1,3 +1,4 @@
+import { DxfLinePages, type DxfLinePacket } from './import-scheduler.js'
 import { KJDocument } from './document.js'
 import { KJValidationError } from './errors.js'
 import type { KJFileAdapterOptions, KJFileReadProgress } from './file-adapters.js'
@@ -7,6 +8,7 @@ export const dxfBatchReader = Symbol('KJDraw DXF batch reader')
 type WorkerOptions = KJFileAdapterOptions & { [dxfBatchReader]?: KJCoreDocumentAuthority['openBatchStream'] }
 
 export type DxfWorkerMessage =
+  | DxfLinePacket
   | { type: 'ready' | 'done' }
   | { type: 'progress'; progress: KJFileReadProgress }
   | { type: 'preview'; segments: Float64Array }
@@ -18,6 +20,7 @@ export interface DxfWorkerRequest {
   source: Blob
   limits: { maxBytes: number; maxTags: number; maxEntities: number }
   preview: boolean
+  compact?: boolean
 }
 
 // A fresh worker owns exactly one import. Only retry a failed bootstrap, never
@@ -77,12 +80,16 @@ export async function readDxfInWorker(source: Blob, limits: DxfWorkerRequest['li
       return null
     } finally { clearTimeout(timer) }
     const result = receive()
-    worker.postMessage({ source, limits, preview: Boolean(options.onDxfPreview) } satisfies DxfWorkerRequest)
+    const openStream = (options as WorkerOptions)[dxfBatchReader]
+    worker.postMessage({ source, limits, compact: !openStream, preview: Boolean(options.onDxfPreview) } satisfies DxfWorkerRequest)
     const metadata = await result
+    if (!openStream && metadata.type === 'lines') {
+      terminate()
+      return await KJDocument.openObjectPages(metadata.metadata, metadata.count, new DxfLinePages(metadata), signal)
+    }
     if (metadata.type !== 'metadata') throw new KJValidationError('Expected DXF Worker metadata')
     // Forward the same JSON maps directly to the staged native importer.
     // Rebuilding a JS graph here would require another serialized copy on bind.
-    const openStream = (options as WorkerOptions)[dxfBatchReader]
     if (openStream) {
       const session = await openStream({
         metadata: metadata.json, objectCount: metadata.count, batches: pages(), ...(signal ? { signal } : {}),

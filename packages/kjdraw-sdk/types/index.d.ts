@@ -1,4 +1,8 @@
 export * from './editor.js';
+export * from './drawing-recovery.js';
+export * from './drawing-recovery-panel.js';
+export * from './dxf-preserve.js';
+export * from './dxf-text-panel.js';
 export { applyPlateInTransaction, applyPlateOperation, readPlate, type PlateOperation, type PlateState } from './engineering.js';
 export * from './drawing-data.js';
 export * from './drawing-review.js';
@@ -54,6 +58,8 @@ export * from './svg-adapter.js';
 export * from './print-export.js';
 export * from './editing.js';
 export * from './planar-contours.js';
+export * from './planar-regions.js';
+export * from './planar-region-fill.js';
 export * from './planar-export.js';
 export * from './planar-boundaries.js';
 export * from './planar-boundary-edit.js';

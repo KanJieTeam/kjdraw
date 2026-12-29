@@ -125,12 +125,12 @@ export interface KJDrawingContext {
 }
 /** Read a bounded layout catalog without exposing raw payloads, external resource
  * names or native output preferences. This does not expand/project viewports or
- * authorize edits. Limits cover output bytes, not snapshot allocation/scan time. */
+ * authorize edits. Limits cover output bytes, not layout scan time. */
 export declare function createLayoutContext(document: KJDocument, options?: KJLayoutContextOptions): KJLayoutContext;
 /**
  * Build a model-neutral, immutable read result for a host's tool wrapper. This
- * reads a single KJDocument snapshot and never executes commands. The output
- * budget does not bound the document's initial snapshot allocation or scan time.
+ * reads immutable records at one revision and never executes commands. The output
+ * budget does not bound filter scan time. No full drawing snapshot is required.
  * spaceId identifies the owner; stored coordinates may be OCS or block-local.
  * normal/extrusionDirection are retained without world-coordinate conversion.
  * DIMENSION annotation is computed only for supported native local XY geometry;

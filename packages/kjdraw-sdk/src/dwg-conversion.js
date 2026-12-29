@@ -139,36 +139,52 @@ async function resultBytes(source, maximum) {
     return bytes;
 }
 function assertResultEnvelope(bytes, target) {
-    const text = new TextDecoder().decode(bytes).replace(/^\uFEFF/, '');
-    const prefix = text.slice(0, 4096);
+    const decoder = new TextDecoder();
+    const prefix = decoder.decode(bytes.subarray(0, 4096)).replace(/^\uFEFF/, '');
     if (/^\s*<(?:!doctype\s+html|html|head|body)(?:\s|>)/i.test(prefix)) invalid('DWG converter returned HTML instead of a drawing');
     if (target === 'KJD') {
         if (!/^\s*\{/.test(prefix)) invalid('DWG converter mislabeled a non-KJD result');
         return;
     }
-    const normalized = text.replaceAll('\r', '');
-    if (!/^\s*0\s*\n\s*SECTION(?:\s|$)/i.test(normalized)) invalid('DWG converter mislabeled a non-DXF result');
-    const lines = normalized.split('\n');
-    while(lines.length && !lines.at(-1)?.trim())lines.pop();
-    if (lines.length % 2 !== 0) invalid('DWG converter returned malformed DXF tag pairs');
-    let sections = 0, sectionCount = 0, eof = false;
-    for(let index = 0; index < lines.length; index += 2){
-        const code = lines[index], value = lines[index + 1];
-        if (!/^\s*[+-]?\d+\s*$/.test(code)) invalid('DWG converter returned malformed DXF group codes');
-        if (Number(code) !== 0) continue;
-        const marker = value.trim().toUpperCase();
-        if (marker === 'SECTION') {
-            sections += 1;
-            sectionCount += 1;
-        } else if (marker === 'ENDSEC') {
-            sections -= 1;
-            if (sections < 0) invalid('DWG converter returned malformed DXF section structure');
-        } else if (marker === 'EOF') {
-            if (sections !== 0 || index + 2 !== lines.length) invalid('DWG converter returned malformed DXF section structure');
-            eof = true;
+    let pos = 0;
+    const line = (read)=>{
+        if (pos >= bytes.length) invalid('DWG converter returned malformed DXF tag pairs');
+        const start = pos;
+        const lf = bytes.indexOf(10, start);
+        pos = lf < 0 ? bytes.length : lf + 1;
+        return read ? decoder.decode(bytes.subarray(start, lf < 0 ? bytes.length : lf)).trim() : '';
+    };
+    let inSection = false, sectionCount = 0, needsName = false;
+    while(pos < bytes.length){
+        const raw = line(true);
+        if (!/^[+-]?\d+$/.test(raw)) invalid(sectionCount ? 'DWG converter returned malformed DXF group codes' : 'DWG converter mislabeled a non-DXF result');
+        const code = Number(raw);
+        const value = line(code === 0 || needsName && code === 2);
+        if (code === 999) continue;
+        if (!sectionCount && (code !== 0 || value.toUpperCase() !== 'SECTION')) invalid('DWG converter mislabeled a non-DXF result');
+        if (needsName) {
+            if (code !== 2 || !value) invalid('DWG converter returned a missing DXF section name');
+            needsName = false;
+            continue;
+        }
+        if (code !== 0) {
+            if (!inSection) invalid('DWG converter returned data outside DXF sections');
+            continue;
+        }
+        const marker = value.toUpperCase();
+        if (marker === 'SECTION' && !inSection) {
+            inSection = needsName = true;
+            sectionCount++;
+        } else if (marker === 'ENDSEC' && inSection) {
+            inSection = false;
+        } else if (marker === 'EOF' && !inSection) {
+            while(pos < bytes.length)if (line(true)) invalid('DWG converter returned data after DXF EOF');
+            return;
+        } else if (!inSection || marker === 'SECTION' || marker === 'EOF') {
+            invalid('DWG converter returned malformed DXF section structure');
         }
     }
-    if (!sectionCount || sections !== 0 || !eof) invalid('DWG converter returned malformed DXF section structure');
+    invalid('DWG converter returned malformed DXF section structure');
 }
 function attachProvenance(document, provenance) {
     const state = document.toJSON();
@@ -264,6 +280,8 @@ export function createDwgConversionFileAdapter(options) {
         read: async (source, rawOptions = {})=>{
             const readOptions = rawOptions;
             throwIfAborted(readOptions.signal, 'read');
+            if (readOptions.rejectApproximations !== undefined && typeof readOptions.rejectApproximations !== 'boolean') invalid('rejectApproximations must be a boolean');
+            const rejectApproximations = readOptions.rejectApproximations === true;
             const target = normalizeTarget(readOptions.targetFormat ?? outputFormats[0]);
             if (!outputFormats.includes(target)) invalid(`DWG provider ${providerId} does not support ${target}`);
             const effectiveLimits = {
@@ -314,12 +332,19 @@ export function createDwgConversionFileAdapter(options) {
             assertResultEnvelope(convertedBytes, target);
             const warnings = diagnostics(result.warnings, 'warnings');
             const approximations = diagnostics(result.approximations, 'approximations');
+            if (rejectApproximations && approximations.length) {
+                invalid('DWG provider reported approximations', {
+                    providerId,
+                    approximations
+                });
+            }
             const nestedOptions = {
                 ...readOptions,
                 format: target,
                 adapterId: null
             };
             const imported = target === 'DXF' ? await dxf.read?.(convertedBytes, nestedOptions) : await kjd.read?.(convertedBytes, nestedOptions);
+            throwIfAborted(readOptions.signal, 'import');
             if (!(imported instanceof KJDocument)) invalid('DWG conversion result did not produce a KJDocument');
             const provenance = {
                 schema: 'kjdraw.dwg-import',

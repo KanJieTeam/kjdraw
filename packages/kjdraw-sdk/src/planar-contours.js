@@ -1,7 +1,9 @@
 // Generated from planar-contours.ts by scripts/build-typescript.mjs. Do not edit directly.
-import { arrangementSpanLimit, constructBoundary, constructRegion, constructSequence, constructNetwork, fillNetwork } from './geometry/algebraic-boundary.js';
+import { slabTipOrder } from './geometry/network-slab-tips.js';
+import { joinAuditedSlabs } from './geometry/network-join.js';
+import { arrangementSpanLimit, constructBoundary, constructRegion, constructSequence, constructNetwork, constructAuditedNetwork, constructSlabNetwork, fillNetwork } from './geometry/algebraic-boundary.js';
 import { arcRadians, resolveArcDegrees } from './geometry/arc-angle-units.js';
-import { checkExactBoolean } from './geometry/planar-certificate.js';
+import { dyadic, checkExactBoolean } from './geometry/planar-certificate.js';
 import { KJRevisionConflictError, KJValidationError } from './errors.js';
 import { createCommandEditScope } from './edit-policy.js';
 import { clone, deepFreeze, stableHash } from './utils.js';
@@ -38,7 +40,7 @@ const STYLE_KEYS = [
 function plainData(value, nodeLimit = 100000) {
     let nodes = 0;
     const visit = (entry, depth)=>{
-        if (++nodes > nodeLimit && nodeLimit === ARRANGEMENT_NODES) algebraicLimit('Arrangement data traversal budget');
+        if (++nodes > nodeLimit && nodeLimit >= ARRANGEMENT_NODES) algebraicLimit('Arrangement data traversal budget');
         if (nodes > nodeLimit || depth > 12) throw new KJValidationError('Contour input exceeds the data traversal budget');
         if (entry === null || typeof entry === 'string' || typeof entry === 'boolean' || typeof entry === 'number' && Number.isFinite(entry)) return;
         if (!entry || typeof entry !== 'object') throw new KJValidationError('Contours require finite JSON data');
@@ -741,9 +743,20 @@ export async function computeAlgebraicSequence(input, options = {}) {
         }, options);
     });
 }
-function networkCurves(input, closed) {
+function networkInputLimit(options) {
+    const limit = options?.maxInputSpans;
+    if (limit === undefined) return arrangementSpanLimit;
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1048576) throw new KJValidationError('invalid maxInputSpans');
+    return limit;
+}
+function networkData(input, options) {
+    const limit = networkInputLimit(options);
+    plainData(input, Math.max(ARRANGEMENT_NODES, 12 * limit + 8192));
+    return limit;
+}
+function networkCurves(input, closed, limit = arrangementSpanLimit) {
     if (!Array.isArray(input)) throw new KJValidationError('A network requires an array of curves');
-    if (input.length > arrangementSpanLimit) algebraicLimit('A network accepts at most ' + arrangementSpanLimit + ' curves');
+    if (input.length > limit) algebraicLimit('A network accepts at most ' + limit + ' curves');
     let count = input.length;
     return input.map((entry)=>{
         if (isCircle(entry)) {
@@ -780,7 +793,7 @@ function networkCurves(input, closed) {
                     ...degree('endAngleDegrees', endAngle)
                 };
             }
-            if (++count > arrangementSpanLimit) algebraicLimit('A network accepts at most ' + arrangementSpanLimit + ' spans');
+            if (++count > limit) algebraicLimit('A network accepts at most ' + limit + ' spans');
             return normalizeCircle(entry);
         }
         keys(entry, [
@@ -807,14 +820,205 @@ function networkCurves(input, closed) {
 }
 export async function computeAlgebraicNetwork(input, options = {}) {
     return algebraicInput(()=>{
-        plainData(input, ARRANGEMENT_NODES);
-        const curves = networkCurves(input, false);
+        const limit = networkData(input, options);
+        const curves = networkCurves(input, false, limit);
         return constructNetwork(curves, options);
     });
 }
+export async function computeAuditedAlgebraicNetwork(input, options = {}) {
+    return algebraicInput(()=>{
+        const limit = networkData(input, options);
+        const curves = networkCurves(input, false, limit);
+        return constructAuditedNetwork(curves, options);
+    });
+}
+function streamBox(curve, source, lift) {
+    if ('center' in curve) {
+        const x = lift(curve.center[0]), y = lift(curve.center[1]), r = lift(curve.radius);
+        return {
+            source,
+            low: [
+                x - r,
+                y - r
+            ],
+            high: [
+                x + r,
+                y + r
+            ]
+        };
+    }
+    const x = lift(curve.start[0]), y = lift(curve.start[1]);
+    const u = lift(curve.end[0]), v = lift(curve.end[1]);
+    const left = x < u ? x : u, right = x < u ? u : x, bottom = y < v ? y : v, top = y < v ? v : y;
+    const [m, p] = dyadic(Math.abs(curve.bulge));
+    const numerator = (m << BigInt(Math.max(0, p))) * (right - left + top - bottom);
+    const denominator = 2n << BigInt(Math.max(0, -p));
+    const pad = (numerator + denominator - 1n) / denominator;
+    return {
+        source,
+        low: [
+            left - pad,
+            bottom - pad
+        ],
+        high: [
+            right + pad,
+            top + pad
+        ]
+    };
+}
+function splitStreamAxis(boxes, axis) {
+    boxes.sort((a, b)=>a.low[axis] < b.low[axis] ? -1 : a.low[axis] > b.low[axis] ? 1 : a.source - b.source);
+    const runs = [];
+    let high;
+    for (const box of boxes){
+        if (high === undefined || box.low[axis] > high) runs.push([]);
+        runs[runs.length - 1].push(box);
+        if (high === undefined || high < box.high[axis]) high = box.high[axis];
+    }
+    return runs;
+}
+function streamBlocks(curves) {
+    let exponent = 0;
+    for (const curve of curves){
+        const values = 'center' in curve ? [
+            ...curve.center,
+            curve.radius
+        ] : [
+            ...curve.start,
+            ...curve.end
+        ];
+        for (const value of values)exponent = Math.min(exponent, dyadic(value)[1]);
+    }
+    const lift = (value)=>{
+        const [m, p] = dyadic(value);
+        return m << BigInt(p - exponent);
+    };
+    const boxes = curves.map((curve, i)=>streamBox(curve, i, lift));
+    return splitStreamAxis(boxes, 0).flatMap((strip)=>splitStreamAxis(strip, 1).map((run)=>run.map((box)=>box.source).sort((a, b)=>a - b)));
+}
+export async function streamAuditedAlgebraicNetwork(input, onBlock, options = {}) {
+    const curves = algebraicInput(()=>{
+        if (typeof onBlock !== 'function' || !options || typeof options !== 'object' || Array.isArray(options)) throw new KJValidationError('Expected a network block callback and options');
+        const limit = networkData(input, options);
+        return networkCurves(input, false, limit);
+    });
+    const policy = {
+        ...options
+    };
+    if (policy.wasmBytes instanceof Uint8Array) policy.wasmBytes = new Uint8Array(policy.wasmBytes);
+    else if (policy.wasmBytes instanceof ArrayBuffer) policy.wasmBytes = policy.wasmBytes.slice(0);
+    if (policy.wasmUrl instanceof URL) policy.wasmUrl = new URL(policy.wasmUrl.href);
+    const groups = streamBlocks(curves);
+    if (!groups.length) await constructAuditedNetwork([], policy);
+    let points = 0, edges = 0, walks = 0, faces = 1, uses = 0;
+    for (const sourceIds of groups){
+        const result = await constructAuditedNetwork(sourceIds.map((i)=>curves[i]), policy);
+        await onBlock(Object.freeze({
+            ...result,
+            sourceIds: Object.freeze(sourceIds),
+            pointBase: points,
+            edgeBase: edges,
+            walkBase: walks,
+            faceBase: faces - 1
+        }));
+        const { network } = result;
+        points += network.points.length;
+        edges += network.edges.length;
+        walks += network.walks.length;
+        faces += network.faces.length - 1;
+        for (const edge of network.edges)uses += edge.uses.length;
+    }
+    return Object.freeze({
+        blocks: groups.length,
+        sources: curves.length,
+        points,
+        edges,
+        walks,
+        faces,
+        uses
+    });
+}
+export async function computeJoinedAlgebraicNetwork(input, options) {
+    const { curves, axis, cuts, refineCuts, maxExtraCuts, policy } = algebraicInput(()=>{
+        if (!options || typeof options !== 'object' || Array.isArray(options)) throw new KJValidationError('Expected network join options');
+        const { axis, cuts: raw, refineCuts = false, maxExtraCuts, ...policy } = options;
+        if (axis !== 'x' && axis !== 'y' || !Array.isArray(raw) || !raw.length) throw new KJValidationError('Expected an axis and nonempty list of cuts');
+        if (refineCuts !== 'adaptive' && (typeof refineCuts !== 'boolean' || refineCuts && raw.length < 2)) throw new KJValidationError('Expected boolean refineCuts or adaptive and at least two cuts for midpoint refinement');
+        if (maxExtraCuts !== undefined && (refineCuts !== 'adaptive' || !Number.isSafeInteger(maxExtraCuts) || maxExtraCuts < 0 || maxExtraCuts > 4096)) throw new KJValidationError('Expected maxExtraCuts from 0 to 4096 with adaptive refinement');
+        plainData(raw, ARRANGEMENT_NODES);
+        const cuts = raw.map((x)=>finite(x, 'Network cut'));
+        if (cuts.some((x, i)=>i > 0 && x <= cuts[i - 1])) throw new KJValidationError('Expected strictly increasing network cuts');
+        if (policy.wasmBytes instanceof Uint8Array) policy.wasmBytes = new Uint8Array(policy.wasmBytes);
+        else if (policy.wasmBytes instanceof ArrayBuffer) policy.wasmBytes = policy.wasmBytes.slice(0);
+        if (policy.wasmUrl instanceof URL) policy.wasmUrl = new URL(policy.wasmUrl.href);
+        const limit = networkData(input, policy);
+        return {
+            curves: networkCurves(input, false, limit),
+            axis,
+            cuts,
+            refineCuts,
+            maxExtraCuts,
+            policy
+        };
+    });
+    const confirm = slabTipOrder(curves, axis, cuts, refineCuts === true);
+    if (refineCuts === 'adaptive') {
+        const adaptive = {
+            maxExtraCuts: maxExtraCuts ?? 64,
+            blocks: cuts.length + 1
+        };
+        const network = await constructSlabNetwork(curves, policy, {
+            axis: axis === 'x' ? 0 : 1,
+            cuts,
+            adaptive
+        });
+        confirm?.(network);
+        return Object.freeze({
+            network,
+            blocks: adaptive.blocks
+        });
+    }
+    if (refineCuts) {
+        const levels = [];
+        for (const [i, x] of cuts.entries()){
+            if (i) levels.push([
+                cuts[i - 1],
+                x
+            ]);
+            levels.push(x);
+        }
+        const network = await constructSlabNetwork(curves, policy, {
+            axis: axis === 'x' ? 0 : 1,
+            cuts: levels
+        });
+        confirm?.(network);
+        return Object.freeze({
+            network,
+            blocks: levels.length + 1
+        });
+    }
+    if (curves.length > arrangementSpanLimit / 2) {
+        let spans = curves.length;
+        for (const c of curves)if ('center' in c && !('startAngle' in c)) spans++;
+        if (spans > arrangementSpanLimit) {
+            const network = await constructSlabNetwork(curves, policy, {
+                axis: axis === 'x' ? 0 : 1,
+                cuts
+            });
+            confirm?.(network);
+            return Object.freeze({
+                network,
+                blocks: cuts.length + 1
+            });
+        }
+    }
+    const result = await joinAuditedSlabs(curves, axis === 'x' ? 0 : 1, cuts, policy, streamBox);
+    confirm?.(result.network);
+    return result;
+}
 export async function computeAlgebraicNetworkRegion(input, options = {}) {
     const { operation, operands, curves } = algebraicInput(()=>{
-        plainData(input, ARRANGEMENT_NODES);
+        const limit = networkData(input, options);
         keys(input, [
             'operation',
             'operands'
@@ -828,7 +1032,7 @@ export async function computeAlgebraicNetworkRegion(input, options = {}) {
             ], 'Network operand');
             const { fillRule, curves: list } = operand;
             if (fillRule !== 'nonzero' && fillRule !== 'evenodd' || !Array.isArray(list)) throw new KJValidationError('Expected a fill rule and an array of curves');
-            if (curves.length + list.length > arrangementSpanLimit) algebraicLimit('A network accepts at most ' + arrangementSpanLimit + ' curves');
+            if (curves.length + list.length > limit) algebraicLimit('A network accepts at most ' + limit + ' curves');
             for (const curve of list)curves.push(curve);
             return {
                 fillRule,
@@ -838,7 +1042,7 @@ export async function computeAlgebraicNetworkRegion(input, options = {}) {
         return {
             operation: input.operation,
             operands,
-            curves: networkCurves(curves, true)
+            curves: networkCurves(curves, true, limit)
         };
     });
     const network = await constructNetwork(curves, options);
@@ -1083,7 +1287,7 @@ function sourceContour(entity, tol) {
 }
 export async function previewAlgebraicNetwork(document, input, options = {}) {
     const { revision, sourceIds, segmentIndices, curves } = algebraicInput(()=>{
-        plainData(input, ARRANGEMENT_NODES);
+        const limit = networkData(input, options);
         keys(input, [
             'expectedRevision',
             'ids'
@@ -1092,7 +1296,7 @@ export async function previewAlgebraicNetwork(document, input, options = {}) {
         if (!Number.isSafeInteger(revision) || revision < 0) throw new KJValidationError('Expected a nonnegative revision');
         assertRevision(document, revision);
         if (!Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length) throw new KJValidationError('Expected distinct curve IDs');
-        if (ids.length > arrangementSpanLimit) algebraicLimit('A network accepts at most ' + arrangementSpanLimit + ' curves');
+        if (ids.length > limit) algebraicLimit('A network accepts at most ' + limit + ' curves');
         const sourceIds = [], segmentIndices = [], curves = [];
         const owners = new Set();
         for (const id of ids){
@@ -1104,7 +1308,7 @@ export async function previewAlgebraicNetwork(document, input, options = {}) {
             validatePlanarAttributes(entity.payload, entity.type === 'POLYLINE' || entity.type === 'LWPOLYLINE');
             const p = entity.payload;
             const append = (curve, i = 0)=>{
-                if (curves.length >= arrangementSpanLimit) algebraicLimit('A network accepts at most ' + arrangementSpanLimit + ' spans');
+                if (curves.length >= limit) algebraicLimit('A network accepts at most ' + limit + ' spans');
                 sourceIds.push(id);
                 segmentIndices.push(i);
                 curves.push(curve);
@@ -1159,7 +1363,7 @@ export async function previewAlgebraicNetwork(document, input, options = {}) {
                             }
                         }
                         if (p.closed !== undefined && typeof p.closed !== 'boolean') throw new KJValidationError('Invalid closure flag');
-                        const vertices = polylineVertices(p, arrangementSpanLimit + (p.closed ? 0 : 1));
+                        const vertices = polylineVertices(p, limit + (p.closed ? 0 : 1));
                         for(let i = 0; i < vertices.length - (p.closed ? 0 : 1); i++){
                             const { point: start, bulge } = vertices[i];
                             append({
@@ -1181,7 +1385,7 @@ export async function previewAlgebraicNetwork(document, input, options = {}) {
             curves
         };
     });
-    const graph = await computeAlgebraicNetwork(curves, options);
+    const { network: graph } = await computeAuditedAlgebraicNetwork(curves, options);
     assertRevision(document, revision);
     return deepFreeze({
         revision,

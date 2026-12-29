@@ -99,7 +99,10 @@ export function transformPoint3(value: AffineMatrix3Input, point: Point2Input): 
   const [a, b, c, d, e, f] = matrix3(value)
   const [x, y] = vec2(point)
   const transformed: TransformedPoint = [a * x + c * y + e, b * x + d * y + f]
-  if (Array.isArray(point) && point.length > 2) transformed.push(...clone(point.slice(2)))
+  if (Array.isArray(point) && point.length > 2) {
+    if (point.length === 3 && typeof point[2] === 'number') transformed.push(point[2])
+    else transformed.push(...clone(point.slice(2)))
+  }
   return transformed
 }
 
@@ -107,7 +110,10 @@ export function transformVector3(value: AffineMatrix3Input, vector: Point2Input)
   const [a, b, c, d] = matrix3(value)
   const [x, y] = vec2(vector, 'vector')
   const transformed: TransformedPoint = [a * x + c * y, b * x + d * y]
-  if (Array.isArray(vector) && vector.length > 2) transformed.push(...clone(vector.slice(2)))
+  if (Array.isArray(vector) && vector.length > 2) {
+    if (vector.length === 3 && typeof vector[2] === 'number') transformed.push(vector[2])
+    else transformed.push(...clone(vector.slice(2)))
+  }
   return transformed
 }
 

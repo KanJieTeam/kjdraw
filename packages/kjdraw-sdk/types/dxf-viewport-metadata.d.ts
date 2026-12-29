@@ -10,7 +10,13 @@ interface RecordData {
     type: string;
     tags: readonly Tag[];
 }
+export interface DxfLinkedVertex {
+    id: string;
+    index: number;
+    tags: readonly Tag[];
+}
 interface Metadata {
+    linkedVertices?: DxfLinkedVertex[];
     schema: 'kjdraw.dxf.viewport-metadata.v1';
     sourceVersion: string;
     rootHandle: string | null;
@@ -33,13 +39,14 @@ interface Metadata {
         fingerprint: string;
     }[];
 }
+export declare const DXF_ALIGNED_CONTEXT = "ACDB_ALDIMOBJECTCONTEXTDATA_CLASS";
 /** Capture the complete graph reached by a viewport extension or a known native
  * DIMASSOC reactor. This is preservation, not a dimension/constraint solver.
  * Values are opaque data, never executable or geological facts. */
 export declare function captureViewportMetadata(state: ReadonlyDeep<KJDocumentState>, objects: readonly RecordData[], viewports: readonly {
     id: string;
     record: RecordData;
-}[], dimensionAssociationRoots?: readonly string[], dimensionAssociationOwners?: readonly string[]): Metadata | null;
+}[], dimensionAssociationRoots?: readonly string[], dimensionAssociationOwners?: readonly string[], vertexLinks?: readonly DxfLinkedVertex[]): Metadata | null;
 /** Validate stored metadata again after KJD reopen or caller edits. Refuse a
  * stale/erased target rather than writing dangling handles or stripping data. */
 export declare function prepareViewportMetadata(state: KJDocumentState): Metadata | null;

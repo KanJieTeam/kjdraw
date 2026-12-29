@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#0b1220">
   <link rel="canonical" href="https://kanjieteam.github.io/kjdraw/docs/latest/components/">
   <link rel="icon" href="../../assets/mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="../style.css?v=b399592b34da9f60">
+  <link rel="stylesheet" href="../style.css?v=0948ba5253e1fc90">
   <title>Embed drawing panels · KJDraw Docs</title>
 </head>
 <body>
@@ -21,7 +21,7 @@
   </header>
   <div class="shell">
     <aside id="sidebar" class="sidebar">
-      <div class="version"><span><span class="lang-en">Current documentation</span><span class="lang-zh">当前文档</span></span><select id="docs-version" aria-label="Documentation version"><option>v1.2.0 · current</option></select></div>
+      <div class="version"><span><span class="lang-en">Current documentation</span><span class="lang-zh">当前文档</span></span><select id="docs-version" aria-label="Documentation version"><option>v1.3.0 · current</option></select></div>
       <nav>
         <section class="nav-group">
           <h3 class="lang-en">Get started</h3><h3 class="lang-zh">开始使用</h3>
@@ -65,7 +65,7 @@
           <a class="api-nav" href="../api/"><b>API</b><span class="lang-en">Editor API and type reference</span><span class="lang-zh">Editor API 与类型参考</span></a>
         </section>
       </nav>
-      <footer><a href="https://github.com/KanJieTeam/kjdraw/blob/main/docs/site/pages/components.md"><span class="lang-en">Edit this page</span><span class="lang-zh">编辑此页</span> ↗</a><span>1.2.0</span></footer>
+      <footer><a href="https://github.com/KanJieTeam/kjdraw/blob/main/docs/site/pages/components.md"><span class="lang-en">Edit this page</span><span class="lang-zh">编辑此页</span> ↗</a><span>1.3.0</span></footer>
     </aside>
     <main>
       <div class="content">
@@ -73,6 +73,7 @@
           <header class="page-hero"><p class="eyebrow">KJDRAW / EMBED DRAWING PANELS</p><h1>Embed drawing panels</h1><p class="lead">Connect a drawing summary, searchable entity list and local inspection to one editor.</p></header>
           <h2 id="en-components-try">Try the panels</h2>
 <p><a href="../../../examples/components/index.html">Open the interactive example</a>. Select the six holes, locate a circle in the list and inspect the selection. Try a narrower window or switch the theme. Read-only mode keeps the drawing available for inspection.</p>
+<p>In <strong>Net area</strong>, switch from <strong>Through holes</strong> to <strong>Counterbores</strong>. The center hole stays the same. The six wider openings leave less material on the counterbored face. Select the eight circles to see which outlines were measured. This is a projected area, not the volume removed.</p>
 <ul>
 <li><strong>Drawing summary</strong> counts the drawing&#39;s live entities, including entities in block definitions. It shows units, revision, selection size and the distribution by type and layer.</li>
 <li><strong>Find entities</strong> lists visible entities in the active space. Filter by type and layer or search for text and handles. Each page has up to 20 results. Choose one to replace the selection and center its bounds without changing the zoom. Unbounded objects may have no center.</li>
@@ -97,11 +98,22 @@ function unmount() {
   editor.dispose()
 }</code></pre>
 <p>For a strict content security policy, put the height in a same-origin CSS file. Each panel accepts an optional third argument with <code>theme</code> and <code>locale</code>. Omit it to follow the editor. Call <code>refresh()</code> after external changes and <code>dispose()</code> on unmount. For <a href="../../../examples/starters/react-browser/">React</a>, return the cleanup function from the effect. In <a href="../../../examples/starters/vue-browser/">Vue</a>, use onUnmounted. A <a href="../../../examples/starters/vanilla-browser/">plain JavaScript example</a> is available too.</p>
+<h2 id="en-components-local">Local recovery and original DXF text</h2>
+<p>In the <a href="../../../examples/components/index.html">component gallery</a>, enable autosave below the drawing. Make an edit, wait for the saved status and reload. Download the copy as KJD and open it separately. The original file stays untouched. Review the drawing ID and revision before deleting the copy.</p>
+<pre data-language="js"><button class="copy" type="button">Copy</button><code>import { createDrawingRecoveryPanel, createDXFTextPanel } from &#39;@kanjieteam/kjdraw&#39;
+
+const recovery = createDrawingRecoveryPanel(document.getElementById(&#39;recovery&#39;), editor, {
+  key: &#39;account-17/drawing-42&#39;,
+})
+const labels = createDXFTextPanel(document.getElementById(&#39;text-edit&#39;))</code></pre>
+<p>Choose a distinct key per user and drawing. Recovery uses this browser&#39;s IndexedDB after opt-in. A shared browser profile can expose local copies. Clearing site data removes them. Await <code>recovery.flush()</code> before unmounting, then dispose both panels. Only completed checkpoints survive interruption. The default recovery limits are 64 MiB and 250,000 objects. Larger documents require a separate save strategy.</p>
+<p>Expand the file tool below the example to choose a separate ASCII DXF. For a standalone TEXT record enter its hexadecimal handle, exact original text and replacement. Preview and download the new file. Changes made on the live canvas are outside this operation. Fields, ambiguous handles and complex text are refused.</p>
         </article>
         <article class="lang-zh" lang="zh-CN" id="zh-components">
           <header class="page-hero"><p class="eyebrow">KJDRAW / 嵌入图纸组件</p><h1>嵌入图纸组件</h1><p class="lead">给网页中的同一个编辑器接入图纸统计、图元查找和图纸分析。</p></header>
           <h2 id="zh-components-try">试用组件</h2>
 <p><a href="../../../examples/components/index.html?lang=zh">打开组件示例</a>。选中六个孔，从列表定位一个圆，再分析当前选择。可以缩窄窗口、切换主题，或在只读模式下检查图纸。</p>
+<p>在 <strong>净面积</strong> 中从 <strong>通孔投影</strong> 切换到 <strong>沉孔面投影</strong>。中心孔不变，周围六个开孔的直径变大，正面剩余的材料面积随之减小。选中八个圆就能核对本次计算用到的外缘、中心孔和六个开孔。这里计算的是投影面积，不涉及孔深。</p>
 <ul>
 <li><strong>图纸统计</strong> 统计整张图中的有效图元，包括块定义内部的图元。查看单位、修订号、选中数量以及图元类型和图层分布。</li>
 <li><strong>图元查找</strong> 列出当前空间可见的图元。可按类型和图层筛选，按文字和编号搜索。每页最多 20 项，点击一项会替换当前选择，并将图元范围居中，保持缩放比例。无界对象可能没有可定位的中心。</li>
@@ -126,13 +138,23 @@ function unmount() {
   editor.dispose()
 }</code></pre>
 <p>如果网站限制内联样式，请将画布高度写进同源 CSS 文件。组件第三个参数可指定 <code>theme</code> 和 <code>locale</code>，省略时跟随编辑器。外部数据变化后可调用 <code>refresh()</code>，卸载时调用 <code>dispose()</code>。<a href="../../../examples/starters/react-browser/">React</a> 可在 effect 中返回清理函数，<a href="../../../examples/starters/vue-browser/">Vue</a> 可使用 onUnmounted。也可以直接运行<a href="../../../examples/starters/vanilla-browser/">原生 JavaScript 示例</a>。</p>
+<h2 id="zh-components-local">本机恢复与 DXF 原图改字</h2>
+<p>在<a href="../../../examples/components/index.html?lang=zh">组件中心</a>的图纸下方启用自动保存，修改图纸，等到显示已保存后刷新页面。下载 KJD 副本并单独打开即可恢复。原文件保持不变。删除副本前请核对图纸 ID 与版本。</p>
+<pre data-language="js"><button class="copy" type="button">Copy</button><code>import { createDrawingRecoveryPanel, createDXFTextPanel } from &#39;@kanjieteam/kjdraw&#39;
+
+const recovery = createDrawingRecoveryPanel(document.getElementById(&#39;recovery&#39;), editor, {
+  key: &#39;account-17/drawing-42&#39;,
+})
+const labels = createDXFTextPanel(document.getElementById(&#39;text-edit&#39;))</code></pre>
+<p>每位用户的每张图应使用独立的存储键。启用后，副本保存在本浏览器的 IndexedDB 中。同一浏览器配置的其他使用者可能看到副本，清理站点数据会将其删除。卸载前请等待 <code>recovery.flush()</code> 完成，再销毁组件。异常中断后只能恢复上次写入成功的内容。默认恢复上限为 64 MiB、25 万个对象，超限图纸需另行保存。</p>
+<p>展开示例下方的独立改字工具，选择 ASCII DXF 文件，输入独立单行 TEXT 的十六进制句柄、准确原文和新文字。核对预览后下载副本。此操作只处理所选文件，不包含当前画布里的编辑。字段、歧义句柄和复杂文字会被拒绝。</p>
         </article>
         <nav class="pager" aria-label="Adjacent documentation"><a href="../architecture/"><strong class="lang-en">Architecture</strong><strong class="lang-zh">架构</strong></a><a href="../react/"><strong class="lang-en">React integration</strong><strong class="lang-zh">React 集成</strong></a></nav>
       </div>
-      <aside class="toc"><b><span class="lang-en">On this page</span><span class="lang-zh">本页目录</span></b><div class="lang-en"><a class="toc-level-2" href="#en-components-try">Try the panels</a><a class="toc-level-2" href="#en-components-mount">Connect to an editor</a></div><div class="lang-zh"><a class="toc-level-2" href="#zh-components-try">试用组件</a><a class="toc-level-2" href="#zh-components-mount">接入已有网页</a></div></aside>
+      <aside class="toc"><b><span class="lang-en">On this page</span><span class="lang-zh">本页目录</span></b><div class="lang-en"><a class="toc-level-2" href="#en-components-try">Try the panels</a><a class="toc-level-2" href="#en-components-mount">Connect to an editor</a><a class="toc-level-2" href="#en-components-local">Local recovery and original DXF text</a></div><div class="lang-zh"><a class="toc-level-2" href="#zh-components-try">试用组件</a><a class="toc-level-2" href="#zh-components-mount">接入已有网页</a><a class="toc-level-2" href="#zh-components-local">本机恢复与 DXF 原图改字</a></div></aside>
     </main>
   </div>
   <dialog id="search-dialog"><form method="dialog"><div class="search-head"><span aria-hidden="true">⌕</span><input id="search" type="search" autocomplete="off" placeholder="Search KJDraw docs"><button aria-label="Close">Esc</button></div><div id="results" role="listbox"></div><p id="search-stats" class="search-foot"><span class="lang-en">Guides, Editor API and complete type reference</span><span class="lang-zh">指南、Editor API 与完整类型参考</span></p></form></dialog>
-  <script type="module" src="../app.js?v=b399592b34da9f60"></script>
+  <script type="module" src="../app.js?v=0948ba5253e1fc90"></script>
 </body>
 </html>

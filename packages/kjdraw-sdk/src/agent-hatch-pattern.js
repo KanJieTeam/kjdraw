@@ -153,15 +153,16 @@ export function createAgentHatchPatternCatalog(document, catalogs = []) {
             catalogHashes: [],
             catalogDefinitionMatch: false
         };
-        if (entityId && !entry.entityIds.includes(entityId)) entry.entityIds.push(entityId);
+        if (entityId) entry.entityIds.push(entityId);
         if (metadata) attachMetadata(entry, metadata, true);
         if (!existing) entries.set(patternId, entry);
     };
     const unsupported = [];
-    if (document.listEntities().length > 250000) return fail('drawing exceeds the catalog inspection budget');
-    for (const entity of document.listEntities({
+    const hatches = document?.listEntities({
         type: 'HATCH'
-    })){
+    }) ?? [];
+    if (hatches.length > 250000) return fail('catalog inspection exceeds 250000 HATCH entities');
+    for (const entity of hatches){
         try {
             add(entity.payload, 'drawing', entity.id);
         } catch  {
@@ -235,7 +236,7 @@ export function readAgentHatchPatterns(document, input, catalogs = []) {
     const value = {
         documentId: document.id,
         revision: document.revision,
-        units: document.snapshot().header.units,
+        units: document.header.units,
         patterns: page,
         totalMatches: matched.length,
         nextOffset: offset + page.length < matched.length ? offset + page.length : null,

@@ -16,6 +16,8 @@ const HELP = `KJDraw ${KJDRAW_VERSION}
 Headless CAD document tools
 
 Usage:
+  kjdraw setup                 List clients and check PATH without running them
+  kjdraw setup --client <id> [--workspace <dir>] [--input <drawing>] [--apply]
   kjdraw onboard               Install KJDraw for the current user
   kjdraw doctor                Inspect the current user's installation
   kjdraw inspect <drawing.kjd|drawing.dxf|project.kjp>
@@ -473,6 +475,11 @@ async function main() {
     return
   }
   const [command, input, output] = args
+  if (command === 'setup') {
+    const { setup } = await import('./kjdraw-setup.mjs')
+    console.log(JSON.stringify(await setup(args.slice(1)), null, 2))
+    return
+  }
   if (command === 'onboard') {
     console.log(JSON.stringify(await onboard(args.slice(1)), null, 2))
     return

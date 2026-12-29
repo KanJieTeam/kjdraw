@@ -67,16 +67,18 @@ function snapshotRecipe(input: unknown): KJRoadDrawingRecipe {
  * This verifies consistency, not authorship, engineering certification or permission to edit.
  */
 export async function restoreRoadDrawingRecipe(document: KJDocument, input: unknown): Promise<ReadonlyDeep<KJRestoredRoadDrawingRecipe>> {
-  const recipe = snapshotRecipe(input), source = document.snapshot(), revision = document.revision
+  const recipe = snapshotRecipe(input), source = document.fork(), revision = document.revision
   if (recipe.documentId !== document.id) fail('recipe belongs to a different document')
   if (source.header.units !== 'meter' || recipe.input?.units !== 'meter') fail('recipe and document units must be meter')
   const drawing = buildRoadDrawing(recipe.input, recipe.options)
   const expectedIds = new Set([...drawing.entities.map(entity => entity.options.id), ...drawing.resources.layers.map(layer => layer.id), ...drawing.resources.linetypes.map(type => type.id)])
   const prefix = `road:${recipe.options.drawingId}:`
-  for (const id of Object.keys(source.objects)) if (id.startsWith(prefix) && !expectedIds.has(id)) fail(`unexpected object occupies this drawing identity: ${id}`)
+  // Reserved identities include erased objects. Scan read-only references
+  // rather than cloning every unrelated entity and its geometry.
+  for (const { id } of document.listObjects({ includeErased: true })) if (id.startsWith(prefix) && !expectedIds.has(id)) fail(`unexpected object occupies this drawing identity: ${id}`)
   const branch = document.fork()
   await applyRoadDrawingRevision(branch, drawing, drawing, { expectedRevision: revision })
-  if (document.snapshot() !== source || document.revision !== revision) throw new KJRevisionConflictError(revision, document.revision, { documentId: recipe.documentId })
+  if (!document.sharesStateWith(source) || document.revision !== revision) throw new KJRevisionConflictError(revision, document.revision, { documentId: recipe.documentId })
   return deepFreeze({ recipe, drawing, documentId: recipe.documentId, revision })
 }
 

@@ -142,7 +142,10 @@ export function transformPoint3(value, point) {
         a * x + c * y + e,
         b * x + d * y + f
     ];
-    if (Array.isArray(point) && point.length > 2) transformed.push(...clone(point.slice(2)));
+    if (Array.isArray(point) && point.length > 2) {
+        if (point.length === 3 && typeof point[2] === 'number') transformed.push(point[2]);
+        else transformed.push(...clone(point.slice(2)));
+    }
     return transformed;
 }
 export function transformVector3(value, vector) {
@@ -152,7 +155,10 @@ export function transformVector3(value, vector) {
         a * x + c * y,
         b * x + d * y
     ];
-    if (Array.isArray(vector) && vector.length > 2) transformed.push(...clone(vector.slice(2)));
+    if (Array.isArray(vector) && vector.length > 2) {
+        if (vector.length === 3 && typeof vector[2] === 'number') transformed.push(vector[2]);
+        else transformed.push(...clone(vector.slice(2)));
+    }
     return transformed;
 }
 export function similarityScale3(value, tolerance = DEFAULT_TOLERANCE) {

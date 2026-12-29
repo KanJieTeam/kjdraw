@@ -21,6 +21,9 @@ body.dark {
   --hot: #233a59;
 }
 .wrap { max-width: 1580px; padding-inline: clamp(12px, 3.2vw, 56px); margin-inline: auto }
+#recovery, .file-tools { margin-top: 14px }
+.file-tools summary { cursor: pointer; color: var(--accent); font-weight: 550; padding: 8px 0 }
+#text-edit { max-width: 720px }
 .site { background: var(--panel); border-bottom: 1px solid var(--line) }
 .bar, .brand, .lock, .tabs, .segments { display: flex; align-items: center; gap: 10px }
 .site .bar { height: 60px }
@@ -114,3 +117,20 @@ body.dark #cad .navigator button:not(.active) .icon { color: var(--subtle) }
   .stage { grid-template-rows: auto minmax(0, 1fr) }
   .tools { flex-wrap: wrap; padding-block: 8px }
 }
+
+/* Three views share the same editor and the existing theme tokens. */
+.tabs button { flex: 1 1 auto; min-width: 0; white-space: normal; line-height: 1.15 }
+#area-panel { min-width: 0; overflow: auto; padding: 18px 16px; font-size: 14px }
+#area-panel .segments { width: 100%; min-width: 0 }
+#area-panel .segments button { flex: 1; padding-inline: 4px; white-space: normal }
+#area-panel .caption { margin: 24px 0 6px; color: var(--subtle) }
+.area-total, #area-panel dd { font-variant-numeric: tabular-nums }
+.area-total { color: var(--subtle); overflow-wrap: anywhere }
+#net { color: var(--ink); font-size: 32px; font-weight: 650; letter-spacing: -.04em }
+#area-panel dl { margin: 18px 0 0 }
+#area-panel dl div { display: flex; flex-wrap: wrap; gap: 4px; border-top: 1px solid var(--line); padding-block: 10px }
+#area-panel dd { margin-left: auto; overflow-wrap: anywhere }
+#area-panel .note, #area-state { font-size: 13px; color: var(--subtle); line-height: 1.55 }
+#area-panel .note { margin: 10px 0 20px }
+.area-actions { flex-wrap: wrap; gap: 8px }
+.area-actions button { flex: 1 1 auto; padding-inline: 8px }

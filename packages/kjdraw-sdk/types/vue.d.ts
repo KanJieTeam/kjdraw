@@ -1,5 +1,5 @@
 import { type PropType } from 'vue';
-import { createKJDrawEditor, type KJDrawEditor, type KJDrawEditorSaveOptions, type KJDrawEditorSelectionEvent } from './editor.js';
+import { createKJDrawEditor, type KJDrawEditor, type KJDrawEditorOptions, type KJDrawEditorSaveOptions, type KJDrawEditorSelectionEvent } from './editor.js';
 import type { KJDocument } from './document.js';
 import type { KJDrawSDK, KJSDKCommandEnvelopeReceipt } from './sdk.js';
 import type { KJCommandArguments } from './commands.js';
@@ -75,6 +75,10 @@ export declare const KJDraw: import("vue").DefineComponent<import("vue").Extract
         type: NumberConstructor;
         default: undefined;
     };
+    confirmLargeDxf: {
+        type: PropType<NonNullable<KJDrawEditorOptions['confirmLargeDxf']>>;
+        default: undefined;
+    };
     onReady: {
         type: PropType<(editor: KJDrawEditor) => void>;
         default: undefined;
@@ -142,6 +146,10 @@ export declare const KJDraw: import("vue").DefineComponent<import("vue").Extract
         type: NumberConstructor;
         default: undefined;
     };
+    confirmLargeDxf: {
+        type: PropType<NonNullable<KJDrawEditorOptions['confirmLargeDxf']>>;
+        default: undefined;
+    };
     onReady: {
         type: PropType<(editor: KJDrawEditor) => void>;
         default: undefined;
@@ -171,6 +179,12 @@ export declare const KJDraw: import("vue").DefineComponent<import("vue").Extract
     properties: boolean;
     title: string;
     maxFileBytes: number;
+    confirmLargeDxf: (request: Readonly<{
+        fileName: string;
+        bytes: number;
+        reason: 'size' | 'entity' | 'tag';
+        signal: AbortSignal;
+    }>) => boolean | Promise<boolean>;
     onReady: (editor: KJDrawEditor) => void;
     onChange: (event: KJDrawWorkbenchChange) => void;
     onSelectionChange: (event: KJDrawEditorSelectionEvent) => void;

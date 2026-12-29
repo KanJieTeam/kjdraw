@@ -104,6 +104,13 @@
       "zh": "打开文件前检查的最大输入字节数。"
     },
     {
+      "name": "confirmLargeDxf",
+      "type": "KJDrawWorkbenchOptions['confirmLargeDxf']",
+      "default": "undefined",
+      "en": "Approve a larger DXF budget for one file picker operation. Explicit host limits still apply.",
+      "zh": "为文件选择器本次打开确认扩大 DXF 预算，仍遵守宿主明确设置的上限。"
+    },
+    {
       "name": "onReady",
       "type": "(editor: KJDrawEditor) => void",
       "default": "—",
@@ -371,7 +378,7 @@
     }
   ],
   "package": "@kanjieteam/kjdraw",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "source": "docs/site/api/editor-api.json",
-  "sourceDigest": "sha256:8527a4fe18e516210a49dfa75413ad15e652519d2fab515edeeec6741d3539fd"
+  "sourceDigest": "sha256:79699fedea3b4667db72450629547ac52b6fc0d246a81b1ab4d4bf1eee874fb3"
 }

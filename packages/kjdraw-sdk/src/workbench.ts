@@ -1,4 +1,8 @@
+import { hasRecoverySource } from './dxf-recovery.js'
+import { KJAdapterError, KJValidationError } from './errors.js'
+import { sceneCursor } from './snap-scene.js'
 import { openDrawingInspection, type KJDrawingInspectionOptions } from './drawing-inspection.js'
+import { navigation } from './canvas-navigation.js'
 import { aciColor, KJCanvasRenderer } from './canvas-renderer.js'
 import { createDxfPreview } from './dxf-preview.js'
 import { createKJDrawSDK } from './sdk.js'
@@ -7,7 +11,7 @@ import { KJDocument } from './document.js'
 import type { KJCommandArguments } from './commands.js'
 import { editEntityGrip, type KJEntityGrip, type KJPointInput } from './grips.js'
 import type { KJReadonlyObjectRecord } from './schema.js'
-import { getDocumentSnapSettings, KJ_SNAP_MODES, nearestPointOnEntity2, type KJSnapCandidate, type KJSnapMode } from './snapping.js'
+import { getDocumentSnapSettings, prepareSnapIndex, KJ_SNAP_MODES, nearestPointOnEntity2, type KJSnapCandidate, type KJSnapMode } from './snapping.js'
 import type { KJDxfPlotSettings } from './plot-settings.js'
 import type { KJFileAdapterOptions, KJFileReadProgress } from './file-adapters.js'
 import { openDrawingPrintWindow, type KJDrawingPrintHtml, type KJDrawingPrintOptions } from './print-export.js'
@@ -66,6 +70,14 @@ export interface KJDrawWorkbenchOptions {
   title?: string
   /** Browser-side ceiling checked before a selected file is read into memory. */
   maxFileBytes?: number
+  /** Opt into a request from the built-in file picker. Only true allows one
+   * larger DXF read. The host byte ceiling and document authority still apply. */
+  confirmLargeDxf?: (request: Readonly<{
+    fileName: string
+    bytes: number
+    reason: 'size' | 'entity' | 'tag'
+    signal: AbortSignal
+  }>) => boolean | Promise<boolean>
   onChange?: (event: KJDrawWorkbenchChange) => void
   onError?: (error: unknown) => void
 }
@@ -78,6 +90,10 @@ export interface KJDrawWorkbenchChange {
 
 export interface KJWorkbenchOpenOptions extends KJFileAdapterOptions {
   fileName?: string
+  /** Authorize this DXF read only (64 MiB, 1M entities, 8M tags). Requires
+   * a module Worker by default. Explicit lower limits still apply. The SDK
+   * releases this import when its last editor switches or is disposed. */
+  largeDxf?: boolean
 }
 
 export interface KJWorkbenchSaveOptions extends KJFileAdapterOptions {
@@ -162,6 +178,7 @@ const copy = {
   en: {
     drawingSpace: 'Drawing space', modelSpace: 'Model', paperPreview: 'Paper preview · return to Model to edit',
     pageSetup: 'Page setup', dimensionStyles: 'Dimension styles', dimensionStylesDescription: 'Create, edit, or activate native dimension styles.', newDimensionStyle: 'New style', setCurrentStyle: 'Set current', currentStyle: 'Current', styleName: 'Style name', dimensionArrowSize: 'Arrow size', dimensionExtensionOffset: 'Extension-line offset', dimensionExtensionBeyond: 'Extension beyond dimension line', textStyles: 'Text styles', textStylesDescription: 'Manage local font references and native CAD text metrics. Font files are referenced, not embedded.', newTextStyle: 'New style', fontFamily: 'Font family / fallback name', fontFile: 'Local font file reference', bigFontFile: 'Big-font file reference', fixedTextHeight: 'Fixed height (0 = per object)', textWidthFactor: 'Width factor', textObliqueAngle: 'Oblique angle (degrees)', snapSettings: 'Object snap settings', snapSettingsDescription: 'Choose which native object snaps are active and the screen-pixel capture aperture.', snapModes: 'Object snap modes', snapAperture: 'Capture aperture (pixels)', snapApertureError: 'Capture aperture must be a positive number.', snapSettingsApplied: 'Object snap settings applied', pageDescription: 'Configure the selected sheet for DXF export. Blank fields keep existing values. This does not print the drawing.', pageSheet: 'Sheet', pageStale: 'The drawing changed. Close and reopen the dialog before applying.', pageWidth: 'Paper width (mm)', pageHeight: 'Paper height (mm)', pageLeft: 'Left margin (mm)', pageRight: 'Right margin (mm)', pageTop: 'Top margin (mm)', pageBottom: 'Bottom margin (mm)', pageUnits: 'Plot units', pageRotation: 'Rotation (counterclockwise)', pageNumerator: 'Custom scale: paper units', pageDenominator: 'Custom scale: drawing units', pageScaleNote: 'Choose Fit to paper or edit the custom ratio. Window coordinates use drawing units; physical offsets use millimeters.', pageUnchanged: 'Keep existing', pageInches: 'Inches', pageMm: 'Millimeters', pagePixels: 'Pixels', pageArea: 'Plot area', pageDisplay: 'Last display', pageExtents: 'Drawing extents', pageLimits: 'Drawing limits', pageView: 'Named view', pageWindow: 'Window', pageLayout: 'Layout', pageViewName: 'View name', pageMinX: 'Window minimum X', pageMinY: 'Window minimum Y', pageMaxX: 'Window maximum X', pageMaxY: 'Window maximum Y', pageOriginX: 'Origin X (mm)', pageOriginY: 'Origin Y (mm)', pageScaleMode: 'Scale mode', pageFit: 'Fit to paper', pageCustom: 'Custom ratio',
+    openReadDxf: 'Reading and parsing DXF', openTags: 'tags', openSample: 'Sample preview', openFinalize: 'Finalizing drawing', openIndex: 'Building spatial index',
     open: 'Open', openSource: 'Reading file', openParse: 'Parsing drawing', openImport: 'Building drawing', openCancelHint: 'Esc cancels', openCancelled: 'Open cancelled', saveKjd: 'Save KJD', exportDxf: 'Export DXF', exportSvg: 'Export SVG', exportPng: 'Export PNG', print: 'Print / PDF', printOpened: 'Print dialog opened · choose Save as PDF for vector output', draw: 'Draw', modify: 'Modify', view: 'View',
     inspectDrawing: 'Inspect', select: 'Select', pan: 'Pan', line: 'Line', polyline: 'Polyline', circle: 'Circle', arc: 'Arc', rectangle: 'Rectangle', text: 'Text', measure: 'Measure',
     undo: 'Undo', redo: 'Redo', erase: 'Delete', move: 'Move', copy: 'Copy', rotate: 'Rotate', offset: 'Offset', fit: 'Fit', grid: 'Grid', ortho: 'Ortho', orthoOn: 'Orthogonal drafting on', orthoOff: 'Orthogonal drafting off', orthoBusy: 'Finish or cancel the current operation before changing Ortho', polar: 'Polar', polarOn: 'Polar tracking on', polarOff: 'Polar tracking off', polarBusy: 'Finish or cancel the current operation before changing Polar tracking', layers: 'Layers', properties: 'Properties',
@@ -182,6 +199,7 @@ const copy = {
   'zh-CN': {
     drawingSpace: '图纸空间', modelSpace: '模型', paperPreview: '纸空间只读预览 · 返回模型后编辑',
     pageSetup: '页面设置', dimensionStyles: '标注样式', dimensionStylesDescription: '创建、编辑或启用原生标注样式。', newDimensionStyle: '新建样式', setCurrentStyle: '设为当前', currentStyle: '当前', styleName: '样式名称', dimensionArrowSize: '箭头大小', dimensionExtensionOffset: '尺寸界线偏移', dimensionExtensionBeyond: '尺寸界线超出量', textStyles: '文字样式', textStylesDescription: '管理本地字体引用和原生 CAD 文字参数。字体文件仅引用，不会嵌入。', newTextStyle: '新建样式', fontFamily: '字体族 / 回退名称', fontFile: '本地字体文件引用', bigFontFile: '大字体文件引用', fixedTextHeight: '固定高度（0 表示按对象）', textWidthFactor: '宽度系数', textObliqueAngle: '倾斜角（度）', snapSettings: '对象捕捉设置', snapSettingsDescription: '选择启用的原生对象捕捉模式，并设置屏幕像素捕捉范围。', snapModes: '对象捕捉模式', snapAperture: '捕捉范围（像素）', snapApertureError: '捕捉范围必须是大于 0 的数字。', snapSettingsApplied: '对象捕捉设置已应用', pageDescription: '配置选定图纸的 DXF 导出参数。空字段保留已有值；本操作不执行打印。', pageSheet: '图纸布局', pageStale: '图档已变更，请关闭并重新打开对话框后再应用。', pageWidth: '纸张宽度（毫米）', pageHeight: '纸张高度（毫米）', pageLeft: '左边距（毫米）', pageRight: '右边距（毫米）', pageTop: '上边距（毫米）', pageBottom: '下边距（毫米）', pageUnits: '打印单位', pageRotation: '旋转（逆时针）', pageNumerator: '自定义比例：纸张单位', pageDenominator: '自定义比例：绘图单位', pageScaleNote: '可选适合纸张或编辑自定义比例。窗口坐标使用绘图单位，物理偏移使用毫米。', pageUnchanged: '保留已有值', pageInches: '英寸', pageMm: '毫米', pagePixels: '像素', pageArea: '打印范围', pageDisplay: '上次显示范围', pageExtents: '图形范围', pageLimits: '图形界限', pageView: '命名视图', pageWindow: '窗口', pageLayout: '布局', pageViewName: '视图名称', pageMinX: '窗口最小 X', pageMinY: '窗口最小 Y', pageMaxX: '窗口最大 X', pageMaxY: '窗口最大 Y', pageOriginX: '原点 X（毫米）', pageOriginY: '原点 Y（毫米）', pageScaleMode: '比例模式', pageFit: '适合纸张', pageCustom: '自定义比例',
+    openReadDxf: '正在读取并解析 DXF', openTags: '组码', openSample: '抽样预览', openFinalize: '正在整理图纸', openIndex: '正在建立空间索引',
     open: '打开', openSource: '正在读取文件', openParse: '正在解析图纸', openImport: '正在构建图纸', openCancelHint: 'Esc 取消', openCancelled: '已取消打开', saveKjd: '保存 KJD', exportDxf: '导出 DXF', exportSvg: '导出 SVG', exportPng: '导出 PNG', print: '打印 / PDF', printOpened: '已打开打印对话框 · 选择另存为 PDF 可保留矢量', draw: '绘图', modify: '修改', view: '视图',
     inspectDrawing: '图纸分析', select: '选择', pan: '平移', line: '直线', polyline: '多段线', circle: '圆', arc: '圆弧', rectangle: '矩形', text: '文字', measure: '测距',
     undo: '撤销', redo: '重做', erase: '删除', move: '移动', copy: '复制', rotate: '旋转', offset: '偏移', fit: '全图', grid: '栅格', ortho: '正交', orthoOn: '正交绘图已开启', orthoOff: '正交绘图已关闭', orthoBusy: '请先完成或取消当前操作，再切换正交模式', polar: '极轴', polarOn: '极轴跟踪已开启', polarOff: '极轴跟踪已关闭', polarBusy: '请先完成或取消当前操作，再切换极轴跟踪', layers: '图层', properties: '特性',
@@ -262,6 +280,10 @@ const WORKBENCH_STYLE = `
 .kjwb .navigator{position:absolute;z-index:4;right:12px;top:50%;transform:translateY(-50%);display:grid;gap:2px;padding:3px;border:1px solid var(--border);border-radius:var(--radius);background:#fffffff2;box-shadow:0 7px 22px #17233a24}.kjwb .navigator button{width:32px;height:32px;min-height:32px;padding:6px;display:grid;place-items:center}.kjwb .navigator button.active{background:var(--action-soft);border-color:#c8d8fa}.kjwb .navigator button.active .icon{color:var(--action)}
 .kjwb .draft-actions{position:absolute;z-index:4;left:12px;top:12px;display:flex;gap:4px;padding:3px;border:1px solid var(--border);border-radius:var(--radius);background:#fffffff2;box-shadow:0 6px 18px #17233a1f}.kjwb .draft-actions button{height:32px;padding:0 10px}.kjwb .draft-actions button:disabled{display:none}
 .kjwb .boundary-actions{flex-wrap:wrap;max-width:calc(100% - 24px);align-items:center}.kjwb .boundary-summary{min-width:0;padding:0 7px;font-size:12px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
+.kjwb .open-status{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);z-index:6;width:min(700px,calc(100% - 24px));display:flex;align-items:center;gap:10px;padding:6px 8px 6px 12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--text);box-shadow:0 8px 26px #17233a24;font-variant-numeric:tabular-nums}
+.kjwb .open-status>div{flex:1;min-width:0;overflow-wrap:anywhere}.kjwb .open-status small{display:none;color:var(--muted);margin-right:8px}.kjwb [data-dxf-preview]~.open-status small{display:inline}
+.kjwb .open-status button{flex:none;min-height:36px;padding:0 10px}.kjwb .open-status time{color:var(--muted);white-space:nowrap}
+.kjwb .canvas-wrap:has(.open-status) :is(.command,.hint){display:none}
 .kjwb .hint{position:absolute;left:12px;bottom:12px;max-width:min(540px,calc(100% - 24px));padding:7px 10px;border:1px solid var(--border);border-radius:var(--radius);background:#fffffff2;color:var(--muted);box-shadow:0 4px 16px #17233a14;pointer-events:none}.kjwb .snap{position:absolute;z-index:3;width:9px;height:9px;border:2px solid var(--brand);box-shadow:0 0 0 2px #20293680;transform:translate(-50%,-50%);pointer-events:none;display:none}.kjwb .snap::after{content:attr(data-label);position:absolute;left:12px;top:8px;padding:2px 5px;border-radius:3px;background:#202936e8;color:#fff;font:11px/15px var(--kj-sans,system-ui,sans-serif);white-space:nowrap}
 .kjwb .command{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);width:min(700px,calc(100% - 28px));min-height:40px;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:8px;padding:3px 4px 3px 11px;border:1px solid var(--border);border-radius:var(--radius);background:#fffffff5;box-shadow:0 8px 26px #17233a24}.kjwb .command span{font:12px/16px var(--kj-mono,ui-monospace,SFMono-Regular,Consolas,monospace);font-weight:700;color:var(--muted);letter-spacing:.025em}.kjwb .command input{min-width:0;height:32px;border:0;outline:0;background:transparent;color:var(--text)}.kjwb .command input::placeholder{color:#8b96a6}.kjwb .command button{height:32px;padding:0 14px;background:var(--action);border-color:var(--action);color:#fff}.kjwb .command+.hint{bottom:60px}
 .kjwb .inspector{padding:12px}.kjwb .empty{margin:2px 0;color:var(--muted);line-height:1.65}.kjwb .entity-title{padding-bottom:10px;border-bottom:1px solid var(--border);font-size:16px;font-weight:700;margin-bottom:8px}.kjwb .kv{display:grid;grid-template-columns:82px minmax(0,1fr);gap:9px;padding:8px 0;border-bottom:1px solid var(--surface-subtle)}.kjwb .kv span{color:var(--muted)}.kjwb .kv b{font-weight:600;overflow:hidden;text-overflow:ellipsis}.kjwb .field{display:grid;gap:6px;margin:12px 0}.kjwb .field span{font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.025em}.kjwb .field input,.kjwb .field select{min-width:0;width:100%;height:32px;padding:0 9px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--text);outline:0}.kjwb .field input:focus,.kjwb .field select:focus{border-color:var(--action);box-shadow:0 0 0 2px var(--action-soft)}.kjwb .apply{width:100%;height:32px;background:var(--action);border-color:var(--action);color:#fff}.kjwb .warning{margin-top:12px;padding:9px;border:1px solid #e4b95f;border-radius:var(--radius);background:#fff8e8;color:#76530c;font-size:12px}
@@ -370,6 +392,21 @@ function sourceByteLength(source: unknown): number | null {
   if (source instanceof ArrayBuffer || ArrayBuffer.isView(source)) return source.byteLength
   if (typeof Blob !== 'undefined' && source instanceof Blob) return source.size
   return null
+}
+
+const largeDxfCeiling = { maxBytes: 64 * 1024 ** 2, maxEntities: 1_000_000, maxTags: 8_000_000 }
+
+function largeDxfReadOptions(options: KJWorkbenchOpenOptions, hostLimit: number): KJWorkbenchOpenOptions {
+  const limits = { ...largeDxfCeiling, maxBytes: Math.min(hostLimit, largeDxfCeiling.maxBytes) }
+  const nested = options.limits as Record<string, unknown> | undefined
+  for (const key of Object.keys(limits) as (keyof typeof limits)[]) {
+    for (const value of [options[key], nested?.[key]]) {
+      if (value == null) continue
+      if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) throw new RangeError(`Invalid DXF limit: ${key}`)
+      limits[key] = Math.min(limits[key], value)
+    }
+  }
+  return { ...options, limits, dxfWorker: options.dxfWorker ?? true }
 }
 
 function entityIdsFromCommandResult(value: unknown): string[] {
@@ -482,12 +519,12 @@ export class KJDrawWorkbench {
   #draftPoints: Point2[] = []
   #cursorWorld: Point2 | null = null
   #draftInputDirection: Point2 | null = null
+  #snapPreparation: AbortController | null = null
   #snapWorld: Point2 | null = null
   #snapMode: KJSnapMode | null = null
   #snapCandidate: Readonly<KJSnapCandidate> | null = null
   #pendingText = 'KJDraw'
   #pendingTextType: 'TEXT' | 'MTEXT' = 'TEXT'
-  #snappableEntityIds: string[] = []
   #panStart: Point2 | null = null
   #activePointer: number | null = null
   #selectionDrag: (KJWorkbenchPointerBinding & { ids: readonly string[]; baseWorld: Point2; currentWorld: Point2 }) | null = null
@@ -551,6 +588,7 @@ export class KJDrawWorkbench {
     if (!overlayContext) throw new Error('Canvas 2D overlay is unavailable')
     this.#overlayContext = overlayContext
     this.renderer = new KJCanvasRenderer(this.#canvas, { theme: this.#theme, grid: options.grid ?? true, padding: 82 })
+    navigation.get(this.renderer)!.enable()
     if (typeof ResizeObserver !== 'undefined') {
       this.#overlayObserver = new ResizeObserver(() => this.#drawOverlay())
       this.#overlayObserver.observe(this.#canvas)
@@ -800,31 +838,87 @@ export class KJDrawWorkbench {
     }
   }
 
+  async #openPickedFile(file: File): Promise<void> {
+    const confirm = this.#options.confirmLargeDxf
+    const regular = () => this.open(file, { fileName: file.name })
+    if (!confirm || file.size > Math.min(this.#maxFileBytes, largeDxfCeiling.maxBytes) ||
+        formatFromName(file.name, this.sdk) !== 'DXF' || this.sdk.fileAdapters.find({ format: 'DXF' })?.id !== 'kanjie.dxf.ascii') {
+      await regular()
+      return
+    }
+    let reason: 'size' | 'entity' | 'tag' = 'size'
+    if (file.size <= 20 * 1024 ** 2) {
+      try { await regular(); return }
+      catch (error) {
+        // Offer one retry only for the built-in reader's count ceilings.
+        if (!(error instanceof KJAdapterError) || !(error.cause instanceof KJValidationError)) throw error
+        const match = /^DXF (tag|entity) count exceeds the [0-9]+ read limit$/.exec(error.cause.message)
+        if (!match) throw error
+        reason = match[1] === 'tag' ? 'tag' : 'entity'
+      }
+    }
+    this.#fileReadAbort?.abort()
+    const request = new AbortController()
+    this.#fileReadAbort = request
+    try {
+      const approved = await confirm(Object.freeze({ fileName: file.name, bytes: file.size, reason, signal: request.signal }))
+      if (request.signal.aborted || this.#abort.signal.aborted) return
+      if (approved !== true) { this.#setMessage(this.#t('openCancelled')); return }
+    } finally {
+      if (this.#fileReadAbort === request) this.#fileReadAbort = null
+    }
+    await this.open(file, { fileName: file.name, largeDxf: true })
+  }
+
   async open(source: unknown, options: KJWorkbenchOpenOptions = {}): Promise<KJDocument> {
     if (this.#abort.signal.aborted) throw new Error('KJDraw workbench has been disposed')
     const byteLength = sourceByteLength(source)
     if (byteLength != null && byteLength > this.#maxFileBytes) throw new RangeError(`${this.#t('fileTooLarge')}: ${byteLength.toLocaleString()} > ${this.#maxFileBytes.toLocaleString()} bytes`)
     if (options.signal?.aborted) throw new DOMException('Open aborted', 'AbortError')
-    const format = options.format ?? formatFromName(options.fileName ?? '', this.sdk)
+    const fileName = options.fileName ?? (typeof File !== 'undefined' && source instanceof File ? source.name : undefined)
+    const large = options.largeDxf === true
+    const format = options.format ?? formatFromName((large ? fileName : options.fileName) ?? '', this.sdk)
+    if (large) {
+      if (format?.toUpperCase() !== 'DXF' || this.sdk.fileAdapters.find({ ...options, format, operation: 'read' })?.id !== 'kanjie.dxf.ascii') {
+        throw new TypeError('largeDxf requires the built-in DXF reader and a DXF filename or format')
+      }
+      options = largeDxfReadOptions(options, this.#maxFileBytes)
+    }
     this.#fileReadAbort?.abort()
     const controller = new AbortController()
     this.#fileReadAbort = controller
     const abort = () => controller.abort()
     options.signal?.addEventListener('abort', abort, { once: true })
     const preview = createDxfPreview(this.#canvas, this.#theme)
-    controller.signal.addEventListener('abort', preview.dispose, { once: true })
+    let status = format?.toUpperCase() === 'DXF' ? this.#dxfOpenStatus(controller) : null
+    const clear = () => { preview.dispose(); status?.dispose() }
+    controller.signal.addEventListener('abort', clear, { once: true })
     let drawing: KJDocument
     try {
       drawing = await this.sdk.readDetachedDocument(source, {
         ...options, ...(format === undefined ? {} : { format }), signal: controller.signal,
+        onProgress: progress => {
+          if (controller.signal.aborted || this.#fileReadAbort !== controller) return
+          // A bare Blob may be identified by the adapter only after reading
+          // its header. Do not guess the reader from a browser File's name.
+          if (!format && progress.unit === 'tags') status ??= this.#dxfOpenStatus(controller)
+          if (status) status.progress(progress)
+          else if (format) this.#showFileProgress(progress)
+          options.onProgress?.(progress)
+        },
         onDxfPreview: segments => {
-          if (controller.signal.aborted) return
+          if (controller.signal.aborted || this.#fileReadAbort !== controller) return
+          if (!format) status ??= this.#dxfOpenStatus(controller)
           preview.push(segments)
           options.onDxfPreview?.(segments)
         },
       })
       try {
-        if (format?.toUpperCase() === 'DXF') await this.renderer.prepareDocument(drawing, { spaceId: null, signal: controller.signal })
+        if (status) {
+          controller.signal.throwIfAborted()
+          status.index()
+          await this.renderer.prepareDocument(drawing, { spaceId: null, signal: controller.signal })
+        }
         controller.signal.throwIfAborted()
       } catch (error) {
         if (this.sdk.documents.get(drawing.id) !== drawing) drawing.unbindAuthority()
@@ -835,12 +929,13 @@ export class KJDrawWorkbench {
         if (this.#fileReadAbort === controller && !this.#abort.signal.aborted) this.#setMessage(this.#t('openCancelled'))
         throw new DOMException('Open aborted', 'AbortError')
       }
+      if (status) this.#setMessage(this.#t('openFailed'))
       throw error
     } finally {
       if (this.#fileReadAbort === controller) this.#fileReadAbort = null
       options.signal?.removeEventListener('abort', abort)
-      controller.signal.removeEventListener('abort', preview.dispose)
-      preview.dispose()
+      controller.signal.removeEventListener('abort', clear)
+      clear()
     }
     try {
       const previous = this.sdk.documents.get(drawing.id)
@@ -853,12 +948,16 @@ export class KJDrawWorkbench {
         this.#releaseCurrentDocumentLease()
         this.sdk.closeDocument(drawing.id)
       }
-      await this.setDocument(drawing)
+      // Opted-in imports are owned by their editor views. Drop their SDK
+      // registration after the last view switches drawings or is disposed.
+      // Ordinary opens and host-provided documents retain existing ownership.
+      await this.#setDocument(drawing, large && !previous)
     } catch (error) {
       if (this.sdk.documents.get(drawing.id) !== drawing) drawing.unbindAuthority()
+      if (status && !this.#fileReadAbort) this.#setMessage(this.#t('openFailed'))
       throw error
     }
-    this.#fileName = options.fileName ?? `${drawing.id}.${String(format ?? 'kjd').toLowerCase()}`
+    this.#fileName = fileName ?? `${drawing.id}.${String(format ?? (status ? 'dxf' : 'kjd')).toLowerCase()}`
     this.#setMessage(`${this.#t('open')} · ${this.#fileName}`)
     return drawing
   }
@@ -961,6 +1060,7 @@ export class KJDrawWorkbench {
     this.#fileReadAbort?.abort(); this.#fileReadAbort = null
     this.#cancelGesture()
     this.#abort.abort()
+    this.#snapPreparation?.abort()
     this.#disposeDocument?.(); this.#disposeDocument = null
     this.#disposeSelection?.(); this.#disposeSelection = null
     this.#overlayObserver?.disconnect(); this.#overlayObserver = null
@@ -1133,7 +1233,7 @@ export class KJDrawWorkbench {
       if (!file) return
       void this.#run(async () => {
         try {
-          await this.open(file, { fileName: file.name, onProgress: progress => this.#showFileProgress(progress) })
+          await this.#openPickedFile(file)
         } catch (error) {
           if (!(error instanceof DOMException && error.name === 'AbortError')) throw error
         } finally {
@@ -1142,7 +1242,15 @@ export class KJDrawWorkbench {
       })
     }, { signal })
     query<HTMLButtonElement>(this.root, '[data-action="save-kjd"]').addEventListener('click', () => void this.#run(() => this.save('KJD')), { signal })
-    query<HTMLButtonElement>(this.root, '[data-action="save-dxf"]').addEventListener('click', () => void this.#run(() => this.save('DXF')), { signal })
+    query<HTMLButtonElement>(this.root, '[data-action="save-dxf"]').addEventListener('click', () => void this.#run(async () => {
+      const drawing = this.document
+      if (!drawing || !hasRecoverySource(drawing)) return this.save('DXF')
+      const message = this.#locale === 'zh-CN'
+        ? '原图含失效引用。是否另存恢复副本？仅支持直线、点、圆和圆弧的坐标修改。将保留失效引用，并在需要时补上文件结束标记。无法找回缺失对象。其他修改请保存为 KJD。'
+        : 'Save a recovery copy? This drawing has missing references. Only LINE, POINT, CIRCLE and ARC coordinate edits can be saved. Missing links stay unresolved and file terminators may be appended. Save KJD for other edits.'
+      if (!globalThis.confirm(message) || this.document !== drawing) return
+      return this.save('DXF', { dxfMissingReferences: 'preserve', fileName: this.#fileName.replace(/\.[^.]+$/, '') + '-recovered.dxf' })
+    }), { signal })
     query<HTMLButtonElement>(this.root, '[data-action="save-svg"]').addEventListener('click', () => void this.#run(() => this.save('SVG')), { signal })
     query<HTMLButtonElement>(this.root, '[data-action="save-png"]').addEventListener('click', () => void this.#run(() => this.exportPng()), { signal })
     query<HTMLButtonElement>(this.root, '[data-action="print"]').addEventListener('click', () => void this.#run(() => this.print()), { signal })
@@ -1189,7 +1297,9 @@ export class KJDrawWorkbench {
     this.#canvas.addEventListener('wheel', event => {
       event.preventDefault()
       if (this.#selectionDrag || this.#boxSelection || this.#gripGesture || event.buttons !== 0) return
-      this.renderer.zoomAt(Math.exp(-event.deltaY * 0.0015), point(event, this.#canvas)); this.#refreshViewport()
+      this.renderer.zoomAt(Math.exp(-event.deltaY * 0.0015), point(event, this.#canvas), { render: false })
+      navigation.get(this.renderer)!.draw(() => this.#refreshViewport())
+      this.#refreshViewport()
     }, { signal, passive: false })
     this.#canvas.addEventListener('pointerdown', event => this.#pointerDown(event), { signal })
     this.#canvas.addEventListener('pointermove', event => this.#pointerMove(event), { signal })
@@ -1216,7 +1326,7 @@ export class KJDrawWorkbench {
       if (!session) return
       const points = session.points, previous = points.at(-2), last = points.at(-1)
       if (previous && last && Math.hypot(last[0] - previous[0], last[1] - previous[1]) <= 1e-9) {
-        session.undoPoint(); this.#syncDraftActions(); this.#refreshDraftPreview(); this.#drawOverlay()
+        session.undoPoint(); this.#syncDraftActions(); this.#drawOverlay()
       }
       if (session.state.canFinish) { event.preventDefault(); void this.#finishDraft(false) }
     }, { signal })
@@ -1281,7 +1391,6 @@ export class KJDrawWorkbench {
       this.#hoverGrip = null
       this.renderer.setSelection(selection.ids)
       this.#refreshSelectionPanels()
-      this.#refreshDraftPreview()
       this.#refreshGripPreview()
       this.#drawOverlay()
       this.root.dispatchEvent(new CustomEvent('kjdraw:selection', { detail: { document: drawing, ids: selection.ids }, bubbles: true, composed: true }))
@@ -1587,14 +1696,6 @@ export class KJDrawWorkbench {
     if (command) command.placeholder = state ? this.#t('coordinateHint') : this.#t('commandHint')
   }
 
-  #refreshDraftPreview(): void {
-    const gesture = this.#draftGesture
-    if (!gesture || gesture.document !== this.document) return
-    this.renderer.render()
-    const preview = gesture.session.preview(this.#cursorWorld ?? undefined)
-    if (preview) this.renderer.drawPreview([preview], this.#theme === 'dark' ? '#8fc4ff' : '#2863df')
-  }
-
   async #commitDraft(gesture: KJWorkbenchDraftGesture, spec: KJDraftEntitySpec): Promise<void> {
     if (this.document !== gesture.document) { this.#cancelGesture(); return }
     const points = gesture.session.points
@@ -1610,14 +1711,12 @@ export class KJDrawWorkbench {
       for (const [index, point] of retryPoints.entries()) this.#draftGesture?.session.addPoint(point, pointReferences[index] ?? null)
       this.renderer.render()
       this.#syncDraftActions()
-      this.#refreshDraftPreview()
       this.#drawOverlay()
       return
     }
     this.#beginDraftGesture(gesture.session.tool)
     this.#cursorWorld = null
     this.#setMessage(this.#draftPrompt(this.#draftGesture?.session.state.nextPoint ?? null))
-    this.#refreshDraftPreview()
     this.#drawOverlay()
   }
 
@@ -1632,7 +1731,6 @@ export class KJDrawWorkbench {
     if (spec === null && gesture.session.state.status !== 'collecting') return
     this.#setMessage(this.#draftPrompt(gesture.session.state.nextPoint))
     this.#syncDraftActions()
-    this.#refreshDraftPreview()
     this.#drawOverlay()
   }
 
@@ -1647,7 +1745,6 @@ export class KJDrawWorkbench {
     if (spec === null && gesture.session.state.status !== 'collecting') return true
     this.#setMessage(this.#draftPrompt(gesture.session.state.nextPoint))
     this.#syncDraftActions()
-    this.#refreshDraftPreview()
     this.#drawOverlay()
     return true
   }
@@ -1668,7 +1765,6 @@ export class KJDrawWorkbench {
     this.#draftInputDirection = null
     this.#setMessage(this.#draftPrompt(gesture.session.state.nextPoint))
     this.#syncDraftActions()
-    this.#refreshDraftPreview()
     this.#drawOverlay()
   }
 
@@ -2557,17 +2653,6 @@ export class KJDrawWorkbench {
     return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) }
   }
 
-  #visibleModelEntityIds(): string[] {
-    const drawing = this.document
-    if (!drawing) return []
-    const modelSpaceId = this.spaceId ?? drawing.spaces.modelSpaceId
-    const layers = new Map(drawing.getTable('layers')?.records.map(layer => [layer.id, layer.payload]) ?? [])
-    return drawing.listEntities({ ownerId: modelSpaceId }).filter(entity => {
-      const layer = layers.get(String(entity.payload.layerId ?? ''))
-      return entity.payload.visible !== false && layer?.visible !== false && layer?.frozen !== true
-    }).map(entity => entity.id)
-  }
-
   #orthoEnabled(): boolean {
     return Number(this.document?.header.systemVariables.ORTHOMODE ?? 0) !== 0
   }
@@ -2643,14 +2728,15 @@ export class KJDrawWorkbench {
   #snapAt(world: Point2, excludeIds: readonly string[] = []): Point2 | null {
     if (this.paperPreview) { this.#snapMode = null; this.#snapCandidate = null; return null }
     const drawing = this.document
-    if (!drawing || !this.#snappableEntityIds.length) { this.#snapMode = null; this.#snapCandidate = null; return null }
+    if (!drawing) { this.#snapMode = null; this.#snapCandidate = null; return null }
     let settings
     try { settings = getDocumentSnapSettings(drawing) } catch { this.#snapMode = null; this.#snapCandidate = null; return null }
     if (!settings.modes.length) { this.#snapMode = null; this.#snapCandidate = null; return null }
     const referencePoint = this.#orthoBase()
-    const candidate = this.sdk.snap(world, {
+    const candidate = this.sdk.snap(sceneCursor(world, this.renderer), {
       document: drawing,
-      entityIds: excludeIds.length ? this.#snappableEntityIds.filter(id => !excludeIds.includes(id)) : this.#snappableEntityIds,
+      // The SDK checks layer and entity visibility on the current space.
+      ...(excludeIds.length ? { excludeEntityIds: excludeIds } : {}),
       radius: settings.aperture / this.renderer.camera.scale,
       modes: settings.modes,
       spaceId: this.spaceId ?? drawing.spaces.modelSpaceId,
@@ -2725,6 +2811,7 @@ export class KJDrawWorkbench {
       event.preventDefault(); this.#panStart = location; this.#activePointer = event.pointerId; this.#canvas.setPointerCapture(event.pointerId); this.#canvas.classList.add('dragging')
       return
     }
+    navigation.get(this.renderer)!.finish()
     if (event.button === 0 && this.#boundarySession) {
       const phase = this.#boundarySession.state.phase, drawing = this.document
       if (!drawing || (phase !== 'boundaries' && phase !== 'targets')) return
@@ -2822,7 +2909,8 @@ export class KJDrawWorkbench {
       return
     }
     if (this.#panStart && this.#activePointer === event.pointerId) {
-      this.renderer.panBy(location[0] - this.#panStart[0], location[1] - this.#panStart[1])
+      this.renderer.panBy(location[0] - this.#panStart[0], location[1] - this.#panStart[1], { render: false })
+      navigation.get(this.renderer)!.draw(() => this.#refreshViewport())
       this.#panStart = location
       this.#cursorWorld = null
       this.#hideSnap()
@@ -2845,7 +2933,6 @@ export class KJDrawWorkbench {
     if (this.#draftGesture) this.#draftInputDirection = this.#cursorWorld
     if (coordinate) coordinate.textContent = `X ${this.#cursorWorld[0].toFixed(3)} · Y ${this.#cursorWorld[1].toFixed(3)}`
     this.#showSnap(snapped)
-    this.#refreshDraftPreview()
     this.#drawOverlay()
   }
 
@@ -3061,6 +3148,7 @@ export class KJDrawWorkbench {
   }
 
   #cancelPointer(): void {
+    if (this.#panStart) navigation.get(this.renderer)!.finish()
     const ids = [this.#activePointer, this.#selectionDrag?.pointerId, this.#boxSelection?.pointerId, this.#gripGesture?.pointerId, this.#fencePointer, this.#boundaryPointer?.pointerId]
     const hadGripPreview = this.#gripGesture !== null
     this.#activePointer = null; this.#panStart = null; this.#selectionDrag = null; this.#boxSelection = null; this.#gripGesture = null; this.#hoverGrip = null; this.#fencePointer = null
@@ -3132,7 +3220,6 @@ export class KJDrawWorkbench {
     this.#boundarySession?.cancel()
     this.#boundarySession = null
     if (hadBoundarySession) this.#canvas.classList.remove('crosshair')
-    const hadDraft = this.#draftGesture !== null
     this.#draftGesture?.session.cancel()
     this.#draftGesture = null
     this.#draftInputDirection = null
@@ -3159,7 +3246,6 @@ export class KJDrawWorkbench {
     this.#textStyleBinding = null
     this.#cancelPointer()
     this.#hideSnap()
-    if (hadDraft) this.renderer.render()
     this.#syncDraftActions()
     this.#syncBoundaryActions()
     this.#drawOverlay()
@@ -3186,6 +3272,13 @@ export class KJDrawWorkbench {
     context.setTransform(width / cssWidth, 0, 0, height / cssHeight, 0, 0)
     context.clearRect(0, 0, cssWidth, cssHeight)
     const cursor = this.#cursorWorld
+    // Even before the first click a drafting session previews a POINT.
+    // Keep every transient draft on the overlay, including after resize.
+    const draft = this.#draftGesture
+    if (draft && draft.document === this.document) {
+      const preview = draft.session.preview(cursor ?? undefined)
+      if (preview) this.renderer.drawPreview([preview], this.#theme === 'dark' ? '#8fc4ff' : '#2863df', [0, 0], [], context)
+    }
     const modification = this.#modificationGesture
     if (modification) {
       this.renderer.render()
@@ -3364,7 +3457,6 @@ export class KJDrawWorkbench {
     const zoom = this.root.querySelector<HTMLElement>('[data-zoom]')
     if (zoom) zoom.textContent = `${Math.round(this.renderer.camera.scale * 100)}%`
     if (this.#snapWorld) this.#showSnap(this.#snapWorld)
-    this.#refreshDraftPreview()
     this.#drawOverlay()
   }
 
@@ -3382,10 +3474,24 @@ export class KJDrawWorkbench {
     if (!drawing) return
     this.#syncDrawingLayouts()
     this.#syncEditability()
-    this.#snappableEntityIds = this.#visibleModelEntityIds()
     const name = this.root.querySelector<HTMLElement>('[data-document-name]')
     if (name) name.textContent = this.#options.title ?? String(drawing.metadata.title ?? drawing.id)
     const count = drawing.listEntities().length
+    this.#snapPreparation?.abort()
+    this.#snapPreparation = null
+    if (count >= 4096 && !this.paperPreview) {
+      const controller = this.#snapPreparation = new AbortController()
+      const spaceId = this.spaceId ?? drawing.spaces.modelSpaceId
+      // Let the first paint run. A cold query remains valid if preparation
+      // is cancelled by an edit, a layout switch or a detached host.
+      requestAnimationFrame(() => {
+        if (controller.signal.aborted || this.renderer.canSnapScene(drawing, spaceId)) return
+        try { if (!getDocumentSnapSettings(drawing).modes.length) return } catch { return }
+        void prepareSnapIndex(drawing, { spaceId, signal: controller.signal }).catch(() => {
+          // Preparation is optional. Real queries still report any errors.
+        })
+      })
+    }
     const set = (selector: string, value: string) => { const element = this.root.querySelector<HTMLElement>(selector); if (element) element.textContent = value }
     set('[data-count]', `${count.toLocaleString()} ${count === 1 && this.#locale === 'en' ? 'entity' : this.#t('entities')}`)
     set('[data-revision]', `REV ${drawing.revision}`)
@@ -3961,6 +4067,52 @@ export class KJDrawWorkbench {
   #syncReadableFileFormats(): void {
     const file = this.root.querySelector<HTMLInputElement>('[data-file]')
     if (file) file.accept = readableFileAccept(this.sdk)
+  }
+  #dxfOpenStatus(controller: AbortController) {
+    const panel = this.root.ownerDocument.createElement('div')
+    panel.className = 'open-status'
+    // Show the preview label only when the renderer actually paints a sample.
+    panel.innerHTML = `<div><small>${this.#t('openSample')}</small><span role="status"></span></div><time aria-hidden="true"></time><button type="button" data-cancel-open>${this.#t('cancel')}</button>`
+    this.#canvas.parentElement!.append(panel)
+    const label = query<HTMLSpanElement>(panel, '[role=status]')
+    const elapsed = query<HTMLTimeElement>(panel, 'time')
+    const cancel = query<HTMLButtonElement>(panel, '[data-cancel-open]')
+    cancel.title = this.#t('openCancelHint')
+    cancel.onclick = () => controller.abort()
+    const start = performance.now()
+    const timer = setInterval(() => {
+      elapsed.textContent = Math.floor((performance.now() - start) / 1000) + ' s'
+    }, 1000)
+    const count = new Intl.NumberFormat(this.#locale)
+    let bytes = ''
+    const show = (stage: string, text: string): void => {
+      panel.dataset.openStage = stage
+      label.textContent = text
+      this.#setMessage(text + ' · ' + this.#t('openCancelHint'))
+    }
+    show('source', this.#t('openSource'))
+    return {
+      progress: ({ phase, completed, total, unit }: Readonly<KJFileReadProgress>) => {
+        // DXF reads and parses chunks alternately. Totals belong only to the
+        // current phase, and the last import batch precedes document commit.
+        if (phase === 'import' && total !== undefined && completed >= total) {
+          show('finalize', this.#t('openFinalize'))
+          return
+        }
+        const amount = count.format(completed) + (total === undefined ? '' : ' / ' + count.format(total))
+        if (phase === 'import') {
+          show(phase, this.#t('openImport') + ' · ' + amount + ' ' + this.#t('entities'))
+          return
+        }
+        // Prefer a stable byte counter over flickering between bytes and tags
+        // as each chunk is decoded. A tag-only reader still reports its count.
+        if (unit === 'bytes') bytes = amount + ' B'
+        const detail = bytes || (unit === 'tags' ? amount + ' ' + this.#t('openTags') : '')
+        show(phase, this.#t('openReadDxf') + (detail ? ' · ' + detail : ''))
+      },
+      index: () => show('index', this.#t('openIndex')),
+      dispose: () => { clearInterval(timer); panel.remove() },
+    }
   }
   #showFileProgress(progress: Readonly<KJFileReadProgress>): void {
     const label = this.#t(progress.phase === 'source' ? 'openSource' : progress.phase === 'parse' ? 'openParse' : 'openImport')

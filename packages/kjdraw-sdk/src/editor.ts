@@ -3,7 +3,7 @@ import { KJEventBus } from './events.js'
 import type { KJDocument } from './document.js'
 import type { KJDrawSDK, KJSDKCommandEnvelopeReceipt } from './sdk.js'
 import type { KJCommandArguments } from './commands.js'
-import type { KJWorkbenchLayout, KJWorkbenchLocale, KJWorkbenchTheme, KJWorkbenchTool, KJWorkbenchOpenOptions, KJDrawWorkbenchChange } from './workbench.js'
+import type { KJDrawWorkbenchOptions, KJWorkbenchLayout, KJWorkbenchLocale, KJWorkbenchTheme, KJWorkbenchTool, KJWorkbenchOpenOptions, KJDrawWorkbenchChange } from './workbench.js'
 import type { KJFileAdapterOptions } from './file-adapters.js'
 
 export type { KJWorkbenchLayout } from './workbench.js'
@@ -34,6 +34,8 @@ export interface KJDrawEditorOptions {
   title?: string
   /** Maximum input file size in bytes. Default: 20 MiB. */
   maxFileBytes?: number
+  /** Ask the host before expanding limits for one DXF selected in the toolbar. */
+  confirmLargeDxf?: NonNullable<KJDrawWorkbenchOptions['confirmLargeDxf']>
   onReady?: (editor: KJDrawEditor) => void
   onChange?: (event: KJDrawWorkbenchChange) => void
   onSelectionChange?: (event: KJDrawEditorSelectionEvent) => void
@@ -64,7 +66,7 @@ export class KJDrawEditor {
   #events = new KJEventBus<KJDrawEditorEvents>()
   #abort = new AbortController()
   #title: string | null
-  #maxFileBytes: number
+  #maxFileBytes: number | undefined
   #operations: Promise<unknown> = Promise.resolve()
 
   constructor(container: string | HTMLElement | ShadowRoot, options: KJDrawEditorOptions = {}) {
@@ -72,7 +74,7 @@ export class KJDrawEditor {
     const host = typeof container === 'string' ? document.querySelector<HTMLElement>(container) : container
     if (!host) throw new Error(`KJDraw container was not found: ${String(container)}`)
     this.#title = options.title ?? null
-    this.#maxFileBytes = options.maxFileBytes ?? 20 * 1024 * 1024
+    this.#maxFileBytes = options.maxFileBytes
     if (options.onReady) this.#events.on('ready', options.onReady)
     if (options.onChange) this.#events.on('change', options.onChange)
     if (options.onSelectionChange) this.#events.on('selectionchange', options.onSelectionChange)
@@ -121,7 +123,8 @@ export class KJDrawEditor {
   open(source: Blob | string | ArrayBuffer | ArrayBufferView, options: KJWorkbenchOpenOptions = {}): Promise<KJDocument> {
     return this.#enqueue(async () => {
       const bytes = typeof source === 'string' ? new TextEncoder().encode(source).byteLength : source instanceof Blob ? source.size : source.byteLength
-      if (bytes > this.#maxFileBytes) throw new RangeError(`Input file exceeds maxFileBytes (${bytes} > ${this.#maxFileBytes})`)
+      const maxBytes = this.#maxFileBytes ?? (options.largeDxf === true ? 64 : 20) * 1024 ** 2
+      if (bytes > maxBytes) throw new RangeError(`Input file exceeds maxFileBytes (${bytes} > ${maxBytes})`)
       const fileName = options.fileName ?? (typeof File !== 'undefined' && source instanceof File ? source.name : undefined)
       this.#assertMounted()
       return this.workbench.open(source, { ...options, ...(fileName === undefined ? {} : { fileName }) })

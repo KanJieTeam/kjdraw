@@ -1,6 +1,7 @@
 import type { KJDocument } from './document.js'
 import { createDrawingContext } from './drawing-context.js'
 import { KJRevisionConflictError, KJValidationError } from './errors.js'
+import { layoutCadMText } from './geometry/text-layout.js'
 import { displayedEntityBounds } from './selection-geometry.js'
 import { deepFreeze } from './utils.js'
 
@@ -51,11 +52,11 @@ export function findDrawingText(document: KJDocument, query: KJDrawingTextQuery)
     expectedRevision: query.expectedRevision, ...(query.spaceId === undefined ? {} : { spaceId: query.spaceId }),
     limit: 0, maxLayers: 0, maxBytes,
   })
-  const state = document.snapshot()
+  const currentLayerId = document.getTable('layers')?.currentId
   const entities = document.listEntities({ ownerId: context.spaceId })
   const layerOf = (entity: typeof entities[number]) => {
-    const id = entity.payload.layerId ?? state.tables.layers.currentId
-    return typeof id === 'string' ? state.objects[id] : undefined
+    const id = entity.payload.layerId ?? currentLayerId
+    return typeof id === 'string' ? document.getObject(id) : undefined
   }
   const isVisible = (entity: typeof entities[number]): boolean => {
     const layer = layerOf(entity)
@@ -63,11 +64,12 @@ export function findDrawingText(document: KJDocument, query: KJDrawingTextQuery)
     return entity.payload.visible !== false && entity.payload.frozen !== true && !invisibleAttribute &&
       layer?.payload.visible !== false && layer?.payload.frozen !== true
   }
-  if (entities.length > 100000) throw new KJValidationError('Text search exceeds the 100000-entity scan limit')
+  let textCount = 0
   const fold = (value: string): string => query.caseSensitive ? value : value.toLowerCase()
   const needle = fold(query.search)
   const matching = entities.filter(entity => {
     if (!['TEXT', 'MTEXT', 'ATTRIB', 'ATTDEF'].includes(entity.type) || typeof entity.payload.text !== 'string') return false
+    if (++textCount > 100000) throw new KJValidationError('Text search exceeds the 100000-text-entity scan limit')
     if (!query.includeHidden && !isVisible(entity)) return false
     const haystack = fold(entity.payload.text)
     return query.match === 'exact' ? haystack === needle : haystack.includes(needle)
@@ -89,11 +91,22 @@ export function findDrawingText(document: KJDocument, query: KJDrawingTextQuery)
     const layer = layerOf(entity)
     const visible = isVisible(entity)
     const bounds = displayedEntityBounds(document, entity)
+    // Canvas can place rich runs that are outside the editable/vector subset.
+    // Preserve their search bounds and original control codes for inspection.
+    let editableLayout = bounds !== null
+    if (editableLayout && entity.type === 'MTEXT') {
+      const style = document.getObject(String(entity.payload.styleId ?? ''))?.payload
+      try { layoutCadMText(entity.payload, style) }
+      catch (error) {
+        if (!(error instanceof KJValidationError)) throw error
+        editableLayout = false
+      }
+    }
     result.matches.push({
       id: entity.id, handle: entity.handle, type: entity.type, text: entity.payload.text,
       position: entity.payload.position ?? null, bounds, boundsAreApproximate: bounds !== null,
       layerId: layer?.id ?? null, layerName: layer?.name ?? null, ownerId: entity.ownerId,
-      visible, textEditCandidate: bounds !== null && visible && entity.payload.locked !== true && entity.payload.frozen !== true && layer?.payload.locked !== true &&
+      visible, textEditCandidate: editableLayout && visible && entity.payload.locked !== true && entity.payload.frozen !== true && layer?.payload.locked !== true &&
         context.spaceId === document.spaces.modelSpaceId && ['TEXT', 'MTEXT'].includes(entity.type),
     })
     result.nextOffset = index + 1 < matching.length ? index + 1 : null

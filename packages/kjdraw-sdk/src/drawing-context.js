@@ -383,13 +383,14 @@ const annotationShape = {
         styleAngularUnits: scalar
     }
 };
-function dimensionAnnotation(entity, geometry, state) {
-    const coordinateSpace = entity.ownerId === state.spaces.modelSpaceId ? 'model-xy' : state.spaces.paperSpaceIds.includes(String(entity.ownerId)) ? 'paper-xy' : 'block-local';
+function dimensionAnnotation(entity, geometry, document) {
+    const spaces = document.spaces;
+    const coordinateSpace = entity.ownerId === spaces.modelSpaceId ? 'model-xy' : spaces.paperSpaceIds.includes(String(entity.ownerId)) ? 'paper-xy' : 'block-local';
     const type = String(geometry.dimensionType), angular = type === 'ANGULAR' || type === 'ANGULAR_3_POINT';
-    const measurementUnit = angular ? 'degrees' : coordinateSpace === 'model-xy' ? state.header.units : 'unknown';
+    const measurementUnit = angular ? 'degrees' : coordinateSpace === 'model-xy' ? document.header.units : 'unknown';
     const styleId = typeof geometry.styleId === 'string' && geometry.styleId ? geometry.styleId : null;
-    const record = styleId && Object.hasOwn(state.objects, styleId) ? state.objects[styleId] : undefined;
-    const validStyle = record?.kind === 'table-record' && record.type === 'DIM_STYLE' && !record.erased && state.tables.dimensionStyles.recordIds.includes(record.id);
+    const record = styleId ? document.getObject(styleId) : undefined;
+    const validStyle = record?.kind === 'table-record' && record.type === 'DIM_STYLE' && !record.erased && document.getTable('dimensionStyles')?.records.some((style)=>style.id === record.id);
     const style = validStyle ? record.payload : {};
     const inputNumber = (value)=>typeof value === 'number' && Number.isFinite(value) ? value : null;
     const base = {
@@ -446,7 +447,7 @@ function dimensionAnnotation(entity, geometry, state) {
         effectiveStyle
     };
 }
-function nativeGeometry(entity, state) {
+function nativeGeometry(entity, document) {
     const shape = Object.hasOwn(GEOMETRY, entity.type) ? GEOMETRY[entity.type] : undefined;
     if (!shape) return {
         geometry: null,
@@ -465,7 +466,7 @@ function nativeGeometry(entity, state) {
             geometry.cachedMeasurement = geometry.measurement ?? null;
             delete geometry.measurement;
             budget.charge((hadCache ? 'cachedMeasurement'.length - 'measurement'.length : '"cachedMeasurement":null'.length + (Object.keys(geometry).length > 1 ? 1 : 0)) + ',"annotation":'.length);
-            geometry.annotation = project(dimensionAnnotation(entity, geometry, state), annotationShape, budget);
+            geometry.annotation = project(dimensionAnnotation(entity, geometry, document), annotationShape, budget);
         }
         return {
             geometry,
@@ -501,7 +502,12 @@ export function createLayoutContext(document, options = {}) {
     if (offset && revision === undefined) throw new KJValidationError('Layout context continuation requires expectedRevision');
     if (!document || typeof document.snapshot !== 'function') throw new KJValidationError('Layout context requires a KJDocument');
     if (revision !== undefined && revision !== document.revision) throw new KJRevisionConflictError(revision, document.revision);
-    const state = document.snapshot();
+    const state = {
+        revision: document.revision,
+        documentId: document.id,
+        spaces: document.spaces,
+        header: document.header
+    };
     if (revision !== undefined && revision !== state.revision) throw new KJRevisionConflictError(revision, state.revision);
     checkIdentity(state.documentId, maxBytes);
     const layouts = [];
@@ -522,7 +528,7 @@ export function createLayoutContext(document, options = {}) {
             maxBytes
         }
     };
-    const live = state.spaces.layoutIds.filter((id)=>state.objects[id]?.kind === 'layout' && !state.objects[id]?.erased);
+    const live = state.spaces.layoutIds.filter((id)=>document.getObject(id)?.kind === 'layout');
     const fits = (entry)=>jsonBytes({
             ...result,
             layouts: entry ? [
@@ -535,8 +541,8 @@ export function createLayoutContext(document, options = {}) {
     if (!fits()) throw new KJValidationError('Layout context document identity cannot fit the response budget');
     let cursor = offset;
     while(cursor < live.length && layouts.length < limit){
-        const layout = state.objects[live[cursor]], spaceId = layout.payload.blockRecordId;
-        if (typeof spaceId !== 'string' || state.objects[spaceId]?.kind !== 'block-record' || state.objects[spaceId].erased) throw new KJValidationError('Layout context requires a live owner space');
+        const layout = document.getObject(live[cursor]), spaceId = layout.payload.blockRecordId;
+        if (typeof spaceId !== 'string' || document.getObject(spaceId)?.kind !== 'block-record') throw new KJValidationError('Layout context requires a live owner space');
         for (const value of [
             layout.id,
             spaceId
@@ -588,6 +594,7 @@ export function createLayoutContext(document, options = {}) {
     }
     result.nextOffset = cursor < live.length ? cursor : null;
     result.truncated = result.nextOffset !== null || layouts.some((layout)=>layout.omitted.length > 0);
+    if (document.revision !== state.revision) throw new KJRevisionConflictError(state.revision, document.revision);
     return deepFreeze(result);
 }
 export function createDrawingContext(document, options = {}) {
@@ -613,10 +620,15 @@ export function createDrawingContext(document, options = {}) {
     ], 'spaceId');
     if (!document || typeof document.snapshot !== 'function') throw new KJValidationError('Drawing context requires a KJDocument');
     if (expectedRevision !== undefined && document.revision !== expectedRevision) throw new KJRevisionConflictError(expectedRevision, document.revision);
-    const state = document.snapshot();
+    const state = {
+        revision: document.revision,
+        documentId: document.id,
+        spaces: document.spaces,
+        header: document.header
+    };
     if (expectedRevision !== undefined && state.revision !== expectedRevision) throw new KJRevisionConflictError(expectedRevision, state.revision);
     const spaceId = options.spaceId ?? state.spaces.modelSpaceId;
-    const space = Object.hasOwn(state.objects, spaceId) ? state.objects[spaceId] : undefined;
+    const space = document.getObject(spaceId);
     if (!space || space.erased || space.kind !== 'block-record') throw new KJValidationError('Drawing context spaceId must identify a live block record');
     for (const value of [
         state.documentId,
@@ -666,11 +678,11 @@ export function createDrawingContext(document, options = {}) {
     };
     let matched = 0;
     if (limit > 0) for (const id of ids ?? space.payload.entityIds ?? []){
-        const entity = Object.hasOwn(state.objects, id) ? state.objects[id] : undefined;
+        const entity = document.getObject(id);
         if (!entity || entity.erased || entity.kind !== 'entity' || entity.ownerId !== spaceId) continue;
         const layerId = entity.payload.layerId ?? null;
         if (types && !types.has(entity.type) || layerIds && (layerId === null || !layerIds.has(layerId))) continue;
-        const layer = layerId !== null && Object.hasOwn(state.objects, layerId) ? state.objects[layerId] : undefined;
+        const layer = layerId !== null ? document.getObject(layerId) : undefined;
         const visible = entity.payload.visible !== false && layer?.payload.visible !== false && layer?.payload.frozen !== true;
         if (!visible && !options.includeHidden) continue;
         const spatialMatch = bounds ? classifyEntityInBox(document, entity, bounds) : undefined;
@@ -697,7 +709,7 @@ export function createDrawingContext(document, options = {}) {
             layerId,
             visible,
             editable: visible && layer?.payload.locked !== true,
-            ...nativeGeometry(entity, state),
+            ...nativeGeometry(entity, document),
             ...spatialMatch ? {
                 spatialMatch
             } : {}
@@ -728,8 +740,8 @@ export function createDrawingContext(document, options = {}) {
         addReason(item.geometryOmittedReason);
     }
     let matchedLayers = 0;
-    if (maxLayers > 0) for (const id of state.tables.layers.recordIds){
-        const layer = state.objects[id];
+    if (maxLayers > 0) for (const layer of document.getTable('layers')?.records ?? []){
+        const id = layer.id;
         if (!layer || layer.erased || layerIds && !layerIds.has(id)) continue;
         if (matchedLayers++ < layerOffset) continue;
         if (result.layers.length >= maxLayers) {

@@ -1,11 +1,15 @@
 // Generated from workbench.ts by scripts/build-typescript.mjs. Do not edit directly.
+import { hasRecoverySource } from './dxf-recovery.js';
+import { KJAdapterError, KJValidationError } from './errors.js';
+import { sceneCursor } from './snap-scene.js';
 import { openDrawingInspection } from './drawing-inspection.js';
+import { navigation } from './canvas-navigation.js';
 import { aciColor, KJCanvasRenderer } from './canvas-renderer.js';
 import { createDxfPreview } from './dxf-preview.js';
 import { createKJDrawSDK } from './sdk.js';
 import { KJDocument } from './document.js';
 import { editEntityGrip } from './grips.js';
-import { getDocumentSnapSettings, KJ_SNAP_MODES, nearestPointOnEntity2 } from './snapping.js';
+import { getDocumentSnapSettings, prepareSnapIndex, KJ_SNAP_MODES, nearestPointOnEntity2 } from './snapping.js';
 import { openDrawingPrintWindow } from './print-export.js';
 import { exportDrawingPng } from './drawing-image.js';
 import { createIndustrySample } from './samples.js';
@@ -80,6 +84,11 @@ const copy = {
         pageScaleMode: 'Scale mode',
         pageFit: 'Fit to paper',
         pageCustom: 'Custom ratio',
+        openReadDxf: 'Reading and parsing DXF',
+        openTags: 'tags',
+        openSample: 'Sample preview',
+        openFinalize: 'Finalizing drawing',
+        openIndex: 'Building spatial index',
         open: 'Open',
         openSource: 'Reading file',
         openParse: 'Parsing drawing',
@@ -338,6 +347,11 @@ const copy = {
         pageScaleMode: '比例模式',
         pageFit: '适合纸张',
         pageCustom: '自定义比例',
+        openReadDxf: '正在读取并解析 DXF',
+        openTags: '组码',
+        openSample: '抽样预览',
+        openFinalize: '正在整理图纸',
+        openIndex: '正在建立空间索引',
         open: '打开',
         openSource: '正在读取文件',
         openParse: '正在解析图纸',
@@ -907,6 +921,10 @@ const WORKBENCH_STYLE = `
 .kjwb .navigator{position:absolute;z-index:4;right:12px;top:50%;transform:translateY(-50%);display:grid;gap:2px;padding:3px;border:1px solid var(--border);border-radius:var(--radius);background:#fffffff2;box-shadow:0 7px 22px #17233a24}.kjwb .navigator button{width:32px;height:32px;min-height:32px;padding:6px;display:grid;place-items:center}.kjwb .navigator button.active{background:var(--action-soft);border-color:#c8d8fa}.kjwb .navigator button.active .icon{color:var(--action)}
 .kjwb .draft-actions{position:absolute;z-index:4;left:12px;top:12px;display:flex;gap:4px;padding:3px;border:1px solid var(--border);border-radius:var(--radius);background:#fffffff2;box-shadow:0 6px 18px #17233a1f}.kjwb .draft-actions button{height:32px;padding:0 10px}.kjwb .draft-actions button:disabled{display:none}
 .kjwb .boundary-actions{flex-wrap:wrap;max-width:calc(100% - 24px);align-items:center}.kjwb .boundary-summary{min-width:0;padding:0 7px;font-size:12px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
+.kjwb .open-status{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);z-index:6;width:min(700px,calc(100% - 24px));display:flex;align-items:center;gap:10px;padding:6px 8px 6px 12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--text);box-shadow:0 8px 26px #17233a24;font-variant-numeric:tabular-nums}
+.kjwb .open-status>div{flex:1;min-width:0;overflow-wrap:anywhere}.kjwb .open-status small{display:none;color:var(--muted);margin-right:8px}.kjwb [data-dxf-preview]~.open-status small{display:inline}
+.kjwb .open-status button{flex:none;min-height:36px;padding:0 10px}.kjwb .open-status time{color:var(--muted);white-space:nowrap}
+.kjwb .canvas-wrap:has(.open-status) :is(.command,.hint){display:none}
 .kjwb .hint{position:absolute;left:12px;bottom:12px;max-width:min(540px,calc(100% - 24px));padding:7px 10px;border:1px solid var(--border);border-radius:var(--radius);background:#fffffff2;color:var(--muted);box-shadow:0 4px 16px #17233a14;pointer-events:none}.kjwb .snap{position:absolute;z-index:3;width:9px;height:9px;border:2px solid var(--brand);box-shadow:0 0 0 2px #20293680;transform:translate(-50%,-50%);pointer-events:none;display:none}.kjwb .snap::after{content:attr(data-label);position:absolute;left:12px;top:8px;padding:2px 5px;border-radius:3px;background:#202936e8;color:#fff;font:11px/15px var(--kj-sans,system-ui,sans-serif);white-space:nowrap}
 .kjwb .command{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);width:min(700px,calc(100% - 28px));min-height:40px;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:8px;padding:3px 4px 3px 11px;border:1px solid var(--border);border-radius:var(--radius);background:#fffffff5;box-shadow:0 8px 26px #17233a24}.kjwb .command span{font:12px/16px var(--kj-mono,ui-monospace,SFMono-Regular,Consolas,monospace);font-weight:700;color:var(--muted);letter-spacing:.025em}.kjwb .command input{min-width:0;height:32px;border:0;outline:0;background:transparent;color:var(--text)}.kjwb .command input::placeholder{color:#8b96a6}.kjwb .command button{height:32px;padding:0 14px;background:var(--action);border-color:var(--action);color:#fff}.kjwb .command+.hint{bottom:60px}
 .kjwb .inspector{padding:12px}.kjwb .empty{margin:2px 0;color:var(--muted);line-height:1.65}.kjwb .entity-title{padding-bottom:10px;border-bottom:1px solid var(--border);font-size:16px;font-weight:700;margin-bottom:8px}.kjwb .kv{display:grid;grid-template-columns:82px minmax(0,1fr);gap:9px;padding:8px 0;border-bottom:1px solid var(--surface-subtle)}.kjwb .kv span{color:var(--muted)}.kjwb .kv b{font-weight:600;overflow:hidden;text-overflow:ellipsis}.kjwb .field{display:grid;gap:6px;margin:12px 0}.kjwb .field span{font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.025em}.kjwb .field input,.kjwb .field select{min-width:0;width:100%;height:32px;padding:0 9px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--text);outline:0}.kjwb .field input:focus,.kjwb .field select:focus{border-color:var(--action);box-shadow:0 0 0 2px var(--action-soft)}.kjwb .apply{width:100%;height:32px;background:var(--action);border-color:var(--action);color:#fff}.kjwb .warning{margin-top:12px;padding:9px;border:1px solid #e4b95f;border-radius:var(--radius);background:#fff8e8;color:#76530c;font-size:12px}
@@ -1022,6 +1040,33 @@ function sourceByteLength(source) {
     if (typeof Blob !== 'undefined' && source instanceof Blob) return source.size;
     return null;
 }
+const largeDxfCeiling = {
+    maxBytes: 64 * 1024 ** 2,
+    maxEntities: 1_000_000,
+    maxTags: 8_000_000
+};
+function largeDxfReadOptions(options, hostLimit) {
+    const limits = {
+        ...largeDxfCeiling,
+        maxBytes: Math.min(hostLimit, largeDxfCeiling.maxBytes)
+    };
+    const nested = options.limits;
+    for (const key of Object.keys(limits)){
+        for (const value of [
+            options[key],
+            nested?.[key]
+        ]){
+            if (value == null) continue;
+            if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) throw new RangeError(`Invalid DXF limit: ${key}`);
+            limits[key] = Math.min(limits[key], value);
+        }
+    }
+    return {
+        ...options,
+        limits,
+        dxfWorker: options.dxfWorker ?? true
+    };
+}
 function entityIdsFromCommandResult(value) {
     const ids = new Set();
     const seen = new WeakSet();
@@ -1127,12 +1172,12 @@ export class KJDrawWorkbench {
     #draftPoints = [];
     #cursorWorld = null;
     #draftInputDirection = null;
+    #snapPreparation = null;
     #snapWorld = null;
     #snapMode = null;
     #snapCandidate = null;
     #pendingText = 'KJDraw';
     #pendingTextType = 'TEXT';
-    #snappableEntityIds = [];
     #panStart = null;
     #activePointer = null;
     #selectionDrag = null;
@@ -1202,6 +1247,7 @@ export class KJDrawWorkbench {
             grid: options.grid ?? true,
             padding: 82
         });
+        navigation.get(this.renderer).enable();
         if (typeof ResizeObserver !== 'undefined') {
             this.#overlayObserver = new ResizeObserver(()=>this.#drawOverlay());
             this.#overlayObserver.observe(this.#canvas);
@@ -1537,12 +1583,70 @@ export class KJDrawWorkbench {
             throw error;
         }
     }
+    async #openPickedFile(file) {
+        const confirm = this.#options.confirmLargeDxf;
+        const regular = ()=>this.open(file, {
+                fileName: file.name
+            });
+        if (!confirm || file.size > Math.min(this.#maxFileBytes, largeDxfCeiling.maxBytes) || formatFromName(file.name, this.sdk) !== 'DXF' || this.sdk.fileAdapters.find({
+            format: 'DXF'
+        })?.id !== 'kanjie.dxf.ascii') {
+            await regular();
+            return;
+        }
+        let reason = 'size';
+        if (file.size <= 20 * 1024 ** 2) {
+            try {
+                await regular();
+                return;
+            } catch (error) {
+                if (!(error instanceof KJAdapterError) || !(error.cause instanceof KJValidationError)) throw error;
+                const match = /^DXF (tag|entity) count exceeds the [0-9]+ read limit$/.exec(error.cause.message);
+                if (!match) throw error;
+                reason = match[1] === 'tag' ? 'tag' : 'entity';
+            }
+        }
+        this.#fileReadAbort?.abort();
+        const request = new AbortController();
+        this.#fileReadAbort = request;
+        try {
+            const approved = await confirm(Object.freeze({
+                fileName: file.name,
+                bytes: file.size,
+                reason,
+                signal: request.signal
+            }));
+            if (request.signal.aborted || this.#abort.signal.aborted) return;
+            if (approved !== true) {
+                this.#setMessage(this.#t('openCancelled'));
+                return;
+            }
+        } finally{
+            if (this.#fileReadAbort === request) this.#fileReadAbort = null;
+        }
+        await this.open(file, {
+            fileName: file.name,
+            largeDxf: true
+        });
+    }
     async open(source, options = {}) {
         if (this.#abort.signal.aborted) throw new Error('KJDraw workbench has been disposed');
         const byteLength = sourceByteLength(source);
         if (byteLength != null && byteLength > this.#maxFileBytes) throw new RangeError(`${this.#t('fileTooLarge')}: ${byteLength.toLocaleString()} > ${this.#maxFileBytes.toLocaleString()} bytes`);
         if (options.signal?.aborted) throw new DOMException('Open aborted', 'AbortError');
-        const format = options.format ?? formatFromName(options.fileName ?? '', this.sdk);
+        const fileName = options.fileName ?? (typeof File !== 'undefined' && source instanceof File ? source.name : undefined);
+        const large = options.largeDxf === true;
+        const format = options.format ?? formatFromName((large ? fileName : options.fileName) ?? '', this.sdk);
+        if (large) {
+            if (format?.toUpperCase() !== 'DXF' || this.sdk.fileAdapters.find({
+                ...options,
+                format,
+                operation: 'read'
+            })?.id !== 'kanjie.dxf.ascii') {
+                throw new TypeError('largeDxf requires the built-in DXF reader and a DXF filename or format');
+            }
+            options = largeDxfReadOptions(options, this.#maxFileBytes);
+        }
         this.#fileReadAbort?.abort();
         const controller = new AbortController();
         this.#fileReadAbort = controller;
@@ -1551,7 +1655,12 @@ export class KJDrawWorkbench {
             once: true
         });
         const preview = createDxfPreview(this.#canvas, this.#theme);
-        controller.signal.addEventListener('abort', preview.dispose, {
+        let status = format?.toUpperCase() === 'DXF' ? this.#dxfOpenStatus(controller) : null;
+        const clear = ()=>{
+            preview.dispose();
+            status?.dispose();
+        };
+        controller.signal.addEventListener('abort', clear, {
             once: true
         });
         let drawing;
@@ -1562,17 +1671,29 @@ export class KJDrawWorkbench {
                     format
                 },
                 signal: controller.signal,
+                onProgress: (progress)=>{
+                    if (controller.signal.aborted || this.#fileReadAbort !== controller) return;
+                    if (!format && progress.unit === 'tags') status ??= this.#dxfOpenStatus(controller);
+                    if (status) status.progress(progress);
+                    else if (format) this.#showFileProgress(progress);
+                    options.onProgress?.(progress);
+                },
                 onDxfPreview: (segments)=>{
-                    if (controller.signal.aborted) return;
+                    if (controller.signal.aborted || this.#fileReadAbort !== controller) return;
+                    if (!format) status ??= this.#dxfOpenStatus(controller);
                     preview.push(segments);
                     options.onDxfPreview?.(segments);
                 }
             });
             try {
-                if (format?.toUpperCase() === 'DXF') await this.renderer.prepareDocument(drawing, {
-                    spaceId: null,
-                    signal: controller.signal
-                });
+                if (status) {
+                    controller.signal.throwIfAborted();
+                    status.index();
+                    await this.renderer.prepareDocument(drawing, {
+                        spaceId: null,
+                        signal: controller.signal
+                    });
+                }
                 controller.signal.throwIfAborted();
             } catch (error) {
                 if (this.sdk.documents.get(drawing.id) !== drawing) drawing.unbindAuthority();
@@ -1583,12 +1704,13 @@ export class KJDrawWorkbench {
                 if (this.#fileReadAbort === controller && !this.#abort.signal.aborted) this.#setMessage(this.#t('openCancelled'));
                 throw new DOMException('Open aborted', 'AbortError');
             }
+            if (status) this.#setMessage(this.#t('openFailed'));
             throw error;
         } finally{
             if (this.#fileReadAbort === controller) this.#fileReadAbort = null;
             options.signal?.removeEventListener('abort', abort);
-            controller.signal.removeEventListener('abort', preview.dispose);
-            preview.dispose();
+            controller.signal.removeEventListener('abort', clear);
+            clear();
         }
         try {
             const previous = this.sdk.documents.get(drawing.id);
@@ -1600,12 +1722,13 @@ export class KJDrawWorkbench {
                 this.#releaseCurrentDocumentLease();
                 this.sdk.closeDocument(drawing.id);
             }
-            await this.setDocument(drawing);
+            await this.#setDocument(drawing, large && !previous);
         } catch (error) {
             if (this.sdk.documents.get(drawing.id) !== drawing) drawing.unbindAuthority();
+            if (status && !this.#fileReadAbort) this.#setMessage(this.#t('openFailed'));
             throw error;
         }
-        this.#fileName = options.fileName ?? `${drawing.id}.${String(format ?? 'kjd').toLowerCase()}`;
+        this.#fileName = fileName ?? `${drawing.id}.${String(format ?? (status ? 'dxf' : 'kjd')).toLowerCase()}`;
         this.#setMessage(`${this.#t('open')} · ${this.#fileName}`);
         return drawing;
     }
@@ -1749,6 +1872,7 @@ export class KJDrawWorkbench {
         this.#fileReadAbort = null;
         this.#cancelGesture();
         this.#abort.abort();
+        this.#snapPreparation?.abort();
         this.#disposeDocument?.();
         this.#disposeDocument = null;
         this.#disposeSelection?.();
@@ -2011,10 +2135,7 @@ export class KJDrawWorkbench {
             if (!file) return;
             void this.#run(async ()=>{
                 try {
-                    await this.open(file, {
-                        fileName: file.name,
-                        onProgress: (progress)=>this.#showFileProgress(progress)
-                    });
+                    await this.#openPickedFile(file);
                 } catch (error) {
                     if (!(error instanceof DOMException && error.name === 'AbortError')) throw error;
                 } finally{
@@ -2027,7 +2148,16 @@ export class KJDrawWorkbench {
         query(this.root, '[data-action="save-kjd"]').addEventListener('click', ()=>void this.#run(()=>this.save('KJD')), {
             signal
         });
-        query(this.root, '[data-action="save-dxf"]').addEventListener('click', ()=>void this.#run(()=>this.save('DXF')), {
+        query(this.root, '[data-action="save-dxf"]').addEventListener('click', ()=>void this.#run(async ()=>{
+                const drawing = this.document;
+                if (!drawing || !hasRecoverySource(drawing)) return this.save('DXF');
+                const message = this.#locale === 'zh-CN' ? '原图含失效引用。是否另存恢复副本？仅支持直线、点、圆和圆弧的坐标修改。将保留失效引用，并在需要时补上文件结束标记。无法找回缺失对象。其他修改请保存为 KJD。' : 'Save a recovery copy? This drawing has missing references. Only LINE, POINT, CIRCLE and ARC coordinate edits can be saved. Missing links stay unresolved and file terminators may be appended. Save KJD for other edits.';
+                if (!globalThis.confirm(message) || this.document !== drawing) return;
+                return this.save('DXF', {
+                    dxfMissingReferences: 'preserve',
+                    fileName: this.#fileName.replace(/\.[^.]+$/, '') + '-recovered.dxf'
+                });
+            }), {
             signal
         });
         query(this.root, '[data-action="save-svg"]').addEventListener('click', ()=>void this.#run(()=>this.save('SVG')), {
@@ -2187,7 +2317,10 @@ export class KJDrawWorkbench {
         this.#canvas.addEventListener('wheel', (event)=>{
             event.preventDefault();
             if (this.#selectionDrag || this.#boxSelection || this.#gripGesture || event.buttons !== 0) return;
-            this.renderer.zoomAt(Math.exp(-event.deltaY * 0.0015), point(event, this.#canvas));
+            this.renderer.zoomAt(Math.exp(-event.deltaY * 0.0015), point(event, this.#canvas), {
+                render: false
+            });
+            navigation.get(this.renderer).draw(()=>this.#refreshViewport());
             this.#refreshViewport();
         }, {
             signal,
@@ -2246,7 +2379,6 @@ export class KJDrawWorkbench {
             if (previous && last && Math.hypot(last[0] - previous[0], last[1] - previous[1]) <= 1e-9) {
                 session.undoPoint();
                 this.#syncDraftActions();
-                this.#refreshDraftPreview();
                 this.#drawOverlay();
             }
             if (session.state.canFinish) {
@@ -2382,7 +2514,6 @@ export class KJDrawWorkbench {
             this.#hoverGrip = null;
             this.renderer.setSelection(selection.ids);
             this.#refreshSelectionPanels();
-            this.#refreshDraftPreview();
             this.#refreshGripPreview();
             this.#drawOverlay();
             this.root.dispatchEvent(new CustomEvent('kjdraw:selection', {
@@ -2909,15 +3040,6 @@ export class KJDrawWorkbench {
         const command = this.root.querySelector('[data-command]');
         if (command) command.placeholder = state ? this.#t('coordinateHint') : this.#t('commandHint');
     }
-    #refreshDraftPreview() {
-        const gesture = this.#draftGesture;
-        if (!gesture || gesture.document !== this.document) return;
-        this.renderer.render();
-        const preview = gesture.session.preview(this.#cursorWorld ?? undefined);
-        if (preview) this.renderer.drawPreview([
-            preview
-        ], this.#theme === 'dark' ? '#8fc4ff' : '#2863df');
-    }
     async #commitDraft(gesture, spec) {
         if (this.document !== gesture.document) {
             this.#cancelGesture();
@@ -2949,14 +3071,12 @@ export class KJDrawWorkbench {
             for (const [index, point] of retryPoints.entries())this.#draftGesture?.session.addPoint(point, pointReferences[index] ?? null);
             this.renderer.render();
             this.#syncDraftActions();
-            this.#refreshDraftPreview();
             this.#drawOverlay();
             return;
         }
         this.#beginDraftGesture(gesture.session.tool);
         this.#cursorWorld = null;
         this.#setMessage(this.#draftPrompt(this.#draftGesture?.session.state.nextPoint ?? null));
-        this.#refreshDraftPreview();
         this.#drawOverlay();
     }
     async #addDraftPoint(world, reference = null) {
@@ -2978,7 +3098,6 @@ export class KJDrawWorkbench {
         if (spec === null && gesture.session.state.status !== 'collecting') return;
         this.#setMessage(this.#draftPrompt(gesture.session.state.nextPoint));
         this.#syncDraftActions();
-        this.#refreshDraftPreview();
         this.#drawOverlay();
     }
     async #addDraftCoordinate(value) {
@@ -3000,7 +3119,6 @@ export class KJDrawWorkbench {
         if (spec === null && gesture.session.state.status !== 'collecting') return true;
         this.#setMessage(this.#draftPrompt(gesture.session.state.nextPoint));
         this.#syncDraftActions();
-        this.#refreshDraftPreview();
         this.#drawOverlay();
         return true;
     }
@@ -3019,7 +3137,6 @@ export class KJDrawWorkbench {
         this.#draftInputDirection = null;
         this.#setMessage(this.#draftPrompt(gesture.session.state.nextPoint));
         this.#syncDraftActions();
-        this.#refreshDraftPreview();
         this.#drawOverlay();
     }
     #draftField(host, key, labelText, options) {
@@ -4643,21 +4760,6 @@ export class KJDrawWorkbench {
             maxY: Math.max(...ys)
         };
     }
-    #visibleModelEntityIds() {
-        const drawing = this.document;
-        if (!drawing) return [];
-        const modelSpaceId = this.spaceId ?? drawing.spaces.modelSpaceId;
-        const layers = new Map(drawing.getTable('layers')?.records.map((layer)=>[
-                layer.id,
-                layer.payload
-            ]) ?? []);
-        return drawing.listEntities({
-            ownerId: modelSpaceId
-        }).filter((entity)=>{
-            const layer = layers.get(String(entity.payload.layerId ?? ''));
-            return entity.payload.visible !== false && layer?.visible !== false && layer?.frozen !== true;
-        }).map((entity)=>entity.id);
-    }
     #orthoEnabled() {
         return Number(this.document?.header.systemVariables.ORTHOMODE ?? 0) !== 0;
     }
@@ -4739,7 +4841,7 @@ export class KJDrawWorkbench {
             return null;
         }
         const drawing = this.document;
-        if (!drawing || !this.#snappableEntityIds.length) {
+        if (!drawing) {
             this.#snapMode = null;
             this.#snapCandidate = null;
             return null;
@@ -4758,9 +4860,11 @@ export class KJDrawWorkbench {
             return null;
         }
         const referencePoint = this.#orthoBase();
-        const candidate = this.sdk.snap(world, {
+        const candidate = this.sdk.snap(sceneCursor(world, this.renderer), {
             document: drawing,
-            entityIds: excludeIds.length ? this.#snappableEntityIds.filter((id)=>!excludeIds.includes(id)) : this.#snappableEntityIds,
+            ...excludeIds.length ? {
+                excludeEntityIds: excludeIds
+            } : {},
             radius: settings.aperture / this.renderer.camera.scale,
             modes: settings.modes,
             spaceId: this.spaceId ?? drawing.spaces.modelSpaceId,
@@ -4884,6 +4988,7 @@ export class KJDrawWorkbench {
             this.#canvas.classList.add('dragging');
             return;
         }
+        navigation.get(this.renderer).finish();
         if (event.button === 0 && this.#boundarySession) {
             const phase = this.#boundarySession.state.phase, drawing = this.document;
             if (!drawing || phase !== 'boundaries' && phase !== 'targets') return;
@@ -5010,7 +5115,10 @@ export class KJDrawWorkbench {
             return;
         }
         if (this.#panStart && this.#activePointer === event.pointerId) {
-            this.renderer.panBy(location[0] - this.#panStart[0], location[1] - this.#panStart[1]);
+            this.renderer.panBy(location[0] - this.#panStart[0], location[1] - this.#panStart[1], {
+                render: false
+            });
+            navigation.get(this.renderer).draw(()=>this.#refreshViewport());
             this.#panStart = location;
             this.#cursorWorld = null;
             this.#hideSnap();
@@ -5047,7 +5155,6 @@ export class KJDrawWorkbench {
         if (this.#draftGesture) this.#draftInputDirection = this.#cursorWorld;
         if (coordinate) coordinate.textContent = `X ${this.#cursorWorld[0].toFixed(3)} · Y ${this.#cursorWorld[1].toFixed(3)}`;
         this.#showSnap(snapped);
-        this.#refreshDraftPreview();
         this.#drawOverlay();
     }
     async #pointerUp(event) {
@@ -5425,6 +5532,7 @@ export class KJDrawWorkbench {
         this.#drawOverlay();
     }
     #cancelPointer() {
+        if (this.#panStart) navigation.get(this.renderer).finish();
         const ids = [
             this.#activePointer,
             this.#selectionDrag?.pointerId,
@@ -5532,7 +5640,6 @@ export class KJDrawWorkbench {
         this.#boundarySession?.cancel();
         this.#boundarySession = null;
         if (hadBoundarySession) this.#canvas.classList.remove('crosshair');
-        const hadDraft = this.#draftGesture !== null;
         this.#draftGesture?.session.cancel();
         this.#draftGesture = null;
         this.#draftInputDirection = null;
@@ -5559,7 +5666,6 @@ export class KJDrawWorkbench {
         this.#textStyleBinding = null;
         this.#cancelPointer();
         this.#hideSnap();
-        if (hadDraft) this.renderer.render();
         this.#syncDraftActions();
         this.#syncBoundaryActions();
         this.#drawOverlay();
@@ -5591,6 +5697,16 @@ export class KJDrawWorkbench {
         context.setTransform(width / cssWidth, 0, 0, height / cssHeight, 0, 0);
         context.clearRect(0, 0, cssWidth, cssHeight);
         const cursor = this.#cursorWorld;
+        const draft = this.#draftGesture;
+        if (draft && draft.document === this.document) {
+            const preview = draft.session.preview(cursor ?? undefined);
+            if (preview) this.renderer.drawPreview([
+                preview
+            ], this.#theme === 'dark' ? '#8fc4ff' : '#2863df', [
+                0,
+                0
+            ], [], context);
+        }
         const modification = this.#modificationGesture;
         if (modification) {
             this.renderer.render();
@@ -5872,7 +5988,6 @@ export class KJDrawWorkbench {
         const zoom = this.root.querySelector('[data-zoom]');
         if (zoom) zoom.textContent = `${Math.round(this.renderer.camera.scale * 100)}%`;
         if (this.#snapWorld) this.#showSnap(this.#snapWorld);
-        this.#refreshDraftPreview();
         this.#drawOverlay();
     }
     #refreshSelectionPanels() {
@@ -5888,10 +6003,27 @@ export class KJDrawWorkbench {
         if (!drawing) return;
         this.#syncDrawingLayouts();
         this.#syncEditability();
-        this.#snappableEntityIds = this.#visibleModelEntityIds();
         const name = this.root.querySelector('[data-document-name]');
         if (name) name.textContent = this.#options.title ?? String(drawing.metadata.title ?? drawing.id);
         const count = drawing.listEntities().length;
+        this.#snapPreparation?.abort();
+        this.#snapPreparation = null;
+        if (count >= 4096 && !this.paperPreview) {
+            const controller = this.#snapPreparation = new AbortController();
+            const spaceId = this.spaceId ?? drawing.spaces.modelSpaceId;
+            requestAnimationFrame(()=>{
+                if (controller.signal.aborted || this.renderer.canSnapScene(drawing, spaceId)) return;
+                try {
+                    if (!getDocumentSnapSettings(drawing).modes.length) return;
+                } catch  {
+                    return;
+                }
+                void prepareSnapIndex(drawing, {
+                    spaceId,
+                    signal: controller.signal
+                }).catch(()=>{});
+            });
+        }
         const set = (selector, value)=>{
             const element = this.root.querySelector(selector);
             if (element) element.textContent = value;
@@ -7366,6 +7498,50 @@ export class KJDrawWorkbench {
     #syncReadableFileFormats() {
         const file = this.root.querySelector('[data-file]');
         if (file) file.accept = readableFileAccept(this.sdk);
+    }
+    #dxfOpenStatus(controller) {
+        const panel = this.root.ownerDocument.createElement('div');
+        panel.className = 'open-status';
+        panel.innerHTML = `<div><small>${this.#t('openSample')}</small><span role="status"></span></div><time aria-hidden="true"></time><button type="button" data-cancel-open>${this.#t('cancel')}</button>`;
+        this.#canvas.parentElement.append(panel);
+        const label = query(panel, '[role=status]');
+        const elapsed = query(panel, 'time');
+        const cancel = query(panel, '[data-cancel-open]');
+        cancel.title = this.#t('openCancelHint');
+        cancel.onclick = ()=>controller.abort();
+        const start = performance.now();
+        const timer = setInterval(()=>{
+            elapsed.textContent = Math.floor((performance.now() - start) / 1000) + ' s';
+        }, 1000);
+        const count = new Intl.NumberFormat(this.#locale);
+        let bytes = '';
+        const show = (stage, text)=>{
+            panel.dataset.openStage = stage;
+            label.textContent = text;
+            this.#setMessage(text + ' · ' + this.#t('openCancelHint'));
+        };
+        show('source', this.#t('openSource'));
+        return {
+            progress: ({ phase, completed, total, unit })=>{
+                if (phase === 'import' && total !== undefined && completed >= total) {
+                    show('finalize', this.#t('openFinalize'));
+                    return;
+                }
+                const amount = count.format(completed) + (total === undefined ? '' : ' / ' + count.format(total));
+                if (phase === 'import') {
+                    show(phase, this.#t('openImport') + ' · ' + amount + ' ' + this.#t('entities'));
+                    return;
+                }
+                if (unit === 'bytes') bytes = amount + ' B';
+                const detail = bytes || (unit === 'tags' ? amount + ' ' + this.#t('openTags') : '');
+                show(phase, this.#t('openReadDxf') + (detail ? ' · ' + detail : ''));
+            },
+            index: ()=>show('index', this.#t('openIndex')),
+            dispose: ()=>{
+                clearInterval(timer);
+                panel.remove();
+            }
+        };
     }
     #showFileProgress(progress) {
         const label = this.#t(progress.phase === 'source' ? 'openSource' : progress.phase === 'parse' ? 'openParse' : 'openImport');

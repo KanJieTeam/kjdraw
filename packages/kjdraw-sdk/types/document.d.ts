@@ -126,6 +126,13 @@ export declare class KJDocument {
      * internal records, never authority, listeners, queued work or undo history.
      * Edits on either branch still undergo normal document validation. */
     fork(): KJDocument;
+    /** True only for the exact same immutable revision, e.g. a fresh fork. */
+    sharesStateWith(other: KJDocument): boolean;
+    /** Candidate changes by record identity, in target order then removals.
+     * A copied record may have identical content. Includes erased records. */
+    changedRecordIds(other: KJDocument): readonly string[];
+    /** Changed non-object sections, excluding revision bookkeeping. */
+    changedSections(other: KJDocument): string[];
     get id(): string;
     get revision(): number;
     get schemaVersion(): number;
@@ -153,6 +160,8 @@ export declare class KJDocument {
     get metadata(): ReadonlyDeep<KJDocumentMetadata>;
     /** Object ID of the root dictionary. */
     get namedObjectsDictionaryId(): string;
+    /** Test opaque payload names without cloning their values or the drawing. */
+    hasOpaquePayloadPrefix(prefix: string): boolean;
     /** Return a detached copy of one opaque payload if present. */
     getOpaquePayload(id: string): unknown;
     /** Lightweight immutable layout/space registry without cloning the object graph. */
@@ -165,6 +174,9 @@ export declare class KJDocument {
         includeRevisions?: boolean;
     }): string;
     fingerprint(): string;
+    /** SHA-256 of the complete canonical document, including revisions.
+     * Cached only for this immutable state. Reject a concurrent replacement. */
+    contentDigest(): Promise<string>;
     validate(): KJValidationResult;
     /** Capture one revision. Each yielded map is detached from the live document. */
     objectBatches(batchSize?: number, serialized?: boolean): KJCoreDocumentBatches;

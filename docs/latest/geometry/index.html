@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#0b1220">
   <link rel="canonical" href="https://kanjieteam.github.io/kjdraw/docs/latest/geometry/">
   <link rel="icon" href="../../assets/mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="../style.css?v=b399592b34da9f60">
+  <link rel="stylesheet" href="../style.css?v=0948ba5253e1fc90">
   <title>Inspect a drawing · KJDraw Docs</title>
 </head>
 <body>
@@ -21,7 +21,7 @@
   </header>
   <div class="shell">
     <aside id="sidebar" class="sidebar">
-      <div class="version"><span><span class="lang-en">Current documentation</span><span class="lang-zh">当前文档</span></span><select id="docs-version" aria-label="Documentation version"><option>v1.2.0 · current</option></select></div>
+      <div class="version"><span><span class="lang-en">Current documentation</span><span class="lang-zh">当前文档</span></span><select id="docs-version" aria-label="Documentation version"><option>v1.3.0 · current</option></select></div>
       <nav>
         <section class="nav-group">
           <h3 class="lang-en">Get started</h3><h3 class="lang-zh">开始使用</h3>
@@ -65,7 +65,7 @@
           <a class="api-nav" href="../api/"><b>API</b><span class="lang-en">Editor API and type reference</span><span class="lang-zh">Editor API 与类型参考</span></a>
         </section>
       </nav>
-      <footer><a href="https://github.com/KanJieTeam/kjdraw/blob/main/docs/site/pages/geometry.md"><span class="lang-en">Edit this page</span><span class="lang-zh">编辑此页</span> ↗</a><span>1.2.0</span></footer>
+      <footer><a href="https://github.com/KanJieTeam/kjdraw/blob/main/docs/site/pages/geometry.md"><span class="lang-en">Edit this page</span><span class="lang-zh">编辑此页</span> ↗</a><span>1.3.0</span></footer>
     </aside>
     <main>
       <div class="content">
@@ -73,6 +73,7 @@
           <header class="page-hero"><p class="eyebrow">KJDRAW / INSPECT A DRAWING</p><h1>Inspect a drawing</h1><p class="lead">Find closed regions, preview a cut and check the DXF without leaving the editor.</p></header>
           <h2 id="en-geometry-washer">Make a washer</h2>
 <p><a href="../../../examples/geometry/index.html">Open the example</a>. It starts with two concentric circles of radius 20 and 8 mm, plus a line through the center.</p>
+<p>To try a fill first, check the net area of the two circles, then fill the ring. Its center should stay empty. Choose <strong>Undo</strong> to return to the three original objects before following the steps below. The region analysis in step 2 includes the dividing line.</p>
 <ol>
 <li>Choose <strong>Preview cut</strong>. The outer circle comes first. The preview shows one outer ring, one hole and 1,055.5751 mm² of material. <strong>Swap order</strong> and preview again to see why the reverse cut is empty.</li>
 <li>Choose <strong>Close</strong> and <strong>Analyze regions</strong> on the original drawing. The line divides the inner disk and the annulus into four bounded regions. The two ends outside the disk stay open.</li>
@@ -102,6 +103,7 @@
           <header class="page-hero"><p class="eyebrow">KJDRAW / 图纸分析</p><h1>图纸分析</h1><p class="lead">在编辑器里找闭合区域，预览开孔结果，检查 DXF 回读。</p></header>
           <h2 id="zh-geometry-washer">用两个圆画一个垫圈</h2>
 <p><a href="../../../examples/geometry/index.html?lang=zh">打开示例</a>。图纸上有两个半径分别为 20 和 8 毫米的同心圆，还有一条穿过圆心的直线。</p>
+<p>先看两个圆算出的净面积，再填充圆环。中心孔应保持空白。点 <strong>撤销</strong> 回到原来的三个图元，再按下面的步骤试一次。第 2 步分析区域时会把穿过圆心的直线也算进去。</p>
 <ol>
 <li>点 <strong>预览开孔</strong>。外圆减内圆，得到一个外环、一个孔洞，材料面积为 1,055.5751 mm²。点 <strong>交换顺序</strong> 再预览，看看为什么反过来相减会得到空结果。</li>
 <li>关闭窗口，点 <strong>分析闭合区域</strong>。直线将内圆和圆环分别分成两半，共有四个闭合区域，伸出外圆的两个端点保持开放。</li>
@@ -133,6 +135,6 @@
     </main>
   </div>
   <dialog id="search-dialog"><form method="dialog"><div class="search-head"><span aria-hidden="true">⌕</span><input id="search" type="search" autocomplete="off" placeholder="Search KJDraw docs"><button aria-label="Close">Esc</button></div><div id="results" role="listbox"></div><p id="search-stats" class="search-foot"><span class="lang-en">Guides, Editor API and complete type reference</span><span class="lang-zh">指南、Editor API 与完整类型参考</span></p></form></dialog>
-  <script type="module" src="../app.js?v=b399592b34da9f60"></script>
+  <script type="module" src="../app.js?v=0948ba5253e1fc90"></script>
 </body>
 </html>

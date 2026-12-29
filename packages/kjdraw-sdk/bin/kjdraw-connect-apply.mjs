@@ -39,6 +39,20 @@ const SKILL_TARGETS = Object.freeze([
   { path: '.cursor/skills/kjdraw-cad', clients: ['Cursor'], activation: 'Restart Cursor and confirm kjdraw-cad and the kjdraw MCP server are available.' },
 ])
 
+// Named project installs are opt-in. Keep the legacy --all and user installs unchanged.
+export const projectTargets = Object.freeze({
+  codex: { name: 'Codex', commands: ['codex'], skill: '.agents/skills/kjdraw-cad' },
+  claude: { name: 'Claude Code', commands: ['claude'], path: '.mcp.json', keys: ['mcpServers'], skill: '.claude/skills/kjdraw-cad' },
+  codebuddy: { name: 'CodeBuddy Code', commands: ['codebuddy'], path: '.mcp.json', keys: ['mcpServers'] },
+  cursor: { name: 'Cursor', commands: ['cursor-agent', 'cursor'], path: '.cursor/mcp.json', keys: ['mcpServers'], skill: '.cursor/skills/kjdraw-cad' },
+  opencode: { name: 'OpenCode', commands: ['opencode'], path: 'opencode.json', keys: ['mcp'] },
+  ...Object.fromEntries(PROJECT_CLIENTS.map(client => {
+    const id = client.name.toLowerCase().replace(' ', '-')
+    const skill = SKILL_TARGETS.find(target => target.clients.some(name => name === client.name || name === client.name + ' CLI'))
+    return [id, { ...client, commands: [id === 'kimi-code' ? 'kimi' : id], skill: skill?.path }]
+  })),
+})
+
 function usage() {
   return `Usage: kjdraw-connect --all --workspace <directory> [--scope project|user] (--input <existing.kjd|drawing.dxf> | --blank <new.kjd> --units millimeter|meter) [--proposal-dir .kjdraw/proposals] [--candidate-dir .kjdraw/results] [--previous-mcp-script <absolute-installed-file>]... [--mcp-script <absolute-installed-file>] [--replace-existing] [--geology-column-pack <relative.json> --geology-column-pack-sha256 <sha256>] [--apply]\n\nWithout --apply this is a read-only preview. --candidate-dir is an explicit host policy that materializes exact proposals as new candidate files without overwriting the input drawing. Each --previous-mcp-script authorizes one exact KJDraw-managed entry migration from an earlier regular file. --replace-existing is an explicit host instruction to replace a conflicting kjdraw entry while preserving the rest of each client configuration.`
 }
@@ -223,9 +237,9 @@ async function directoryFiles(root, directory = root) {
   return names.sort()
 }
 
-async function planSkillTargets(root, source, replaceExistingSkill = false) {
+async function planSkillTargets(root, source, replaceExistingSkill = false, targets = SKILL_TARGETS) {
   const plans = []
-  for (const target of SKILL_TARGETS) {
+  for (const target of targets) {
     const path = await checkedPath(root, target.path, 'KJDraw Skill', 'directory')
     const existing = await item(path)
     if (!existing) { plans.push({ ...target, path, action: 'add' }); continue }
@@ -294,6 +308,8 @@ async function prepareDrawing(root, options) {
 export async function connectWorkspace(options, hooks = {}) {
   const scope = options.scope ?? 'project'
   if (!['project', 'user'].includes(scope)) throw new Error('--scope must be project or user')
+  if (options.projectTarget !== undefined && (scope !== 'project' || !Object.hasOwn(projectTargets, options.projectTarget))) throw new Error('Invalid project client')
+  const selected = projectTargets[options.projectTarget]
   const rawRoot = resolve(options.workspace)
   const rootInfo = await inspected('User workspace', () => item(rawRoot))
   if (!rootInfo?.isDirectory() || rootInfo.isSymbolicLink()) throw new Error('--workspace must be a real directory, not a symbolic link')
@@ -343,7 +359,10 @@ export async function connectWorkspace(options, hooks = {}) {
   const sourceSha256 = sha(await inspected('Installed MCP script', () => readFile(mcpPath)))
   const nodeEvidence = await inspected('Node.js runtime', () => nodePathEvidence(root))
   const skill = await inspected('Packaged KJDraw skill', () => skillSource())
-  const skillPlans = await inspected('Existing KJDraw skill', () => planSkillTargets(root, skill, options.replaceExistingSkill === true))
+  const targets = !selected ? SKILL_TARGETS : !selected.skill ? [] : [{
+    path: selected.skill, clients: [selected.name], activation: 'Restart the client and confirm kjdraw-cad is available.',
+  }]
+  const skillPlans = await inspected('Existing KJDraw skill', () => planSkillTargets(root, skill, options.replaceExistingSkill === true, targets))
   // 'node' avoids an ephemeral desktop runtime path and TraeCode's no-spaces command rule.
   const entry = { command: 'node', args: [mcpPath, '--workspace', rawRoot, '--input', drawing.name, '--proposal-dir', relative(root, proposals).split(sep).join('/'),
     ...(candidates ? ['--candidate-dir', relative(root, candidates).split(sep).join('/')] : []),
@@ -364,7 +383,11 @@ export async function connectWorkspace(options, hooks = {}) {
     candidate,
     { ...candidate, args: [...candidate.args, '--tool-profile', KIMI_TOOL_PROFILE] },
   ])
-  const clients = scope === 'user' ? USER_CLIENTS : PROJECT_CLIENTS
+  const clients = selected ? (selected.path ? [selected] : []) : scope === 'user' ? USER_CLIENTS : PROJECT_CLIENTS
+  if (selected?.name === 'OpenCode' && await item(join(root, 'opencode.jsonc'))) throw new Error('Existing opencode.jsonc requires manual configuration')
+  if (selected?.path === '.mcp.json' && await item(join(root, 'mcp.json')) && !await item(join(root, '.mcp.json'))) {
+    throw new Error('Review existing mcp.json before creating a higher-priority .mcp.json')
+  }
   const plans = []
   for (const client of clients) {
     const path = await inspected(`${client.name} configuration`, () => checkedPath(root, client.path, client.name, 'file'))
@@ -374,11 +397,13 @@ export async function connectWorkspace(options, hooks = {}) {
       const fallback = await readConfig(fallbackPath)
       if (Object.keys(fallback.value?.mcpServers ?? {}).length) throw new Error('ZCode .agents/mcp.json has active MCP servers; adding .zcode/config.json would hide them. Merge them in ZCode first')
     }
-    const clientEntry = entryFor(client)
+    const clientEntry = client.name === 'OpenCode'
+      ? { type: 'local', command: [entry.command, ...entry.args], enabled: true }
+      : entryFor(client)
     const clientAcceptedPriorEntries = client.name === 'Kimi Code'
       ? [...acceptedPriorKimiEntries, entry]
       : acceptedPriorEntries
-    const content = merged(original.value, client.keys, clientEntry, client.name === 'WorkBuddy', clientAcceptedPriorEntries, options.replaceExisting === true)
+    const content = merged(original.value, client.keys, clientEntry, client.name === 'WorkBuddy', selected ? [] : clientAcceptedPriorEntries, options.replaceExisting === true)
     plans.push({ ...client, path, original: original.bytes, beforeSha: original.bytes ? sha(original.bytes) : null, content, entry: clientEntry })
   }
   const traeInstallUrl = scope === 'user'
@@ -388,7 +413,7 @@ export async function connectWorkspace(options, hooks = {}) {
   const configurationEvidence = { guiVerified: false, engineInvoked: false, approvalRoute: 'trusted-host-only', conflictPolicy: options.replaceExisting ? 'replace-explicit' : 'refuse-unknown', serverEntryName: 'kjdraw', scope, kimiToolProfile: KIMI_TOOL_PROFILE, workBuddyGuide: clients.find(client => client.name === 'WorkBuddy')?.guide, node: nodeEvidence,
     ...(traeInstallUrl ? { traeInstallUrl, traeGuide: 'https://docs.trae.cn/ide_mcp-server-install-links' } : {}),
     ...(geologyColumnKnowledge ? { geologyColumnKnowledge } : {}) }
-  const skillEvidence = { canonicalSha256: skill.sha256, workBuddy: 'MCP connected; WorkBuddy only documents Marketplace Skill installation, so no unverified local Skill path is written.', targets: skillPlans.map(plan => ({ path: relative(root, plan.path).split(sep).join('/'), clients: plan.clients, action: plan.action, activation: plan.activation })) }
+  const skillEvidence = { canonicalSha256: skill.sha256, ...(selected ? {} : { workBuddy: 'MCP connected; WorkBuddy only documents Marketplace Skill installation, so no unverified local Skill path is written.' }), targets: skillPlans.map(plan => ({ path: relative(root, plan.path).split(sep).join('/'), clients: plan.clients, action: plan.action, activation: plan.activation })) }
   const clientEvidence = () => [
     ...plans.map(plan => ({ client: plan.name, action: plan.content ? (options.apply ? 'added' : 'add') : 'unchanged', status: `${scope}-config-candidate-not-GUI-verified` })),
     ...(traeInstallUrl ? [{ client: 'TraeCode', action: 'confirm-import', status: 'user-import-confirmation-required', installUrl: traeInstallUrl }] : []),

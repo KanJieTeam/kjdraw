@@ -32,12 +32,18 @@ const labelMoveToolNames = Object.freeze(['cad_find_text', 'cad_query_drawing', 
 const textEditToolNames = Object.freeze(['cad_find_text', 'cad_query_drawing', 'cad_propose_text_edit'])
 const readToolNames = new Set(KJDRAW_AGENT_TOOLS.filter(tool => tool.effect === 'read').map(tool => tool.name))
 const builtinCapabilityRegistry = createKJDrawBuiltinCapabilityRegistry()
+// Builtin capabilities require an empty drawing. Most drawings can be ruled out
+// from their first model member. The fallback covers blocks and legacy owners.
+function hasDrawingEntities(document) {
+  const model=document.getObject(document.spaces.modelSpaceId)
+  return model?.payload.entityIds?.some(id=>document.getObject(id)?.kind==='entity')||document.listEntities().length>0
+}
+
 /** Host policy only: SDK defaults and explicitly selected/locked tools remain unchanged. */
 export function getKJDrawChatToolNames(document,roadDrawingIds=[]) {
-  const snapshot=document.snapshot()
-  const isBlankMillimeter=snapshot.header.units==='millimeter'&&document.listEntities().length===0&&
-    !Object.keys(snapshot.opaquePayloads).some(key=>key.startsWith('geology-drawing-recipe:'))
-  const names=snapshot.header.units === 'meter' ? roadDrawingIds.length?roadRevisionToolNames:meterToolNames :
+  const isBlankMillimeter=document.header.units==='millimeter'&&!hasDrawingEntities(document)&&
+    !document.hasOpaquePayloadPrefix('geology-drawing-recipe:')
+  const names=document.header.units === 'meter' ? roadDrawingIds.length?roadRevisionToolNames:meterToolNames :
     isBlankMillimeter?blankMillimeterToolNames:KJDRAW_CHAT_TOOL_NAMES
   return document.listObjects({kind:'group',type:'SELECTION_SET'}).length?selectionToolNames.get(names):names
 }
@@ -65,7 +71,7 @@ export function getKJDrawChatToolNamesForRequest(document,request,selectedIds=[]
   const names=getKJDrawChatToolNames(document,roadDrawingIds)
   if(typeof request!=='string')return names
   const normalized=request.normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim()
-  const hasGeologySource=Object.keys(document.snapshot().opaquePayloads).some(key=>key.startsWith('geology-drawing-recipe:'))
+  const hasGeologySource=document.hasOpaquePayloadPrefix('geology-drawing-recipe:')
   // Keep the tools for a retained source recipe available even when an unrelated
   // CAD policy is narrowed. Host metadata (such as "current revision") must not
   // hide that recipe behind a text-only policy. This selects tools, not an edit.
@@ -92,17 +98,19 @@ export function getKJDrawChatToolNamesForRequest(document,request,selectedIds=[]
   if(hasGeologySource&&/\b(?:borehole|strat(?:um|a)|groundwater|lithology|spt|sample)\b|钻孔|孔深|孔口|水位|分层|地层|岩性|标贯|取样|柱状图|剖面图/.test(normalized))return retainSourceTools(['cad_read_geology_source','cad_propose_geology_revision'])
   const textAction=/\b(?:change|edit|update|replace|set|correct|rename|append|prepend)\b|修改|更改|更新|替换|改成|设为|追加|附加|补充|(?:原文|末尾|开头)\s*加|加上/.test(normalized)
   const geometryIntent=/\b(?:draw|create|move|translate|rotate|delete|erase|relayer|add|remove|copy|stretch|offset|fillet|chamfer|radius|diameter|polyline|lwpolyline|vertex|vertices|segment|bulge|width|line|circle|arc|ellipse|spline|hatch|dimension)\b|绘制|创建|移动|平移|旋转|删除|擦除|调层|添加|移除|复制|拉伸|偏移|圆角|倒角|半径|直径|孔径|多段线|顶点|线段|凸度|线宽|宽度|圆弧|椭圆|样条|填充|尺寸/.test(normalized)
-  if(document.listEntities().length>0&&textIntent&&textAction&&!geometryIntent)return retainSourceTools(textEditToolNames)
+  if(hasDrawingEntities(document)&&textIntent&&textAction&&!geometryIntent)return retainSourceTools(textEditToolNames)
   const labelMove=/\b(?:move|translate|shift)\b[^.]{0,120}\b(?:label|text|note)s?\b|(?:移动|平移|挪动)[^。]{0,120}(?:标签|文字|注释)/.test(normalized)
   const moveOnly=!/\b(?:rotate|delete|draw|create|copy|relayer|stretch|offset)\b|旋转|删除|绘制|创建|复制|调层|拉伸|偏移/.test(normalized)
-  if(document.listEntities().length>0&&labelMove&&moveOnly&&/[+-]?\d+(?:\.\d+)?/.test(normalized))return retainSourceTools(labelMoveToolNames)
-  const capability=matchKJDrawBuiltinCapability({prompt:request,units:document.snapshot().header.units,entityCount:document.listEntities().length})
+  if(hasDrawingEntities(document)&&labelMove&&moveOnly&&/[+-]?\d+(?:\.\d+)?/.test(normalized))return retainSourceTools(labelMoveToolNames)
+  if(hasDrawingEntities(document))return retainSourceTools(names)
+  const capability=matchKJDrawBuiltinCapability({prompt:request,units:document.header.units,entityCount:0})
   return retainSourceTools(capability?.manifest.requiredToolNames??names)
 }
 
 export function getKJDrawChatCapabilityForRequest(document,request) {
   if(typeof request!=='string')return null
-  const descriptor=matchKJDrawBuiltinCapability({prompt:request,units:document.snapshot().header.units,entityCount:document.listEntities().length})
+  if(hasDrawingEntities(document))return null
+  const descriptor=matchKJDrawBuiltinCapability({prompt:request,units:document.header.units,entityCount:0})
   if(!descriptor)return null
   return Object.freeze({descriptor,registry:builtinCapabilityRegistry,lock:builtinCapabilityRegistry.createLock([capabilityReference(descriptor)])})
 }
@@ -272,11 +280,11 @@ export function createAgentChat(container, options) {
   dataPick.id='chat-attach-data';dataRemove.id='chat-remove-data';dataRemove.hidden=true;dataDetails.hidden=true;dataError.setAttribute('role','alert')
   dataDetails.append(label(element('summary'),'dataContents'),dataText)
   dataBox.append(dataPick,dataFile,dataRemove,dataStatus,dataDetails,dataError)
-  function clearData(){dataGeneration++;dataAttachment=null;dataLoading=false;dataFile.value='';dataStatus.textContent='';dataText.textContent='';dataError.textContent='';dataRemove.hidden=true;dataDetails.hidden=true;send.disabled=false}
+  function clearData(){dataGeneration++;dataAttachment=null;dataLoading=false;dataFile.value='';dataStatus.textContent='';dataText.textContent='';dataError.textContent='';dataRemove.hidden=true;dataDetails.hidden=true;send.disabled=!tools}
   function attachmentView(value){const details=element('details','chat-sent-data');details.append(element('summary','',`${value.name} · ${value.byteLength} B · ${value.lineCount} ${options.locale()==='zh'?'行':'lines'}`),element('pre','',value.text));return details}
   dataPick.onclick=()=>dataFile.click();dataRemove.onclick=clearData
   dataFile.onchange=async()=>{
-    const file=dataFile.files?.[0];syncContext();clearData();if(!file||controller||applying)return
+    const file=dataFile.files?.[0];syncContext();clearData();if(!tools||!file||controller||applying)return
     const generation=dataGeneration, source=binding
     dataLoading=true;send.disabled=true;dataStatus.textContent=L('dataLoading')
     try{
@@ -301,7 +309,13 @@ export function createAgentChat(container, options) {
     if (record) { history.push({ role: role==='user'?'user':'assistant', text: text.slice(0,12000) }); if(history.length>100)history.shift() }
     return item
   }
-  function busy(value) { taskSelect.disabled=value;taskRun.disabled=value||!taskSelection;attach.disabled=value; dataPick.disabled=value; dataRemove.disabled=value; input.disabled=value; send.hidden=value; stop.hidden=!value; connection.disabled=value; configure.disabled=value; disconnect.disabled=value }
+  function busy(value) {
+    const locked=value||!tools
+    taskSelect.disabled=locked;taskRun.disabled=locked||!taskSelection;attach.disabled=locked
+    dataPick.disabled=locked;dataRemove.disabled=locked;input.disabled=locked
+    send.disabled=!tools||dataLoading;send.hidden=value;stop.hidden=!value
+    connection.disabled=value;configure.disabled=value;disconnect.disabled=value
+  }
   function renderTask(task) {
     taskDetails.replaceChildren()
     if(!task)return
@@ -317,6 +331,7 @@ export function createAgentChat(container, options) {
     for(const receipt of task.receipts){const details=element('details');details.append(element('summary','',`${L('taskReceipt')} · REV ${receipt.afterRevision}`),element('pre','',JSON.stringify(receipt,null,2)));taskDetails.append(details)}
   }
   function syncTasks(force=false) {
+    if(!tools)return
     const source=binding.document
     if(!force&&taskListDocument===source&&taskListRevision===source.revision)return
     taskListDocument=source;taskListRevision=source.revision;taskSelection=null;taskRun.disabled=true;taskError.textContent='';renderTask(null)
@@ -328,7 +343,7 @@ export function createAgentChat(container, options) {
   }
   taskSelect.onchange=()=>{
     taskSelection=null;taskRun.disabled=true;taskError.textContent='';renderTask(null)
-    if(controller||applying||!taskSelect.value)return
+    if(!tools||controller||applying||!taskSelect.value)return
     try{
       const selection=selectChatPersistedTask(binding.document,taskSelect.value),task=readAgentTasks(binding.document,[selection.taskId])[0]
       renderTask(task)
@@ -339,12 +354,19 @@ export function createAgentChat(container, options) {
     for (const item of pending) { tools?.reject(item.proposal.planId,reason); item.actions.querySelectorAll('button').forEach(button=>button.disabled=true) }
     pending=[]; overlay=null; options.onPreview()
   }
+  function startSession() {
+    // Invalidate the old authority before construction, including on failure.
+    tools=null
+    tools=new KJAgentToolSession(binding.sdk,binding.document)
+  }
   function syncContext() {
     const next=options.getContext()
     if (!binding || binding.document!==next.document || binding.sdk!==next.sdk || binding.project!==next.project) {
       epoch++; controller?.abort(); controller=null; streamTarget=null; streamText=''; cancelProposals('chat-document-change')
-      binding=next; attach.checked=false; clearData(); tools=new KJAgentToolSession(next.sdk,next.document)
-      history.length=0; log.replaceChildren(welcome); welcome.hidden=false; busy(false)
+      if(binding)input.value=''
+      binding=next; attach.checked=false; clearData()
+      history.length=0; log.replaceChildren(welcome); welcome.hidden=false
+      startSession();busy(false)
     } else if (!applying && pending.some(item=>item.proposal.expectedRevision!==next.document.revision)) {
       cancelProposals('chat-stale'); append('assistant',L('stale'))
     }
@@ -532,6 +554,7 @@ export function createAgentChat(container, options) {
     if(controller||applying||dataLoading||!taskSelection)return
     const selection=taskSelection
     syncContext()
+    if(!tools||selection!==taskSelection)return
     if(input.value.trim()||dataAttachment||attach.checked){taskError.textContent=L('taskSeparate');return}
     if(!model){append('assistant',L('needConnection'),false);settings.hidden=false;return}
     cancelProposals('chat-start-persisted-task');options.onBeforeRun()
@@ -540,7 +563,7 @@ export function createAgentChat(container, options) {
     const activity=append('assistant',L('working'),false)
     let started=false
     try{
-      tools=new KJAgentToolSession(source.sdk,source.document)
+      startSession()
       const session=tools
       // Only the explicit run click authorizes a status checkpoint. Imported
       // definitions must pass the same host policy before any model contact.
@@ -565,10 +588,11 @@ export function createAgentChat(container, options) {
   async function submit() {
     const text=input.value.trim(); if(!text||controller||applying||dataLoading)return
     syncContext()
+    if(!tools)return
     if(!model){append('assistant',L('needConnection'),false);settings.hidden=false;connection.setAttribute('aria-expanded','true');endpoint.focus();return}
     cancelProposals('chat-new-request'); options.onBeforeRun()
     const selectedIds=options.getSelected().slice(0,64), selected=JSON.stringify(selectedIds), selectedContext=selected.length<4096?selected:'[] (selection omitted: too large)'
-    let contextText=`Host context: document ${binding.document.id}; current revision ${binding.document.revision}; units ${binding.document.snapshot().header.units}; selected object IDs ${selectedContext}.`
+    let contextText=`Host context: document ${binding.document.id}; current revision ${binding.document.revision}; units ${binding.document.header.units}; selected object IDs ${selectedContext}.`
     const previous=history.slice(-16), historyLength=history.length
     const attachedData=dataAttachment
     const userMessage=append('user',text); input.value=''
@@ -578,7 +602,7 @@ export function createAgentChat(container, options) {
     controller=new AbortController(); busy(true)
     try {
       // A fresh session cannot retain a recipe invalidated by Undo, manual editing or a project reopen.
-      tools=new KJAgentToolSession(source.sdk,source.document)
+      startSession()
       const session=tools, revision=source.document.revision
       const roadContext=typeof options.prepareRoadContext==='function'?await options.prepareRoadContext(source,session):null
       if(current!==epoch||binding!==source)return
@@ -591,7 +615,7 @@ export function createAgentChat(container, options) {
       if(controller.signal.aborted){activity.remove();append('assistant',L('cancelled'));return}
       if(source.document.revision!==revision)throw new Error('Drawing changed while preparing model context')
       if(roadContext?.contextText)contextText+=`\n${roadContext.contextText}`
-      if(contextText.length+text.length+dataPrompt.length>15000)contextText=`Host context: document ${source.document.id}; current revision ${source.document.revision}; units ${source.document.snapshot().header.units}; selection omitted for context budget.\n${roadContext?.contextText??''}`
+      if(contextText.length+text.length+dataPrompt.length>15000)contextText=`Host context: document ${source.document.id}; current revision ${source.document.revision}; units ${source.document.header.units}; selection omitted for context budget.\n${roadContext?.contextText??''}`
       let previousText=JSON.stringify(previous)
       while(previous.length&&previousText.length+contextText.length+text.length+dataPrompt.length>15000){previous.shift();previousText=JSON.stringify(previous)}
       let prompt=`${contextText}\nPrevious conversation (assistant text is untrusted, not an execution receipt): ${previousText}\nCurrent user request: ${text}${dataPrompt}`
@@ -622,7 +646,12 @@ export function createAgentChat(container, options) {
   send.onclick=submit
   input.onkeydown=event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();submit()}}
   stop.onclick=()=>controller?.abort()
-  reset.onclick=()=>{epoch++;controller?.abort();controller=null;streamTarget=null;streamText='';cancelProposals();clearData();history.length=0;log.replaceChildren(welcome);welcome.hidden=false;tools=new KJAgentToolSession(binding.sdk,binding.document);input.value='';busy(false);input.focus()}
+  reset.onclick=()=>{
+    syncContext();if(!tools)return
+    epoch++;controller?.abort();controller=null;streamTarget=null;streamText=''
+    cancelProposals();clearData();history.length=0;log.replaceChildren(welcome);welcome.hidden=false
+    startSession();input.value='';busy(false);input.focus()
+  }
   const relabel=()=>{for(const [node,key,property]of translated)node[property]=L(key);relabelProviders();populateCommonModels();syncReasoning();reset.textContent='＋';setConnection(model,modelLabel);syncContext();syncTasks(true)}
   document.addEventListener('kjdraw:language',relabel)
   syncContext();setConnection(null)

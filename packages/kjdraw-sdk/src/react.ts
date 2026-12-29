@@ -53,6 +53,7 @@ export const KJDraw = forwardRef<KJDrawEditor, KJDrawProps>(function KJDraw(
     properties,
     title,
     maxFileBytes,
+    confirmLargeDxf,
     onReady,
     onChange,
     onSelectionChange,
@@ -65,8 +66,8 @@ export const KJDraw = forwardRef<KJDrawEditor, KJDrawProps>(function KJDraw(
   const remountRef = useRef<() => void>(() => {})
   const mountedDocumentRef = useRef<KJDrawEditorOptions['document']>(document)
   const forwardedRefRef = useRef(forwardedRef)
-  const callbacksRef = useRef({ onReady, onChange, onSelectionChange, onError })
-  callbacksRef.current = { onReady, onChange, onSelectionChange, onError }
+  const callbacksRef = useRef({ confirmLargeDxf, onReady, onChange, onSelectionChange, onError })
+  callbacksRef.current = { confirmLargeDxf, onReady, onChange, onSelectionChange, onError }
   const optionsRef = useRef<KJDrawEditorOptions>({})
   optionsRef.current = {
     ...(document === undefined ? {} : { document }),
@@ -81,6 +82,7 @@ export const KJDraw = forwardRef<KJDrawEditor, KJDrawProps>(function KJDraw(
     ...(properties === undefined ? {} : { properties }),
     ...(title === undefined ? {} : { title }),
     ...(maxFileBytes === undefined ? {} : { maxFileBytes }),
+    ...(confirmLargeDxf === undefined ? {} : { confirmLargeDxf: request => callbacksRef.current.confirmLargeDxf?.(request) ?? false }),
     onReady: instance => callbacksRef.current.onReady?.(instance),
     onChange: event => callbacksRef.current.onChange?.(event),
     onSelectionChange: event => callbacksRef.current.onSelectionChange?.(event),

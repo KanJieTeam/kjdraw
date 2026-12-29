@@ -15,7 +15,7 @@ export declare function validateHatchPatternEdits(input: unknown): KJAgentHatchP
 /** Atomic geometry-only edit: IDs, boundaries, depths, notes, layers and associations stay untouched. */
 export declare function applyHatchPatternEdits(document: KJDocument, transaction: KJTransaction, input: unknown): import("./schema.js").KJObjectRecord<KJObjectPayload>[];
 /** Host catalogs are local immutable resources, never inferred from a model request. */
-export declare function createAgentHatchPatternCatalog(document: KJDocument, catalogs?: readonly ReadonlyDeep<KJHatchPatternCatalog>[]): {
+export declare function createAgentHatchPatternCatalog(document: KJDocument | undefined, catalogs?: readonly ReadonlyDeep<KJHatchPatternCatalog>[]): {
     entries: {
         patternId: string;
         name: string;

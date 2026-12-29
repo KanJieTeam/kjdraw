@@ -74,3 +74,19 @@ test('existing conflicting table names are rejected even with unrelated record I
   assert.throws(()=>buildAgentRoadDrawing(document,input),/resource IDs or names already exist/)
   assert.equal(document.serialize(),before)
 })
+
+test('new road identity checks cover erased records without cloning the source drawing', async () => {
+  const {sdk,document,input}=fixture()
+  document.snapshot=()=>assert.fail('Unexpected full source snapshot')
+  assert.equal(buildAgentRoadDrawing(document,input).evidence.entityCount,488)
+  const id='road:'+input.drawingId+':reserved'
+  await document.transact('Reserve road identity',tx=>tx.createEntity('POINT',{position:[0,0,0]},{id}))
+  // Only the proposal builders are under test. The independent ERASE command
+  // used to prepare the second fixture still uses its own snapshot.
+  delete document.snapshot
+  await sdk.executeCommand('ERASE',{ids:[id]})
+  document.snapshot=()=>assert.fail('Unexpected full source snapshot')
+  assert.equal(document.getObject(id),null)
+  assert.ok(document.getObject(id,{includeErased:true}))
+  assert.throws(()=>buildAgentRoadDrawing(document,{...input,expectedRevision:document.revision}),/already has document objects/)
+})

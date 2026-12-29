@@ -1,4 +1,5 @@
 import type { KJTableName } from './constants.js';
+import { attachDxfAttributes } from './import-scheduler.js';
 import type { AffineMatrix3Input } from './geometry/matrix3.js';
 import type { KJDocumentState, KJObjectExtension, KJObjectPayload, KJObjectRecord, KJObjectSpec, KJResourceCollectionName } from './schema.js';
 import type { ReadonlyDeep } from './utils.js';
@@ -61,6 +62,8 @@ export declare class KJTransaction {
             arcDegrees?: readonly [number, number];
         };
     }): Pick<KJObjectRecord, 'id' | 'handle' | 'type'>;
+    /** Attach freshly imported children without returning or cloning a draft record for the adapter. */
+    [attachDxfAttributes](options: object, id: string, attributeIds: string[], sequenceEndId: string): void;
     createEntity(type: string, payload?: KJObjectPayload, options?: KJObjectSpec): KJObjectRecord;
     updateObject(id: string, patch?: KJObjectPatch): KJObjectRecord;
     reparentObject(id: string, ownerId: string | null): KJObjectRecord;

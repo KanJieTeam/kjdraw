@@ -1,7 +1,11 @@
 // Generated from dxf-adapter.ts by scripts/build-typescript.mjs. Do not edit directly.
 import { planArcExports } from './geometry/arc-degree-plan.js';
 import { arcDegrees, arcRadians, resolveArcDegrees } from './geometry/arc-angle-units.js';
+import { missingLinksKey, rememberRecoverySource, writeRecoveryCopy } from './dxf-recovery.js';
+import { captureDxfGroups, DXF_GROUPS_KEY, prepareDxfGroups } from './dxf-groups.js';
 import { KJDocument } from './document.js';
+import { createId } from './ids.js';
+import { attachDxfAttributes, collectLinePages, dxfImportTransaction } from './import-scheduler.js';
 import { readDxfInWorker } from './dxf-worker-client.js';
 import { KJValidationError } from './errors.js';
 import { defineFileAdapter } from './file-adapters.js';
@@ -11,9 +15,10 @@ import { normalizeSplineDefinition, splinePoint2 } from './geometry/curves.js';
 import { hatchPatternLines } from './geometry/hatch.js';
 import { normalizeStandardEntityPayload } from './standard-entities.js';
 import { normalizeDimensionAssociations } from './dimension-associations.js';
-import { canonicalStringify, normalizeName } from './utils.js';
+import { hashChunks } from './hash-chunks.js';
+import { canonicalStringify, normalizeName, fromHexHandle, toHexHandle } from './utils.js';
 import { PLOT_SETTING_FIELDS, validatePlotSettings } from './plot-settings.js';
-import { DXF_VIEWPORT_METADATA_KEY, DXF_VIEWPORT_METADATA_UNSUPPORTED_KEY, captureViewportMetadata, prepareViewportMetadata, viewportMetadataReferenceMap, isViewportMetadataReference } from './dxf-viewport-metadata.js';
+import { DXF_ALIGNED_CONTEXT, DXF_VIEWPORT_METADATA_KEY, DXF_VIEWPORT_METADATA_UNSUPPORTED_KEY, captureViewportMetadata, prepareViewportMetadata, viewportMetadataReferenceMap, isViewportMetadataReference } from './dxf-viewport-metadata.js';
 import { validateDxfLayoutGeometry } from './layout-geometry.js';
 function leaderAnnotationFlag(type) {
     switch(type){
@@ -345,7 +350,8 @@ function dxfDecoder(bytes) {
     const version = probe.match(/\$ACADVER\s*\r?\n\s*1\s*\r?\n\s*AC(\d+)/i);
     if (version && Number(version[1]) >= 1021) {
         return new TextDecoder('utf-8', {
-            fatal: true
+            fatal: true,
+            ignoreBOM: true
         });
     }
     const match = probe.match(/\$DWGCODEPAGE\s*\r?\n\s*3\s*\r?\n\s*([^\r\n]+)/i);
@@ -456,7 +462,7 @@ async function tagsFromText(text, options = {}) {
         if (tags.length >= limits.maxTags) throw new KJValidationError(`DXF tag count exceeds the ${limits.maxTags} read limit`);
         tags.push({
             code,
-            value: code === 1 || code === 3 ? valueLine : valueLine.trimEnd()
+            value: code === 1 || code === 3 || code === 1000 ? valueLine : valueLine.trimEnd()
         });
         lineNumber += 2;
         if (cursor - lastYield >= 256 * 1024) {
@@ -637,7 +643,7 @@ async function* blobEntityBatches(source, options, index) {
         tagCount++;
         const tag = {
             code,
-            value: code === 1 || code === 3 ? line : line.trimEnd()
+            value: code === 1 || code === 3 || code === 1000 ? line : line.trimEnd()
         };
         if (index) indexHandle(index, tag);
         if (inEntities) {
@@ -898,7 +904,7 @@ function legacyPolylineVertices(record) {
         return value;
     });
 }
-function hatchBoundaryLoops(record) {
+function hatchBoundaryLoops(record, omitted) {
     const tags = record.tags;
     const loops = [];
     let cursor = tags.findIndex((tag)=>tag.code === 91);
@@ -1163,6 +1169,10 @@ function hatchBoundaryLoops(record) {
         if (tags[cursor]?.code === 97) {
             const sourceCount = Number(tags[cursor++].value);
             if (!Number.isInteger(sourceCount) || sourceCount < 0 || sourceCount > 4096) throw new KJValidationError('Invalid DXF HATCH source boundary count');
+            if (sourceCount > 0 && tags[cursor]?.code === (loopIndex + 1 < loopCount ? 92 : 75)) {
+                omitted.set(cursor - 1, loopIndex);
+                continue;
+            }
             const sourceBoundaryHandles = [];
             for(let sourceIndex = 0; sourceIndex < sourceCount; sourceIndex++){
                 const tag = tags[cursor++], handle = tag?.value.trim().toUpperCase();
@@ -1397,10 +1407,23 @@ function entityPayload(record, blockIds, resources = {}) {
                 const patternAngle = number(record, 52, 0) * Math.PI / 180;
                 const patternScale = number(record, 41, 1);
                 const hatchStyle = readHatchStyle(record);
+                const omitted = new Map();
+                const boundaryLoops = hatchBoundaryLoops(record, omitted);
+                const rawTags = omitted.size ? record.tags.map((tag, index)=>omitted.has(index) ? {
+                        code: 97,
+                        value: '0'
+                    } : tag) : record.tags;
+                const diagnostics = omitted.size ? {
+                    dxfOmittedBoundaryHandles: Array.from(omitted, ([index, loop])=>({
+                            loop,
+                            declared: Number(record.tags[index].value)
+                        }))
+                } : {};
                 return {
                     type: 'HATCH',
                     payload: {
-                        boundaryLoops: hatchBoundaryLoops(record),
+                        boundaryLoops,
+                        ...diagnostics,
                         patternName: first(record, 2, 'SOLID'),
                         solid: number(record, 70, 0) === 1,
                         associative: number(record, 71, 0) === 1,
@@ -1414,7 +1437,7 @@ function entityPayload(record, blockIds, resources = {}) {
                             patternDefinitionAngle: patternAngle,
                             patternDefinitionScale: patternScale
                         } : {},
-                        rawTags: record.tags
+                        rawTags
                     }
                 };
             }
@@ -1634,7 +1657,11 @@ function entityDrawingProperties(record, resources) {
             'thickness'
         ]
     ]){
-        if (first(record, code) != null) payload[key] = number(record, code);
+        if (first(record, code) == null) continue;
+        const value = number(record, code);
+        if (code === 48 && value === 0 && /^[+-]?(?:0+\.?0*|\.0+)(?:[eE][+-]?\d+)?$/.test(first(record, code, '').trim())) {
+            payload.dxfZeroLinetypeScale = true;
+        } else payload[key] = value;
     }
     if (first(record, 60) != null) payload.visible = number(record, 60) === 0;
     const name = first(record, 6);
@@ -1756,6 +1783,10 @@ function dxfUnitCode(units) {
     if (code < 0) throw new KJValidationError(`Cannot export unrecognized drawing units to DXF: ${units}`);
     return code;
 }
+const placeholderComment = 'KJDraw placeholder: source definition missing';
+function isPlaceholder(record) {
+    return record.tags.some((tag)=>tag.code === 999 && tag.value === placeholderComment);
+}
 function importResourceTables(transaction, tableRecords, document) {
     const linetypeIds = new Map(documentTableRecords(document, 'linetypes').map((record)=>[
             normalizeName(record.name),
@@ -1775,6 +1806,9 @@ function importResourceTables(transaction, tableRecords, document) {
             name,
             type: 'LINETYPE',
             payload: {
+                ...isPlaceholder(record) && !values(record, 49).length ? {
+                    importedPlaceholder: true
+                } : {},
                 description: first(record, 3, ''),
                 pattern: values(record, 49).map(Number),
                 totalPatternLength: number(record, 40, 0),
@@ -1789,6 +1823,9 @@ function importResourceTables(transaction, tableRecords, document) {
             name,
             type: 'TEXT_STYLE',
             payload: {
+                ...isPlaceholder(record) && !first(record, 3) && !first(record, 4) ? {
+                    importedPlaceholder: true
+                } : {},
                 fontFamily: first(record, 3, 'sans-serif'),
                 fontFile: first(record, 3, null),
                 bigFontFile: first(record, 4, null),
@@ -1868,6 +1905,124 @@ function importResourceTables(transaction, tableRecords, document) {
         dimensionStyleIds
     };
 }
+class ModelLines {
+    coordinates = [];
+    layers = new Map();
+    handles = null;
+    count = 0;
+    add(batch) {
+        const values = new Float64Array(batch.length * 7);
+        let i = 0;
+        for (const record of batch){
+            if (record.type !== 'LINE') return false;
+            for (const tag of record.tags){
+                switch(tag.code){
+                    case 5:
+                    case 8:
+                    case 100:
+                    case 10:
+                    case 20:
+                    case 30:
+                    case 11:
+                    case 21:
+                    case 31:
+                        break;
+                    default:
+                        return false;
+                }
+            }
+            const handle = first(record, 5);
+            if (handle !== null) {
+                if (!/^[0-9a-f]+$/i.test(handle) || !this.handles && this.count) return false;
+                this.handles ??= [];
+                this.handles.push(handle.toUpperCase());
+            } else if (this.handles) return false;
+            const layer = normalizeName(first(record, 8, '0'));
+            if (!this.layers.has(layer)) this.layers.set(layer, this.layers.size);
+            for (const code of [
+                10,
+                20,
+                30,
+                11,
+                21,
+                31
+            ]){
+                const value = Number(first(record, code, 0));
+                if (!Number.isFinite(value)) return false;
+                values[i++] = value || 0;
+            }
+            if (!Number.isFinite(values[i - 3] - values[i - 6]) || !Number.isFinite(values[i - 2] - values[i - 5])) return false;
+            values[i++] = this.layers.get(layer);
+            this.count++;
+        }
+        this.coordinates.push(values);
+        return true;
+    }
+    packet(document, layers) {
+        const { objects, ...metadata } = structuredClone(document.snapshot());
+        const revision = metadata.revisions.at(-1);
+        const prefix = createId('entity') + '-';
+        const startHandle = metadata.header.handseed;
+        const seed = fromHexHandle(startHandle);
+        const operations = revision.operations;
+        const byType = {};
+        for (const op of operations){
+            const { type } = op;
+            byType[type] = (byType[type] ?? 0) + 1;
+        }
+        const ownerId = metadata.spaces.modelSpaceId;
+        const { count, handles } = this;
+        function* chunks() {
+            yield '[';
+            if (operations.length) yield canonicalStringify(operations).slice(1, -1) + ',';
+            for(let start = 0; start < count; start += 512){
+                const batch = [];
+                for(let i = start; i < Math.min(count, start + 512); i++){
+                    const id = prefix + i.toString(36);
+                    const handle = handles?.[i] ?? toHexHandle(seed + BigInt(i));
+                    batch.push({
+                        handle,
+                        id,
+                        kind: 'entity',
+                        objectType: 'LINE',
+                        ownerId,
+                        type: 'object.create'
+                    });
+                }
+                yield (start ? ',' : '') + JSON.stringify(batch).slice(1, -1);
+            }
+            yield ']';
+        }
+        byType['object.create'] = (byType['object.create'] ?? 0) + this.count;
+        const operationCount = operations.length + count;
+        if (!this.handles) metadata.header.handseed = toHexHandle(seed + BigInt(this.count));
+        metadata.revisions = [
+            {
+                ...revision,
+                operationCount,
+                operations: [
+                    {
+                        type: 'operations.compacted',
+                        operationCount,
+                        byType,
+                        digest: hashChunks(chunks())
+                    }
+                ]
+            }
+        ];
+        return {
+            type: 'lines',
+            metadata: JSON.stringify(metadata),
+            objects: JSON.stringify(objects),
+            count: this.count + Object.keys(objects).length,
+            prefix,
+            startHandle,
+            layers,
+            handles: this.handles,
+            coordinates: this.coordinates
+        };
+    }
+}
 async function readDXF(source, options = {}) {
     const limits = readLimits(options);
     abortDXF(options);
@@ -1879,16 +2034,36 @@ async function readDXF(source, options = {}) {
     };
     const buffered = [];
     if (!blob) {
-        index.tags = await tagsFromText(await sourceText(source, options), options);
+        const text = await sourceText(source, options);
+        source = text;
+        index.tags = await tagsFromText(text, options);
         for (const tag of index.tags)indexHandle(index, tag);
         buffered.push(collapseInsertAttributes(collapseLegacyPolylines(records(section(index.tags, 'ENTITIES')))));
     }
+    const collect = options[collectLinePages];
+    let compact = collect && blob && blob.size >= 1024 ** 2 ? new ModelLines() : null;
+    let compactLayers;
     const preview = dxfPreview(options);
     const insertNames = new Set(), layoutHints = new Map();
     const paperHints = [];
     const handles = new Set(), repeatedHandles = new Set();
     let entityCount = 0, sourceCount = 0, needsReferenceMap = false;
+    const referencedLayers = new Set();
+    const referencedStyles = new Set(), referencedLinetypes = new Set();
+    const rememberResources = (record)=>{
+        const name = first(record, 8);
+        if (name && name !== '0') referencedLayers.add(name);
+        const linetype = first(record, 6);
+        if (linetype) referencedLinetypes.add(linetype);
+        if (record.type === 'TEXT' || record.type === 'MTEXT' || record.type === 'ATTDEF' || record.type === 'ATTRIB') {
+            const style = first(record, 7);
+            if (style) referencedStyles.add(style);
+        }
+    };
     const countRecord = (record)=>{
+        rememberResources(record);
+        if (record.attributes) for (const attribute of record.attributes)rememberResources(attribute);
+        if (record.sequenceEnd) rememberResources(record.sequenceEnd);
         if (!needsReferenceMap && (record.type !== 'LINE' && record.type !== 'CIRCLE' || first(record, 102) != null)) needsReferenceMap = true;
         entityCount += 1 + (record.attributes?.length ?? 0) + Number(Boolean(record.attributes && record.sequenceEnd));
         if (entityCount > limits.maxEntities) throw new KJValidationError('DXF entity count exceeds the ' + limits.maxEntities + ' read limit');
@@ -1903,6 +2078,7 @@ async function readDXF(source, options = {}) {
         }
     };
     for await (const batch of blob ? blobEntityBatches(blob, options, index) : buffered){
+        if (compact && !compact.add(batch)) compact = null;
         sourceCount += batch.length;
         for (const record of batch){
             countRecord(record);
@@ -1937,6 +2113,7 @@ async function readDXF(source, options = {}) {
     for (const object of Object.values(initial.objects))object.handle = (resourceHandle++).toString(16).toUpperCase();
     initial.header.handseed = resourceHandle.toString(16).toUpperCase();
     const document = new KJDocument(initial);
+    const importOptions = dxfImportTransaction(options.signal);
     await document.transact('Import ASCII DXF', async (transaction)=>{
         const tableRecords = records(section(tags, 'TABLES'));
         const resources = importResourceTables(transaction, tableRecords, document);
@@ -1945,6 +2122,42 @@ async function readDXF(source, options = {}) {
             if (!currentTextStyleId) throw new KJValidationError(`DXF current text style does not exist: ${currentTextStyleName}`);
             transaction.setCurrentTableRecord('textStyles', currentTextStyleId);
         }
+        const definitions = blockDefinitions(section(tags, 'BLOCKS'));
+        for (const definition of definitions)for (const record of definition.records)countRecord(record);
+        for (const record of tableRecords)if (record.type === 'LAYER') {
+            const linetype = first(record, 6);
+            if (linetype) referencedLinetypes.add(linetype);
+        }
+        for (const raw of referencedStyles){
+            const name = raw.trim(), key = normalizeName(name);
+            if (!key || resources.textStyleIds.has(key)) continue;
+            const style = transaction.upsertTableRecord('textStyles', {
+                name,
+                type: 'TEXT_STYLE',
+                payload: {
+                    importedPlaceholder: true,
+                    fontFile: '',
+                    bigFontFile: ''
+                }
+            });
+            resources.textStyleIds.set(key, style.id);
+        }
+        for (const raw of referencedLinetypes){
+            const name = raw.trim(), key = normalizeName(name);
+            if (!key || key === 'BYLAYER' || key === 'BYBLOCK' || resources.linetypeIds.has(key)) continue;
+            const linetype = transaction.upsertTableRecord('linetypes', {
+                name,
+                type: 'LINETYPE',
+                payload: {
+                    importedPlaceholder: true,
+                    description: placeholderComment,
+                    pattern: []
+                }
+            });
+            resources.linetypeIds.set(key, linetype.id);
+        }
+        referencedStyles.clear();
+        referencedLinetypes.clear();
         const defaultLayerId = document.snapshot().tables.layers.currentId;
         if (!defaultLayerId) throw new KJValidationError('DXF import requires the default layer');
         const layerIds = new Map([
@@ -1976,8 +2189,27 @@ async function readDXF(source, options = {}) {
             const sourceHandle = String(first(record, 5, '')).toUpperCase();
             if (sourceHandle) layerHandleIds.set(sourceHandle, layer.id);
         }
-        const definitions = blockDefinitions(section(tags, 'BLOCKS'));
-        for (const definition of definitions)for (const record of definition.records)countRecord(record);
+        for (const raw of referencedLayers){
+            const name = raw.trim();
+            const key = normalizeName(name);
+            if (!key || layerIds.has(key)) continue;
+            const layer = transaction.upsertTableRecord('layers', {
+                name,
+                type: 'LAYER',
+                payload: {
+                    color: 7,
+                    linetypeName: 'CONTINUOUS',
+                    linetypeId: resources.linetypeIds.get('CONTINUOUS') ?? null,
+                    lineweight: -1,
+                    visible: true,
+                    frozen: false,
+                    locked: false,
+                    plottable: true
+                }
+            });
+            layerIds.set(key, layer.id);
+        }
+        referencedLayers.clear();
         handles.clear();
         abortDXF(options);
         const importTotal = sourceCount + definitions.reduce((total, definition)=>total + definition.records.length, 0);
@@ -2104,6 +2336,20 @@ async function readDXF(source, options = {}) {
         const registerResourceHandle = (handle, id)=>{
             if (handle) resourceHandleIds.set(handle, resourceHandleIds.has(handle) ? '' : id);
         };
+        const resourceDraft = transaction._draft();
+        const resourceIdsByTable = new Map();
+        const lookupResource = (table, name)=>{
+            let index = resourceIdsByTable.get(table);
+            if (!index) {
+                index = new Map();
+                for (const id of resourceDraft.tables[table].recordIds){
+                    const key = normalizeName(resourceDraft.objects[id]?.name);
+                    if (!index.has(key)) index.set(key, id);
+                }
+                resourceIdsByTable.set(table, index);
+            }
+            return index.get(name);
+        };
         const resourceTables = {
             LAYER: 'layers',
             LTYPE: 'linetypes',
@@ -2114,7 +2360,7 @@ async function readDXF(source, options = {}) {
         };
         for (const record of tableRecords){
             const tableName = resourceTables[record.type], handle = String(first(record, record.type === 'DIMSTYLE' ? 105 : 5) ?? '').toUpperCase();
-            const id = record.type === 'BLOCK_RECORD' ? ownerSpaces.get(handle) ?? blockIds.get(normalizeName(first(record, 2))) : tableName ? transaction._draft().tables[tableName].recordIds.find((id)=>normalizeName(transaction.getObject(id)?.name) === normalizeName(first(record, 2))) : undefined;
+            const id = record.type === 'BLOCK_RECORD' ? ownerSpaces.get(handle) ?? blockIds.get(normalizeName(first(record, 2))) : tableName ? lookupResource(tableName, normalizeName(first(record, 2))) : undefined;
             if (id) registerResourceHandle(handle, id);
         }
         for (const layout of sourceLayouts){
@@ -2123,9 +2369,11 @@ async function readDXF(source, options = {}) {
         }
         const occupiedHandles = new Set(Object.values(transaction._draft().objects).map((object)=>object.handle));
         const entityHandleIds = new Map();
+        const linkedVertices = [];
         const viewportReferences = [];
         const leaderReferences = [];
         const dimensionReferences = [];
+        let missingBoundaries = 0, missingReactors = 0;
         const hatchReferences = [];
         const reactorReferences = [];
         const importRecord = (record, index, ownerId, scope, parentInsertId)=>{
@@ -2167,6 +2415,15 @@ async function readDXF(source, options = {}) {
                 });
                 occupiedHandles.add(created.handle);
                 if (needsReferenceMap && sourceHandle) entityHandleIds.set(sourceHandle, entityHandleIds.has(sourceHandle) ? '' : created.id);
+                if (created.type === 'POLYLINE' && record.vertices) {
+                    record.vertices.forEach((vertex, index)=>{
+                        if (vertex.tags.some((tag)=>tag.code === 102 && tag.value === '{ACAD_REACTORS')) linkedVertices.push({
+                            id: created.id,
+                            index,
+                            tags: vertex.tags
+                        });
+                    });
+                }
                 if (created.type === 'VIEWPORT') viewportReferences.push({
                     id: created.id,
                     record
@@ -2227,12 +2484,7 @@ async function readDXF(source, options = {}) {
                     }
                 });
                 occupiedHandles.add(sequenceEnd.handle);
-                created = transaction.updateObject(created.id, {
-                    payload: {
-                        attributeIds: attributes.map((attribute)=>attribute.id),
-                        sequenceEndId: sequenceEnd.id
-                    }
-                });
+                transaction[attachDxfAttributes](importOptions, created.id, attributes.map((attribute)=>attribute.id), sequenceEnd.id);
             }
             return created;
         };
@@ -2262,8 +2514,12 @@ async function readDXF(source, options = {}) {
                 if (++importCompleted % 512 === 0) await importCheckpoint();
             }
         }
-        let entityIndex = 0;
-        for await (const batch of blob ? blobEntityBatches(blob, options) : buffered)for (const record of batch){
+        if (compact && compact.count >= 8192 && compact.count === sourceCount && !definitions.length && !section(tags, 'OBJECTS').length && !repeatedHandles.size && transaction.operationCount <= 1000) {
+            compactLayers = Array.from(compact.layers.keys(), (name)=>layerIds.get(name) ?? defaultLayerId);
+            importCompleted = sourceCount;
+        }
+        let entityIndex = compactLayers ? sourceCount : 0;
+        for await (const batch of compactLayers ? [] : blob ? blobEntityBatches(blob, options) : buffered)for (const record of batch){
             const layoutName = String(first(record, 410, 'Layout1')).trim() || 'Layout1';
             const paperSpace = number(record, 67, 0) === 1 || first(record, 410) && normalizeName(first(record, 410)) !== 'MODEL';
             const fallbackPaperSpaceId = typeof defaultPaperLayout?.payload.blockRecordId === 'string' ? defaultPaperLayout.payload.blockRecordId : modelSpaceId;
@@ -2291,6 +2547,7 @@ async function readDXF(source, options = {}) {
                     sourceBoundaryIds
                 };
             });
+            missingBoundaries += unresolved.length;
             transaction.updateObject(id, {
                 payload: {
                     boundaryLoops,
@@ -2376,7 +2633,7 @@ async function readDXF(source, options = {}) {
             const dimensionAssociationHandles = new Set(viewportObjects.filter((record)=>record.type === 'DIMASSOC').map((record)=>String(first(record, 5) ?? '').toUpperCase()));
             const dimensionAssociationHosts = reactorReferences.filter((reference)=>reference.handles.some((handle)=>dimensionAssociationHandles.has(handle)));
             const dimensionAssociationRoots = dimensionAssociationHosts.flatMap((reference)=>reference.handles.filter((handle)=>dimensionAssociationHandles.has(handle)));
-            viewportMetadata = captureViewportMetadata(transaction._draft(), viewportObjects, viewportReferences, dimensionAssociationRoots, dimensionAssociationHosts.map((reference)=>reference.id));
+            viewportMetadata = captureViewportMetadata(transaction._draft(), viewportObjects, viewportReferences, dimensionAssociationRoots, dimensionAssociationHosts.map((reference)=>reference.id), linkedVertices);
             if (viewportMetadata) transaction.putOpaquePayload(DXF_VIEWPORT_METADATA_KEY, viewportMetadata);
         } catch (error) {
             if (!(error instanceof KJValidationError)) throw error;
@@ -2389,6 +2646,23 @@ async function readDXF(source, options = {}) {
         }
         const metadataHandles = new Set(viewportMetadata?.records.map((record)=>String(record.tags.find((tag)=>tag.code === 5)?.value ?? '').toUpperCase()) ?? []);
         if (viewportMetadata?.rootHandle) metadataHandles.add(viewportMetadata.rootHandle);
+        try {
+            const groups = captureDxfGroups(viewportObjects, entityHandleIds);
+            if (groups) {
+                for (const group of groups.groups){
+                    const key = group.tags.find((tag)=>tag.code === 5).value.toUpperCase();
+                    if (metadataHandles.has(key)) throw new KJValidationError('Duplicate DXF group metadata handle');
+                    metadataHandles.add(key);
+                }
+                transaction.putOpaquePayload(DXF_GROUPS_KEY, groups);
+            }
+        } catch (error) {
+            if (!(error instanceof KJValidationError)) throw error;
+            transaction.putOpaquePayload(DXF_GROUPS_KEY, {
+                unsupported: error.message,
+                records: viewportObjects
+            });
+        }
         for (const { id, handles } of reactorReferences){
             const unresolved = [], dxfReactorIds = [], references = [];
             for (const handle of handles){
@@ -2405,6 +2679,7 @@ async function readDXF(source, options = {}) {
                 });
                 else unresolved.push(handle);
             }
+            missingReactors += unresolved.length;
             transaction.updateObject(id, {
                 payload: {
                     dxfReactorIds,
@@ -2417,13 +2692,21 @@ async function readDXF(source, options = {}) {
                 }
             });
         }
+        if (missingBoundaries || missingReactors) transaction.putOpaquePayload(missingLinksKey, {
+            missingBoundaries,
+            missingReactors
+        });
         reportDXF(options, 'import', importCompleted, 'entities', importTotal);
-    }, {
-        source: 'adapter:dxf-ascii'
-    });
+    }, importOptions);
+    abortDXF(options);
     await document.clearHistory({
         expectedRevision: document.revision
     });
+    if (!collect && (options.dxfSourceEdits === 'coordinates' || document.getOpaquePayload(missingLinksKey))) {
+        rememberRecoverySource(document, typeof source === 'string' ? source : await sourceText(source, options));
+        abortDXF(options);
+    }
+    if (compact && compactLayers) collect(compact.packet(document, compactLayers));
     return document;
 }
 function decodeDxfTextSymbols(text) {
@@ -2895,7 +3178,7 @@ function emitEntityDrawingProperties(output, payload, version, linetypeNames) {
     if (payload.linetypeScale != null) {
         if (!Number.isFinite(payload.linetypeScale) || payload.linetypeScale <= 0) throw new KJValidationError('DXF entity linetypeScale must be positive and finite');
         emit(output, 48, payload.linetypeScale);
-    }
+    } else if (payload.dxfZeroLinetypeScale === true) emit(output, 48, 0);
     if (payload.lineweight != null) {
         if (!Number.isInteger(payload.lineweight)) throw new KJValidationError('DXF entity lineweight must be an integer');
         if (VERSION_RANK[version] < VERSION_RANK['2000']) {
@@ -2926,7 +3209,14 @@ function emitLegacyPolyline(output, entity, layerName, ownerHandle, space, conte
     ]);
     emit(output, 70, Number(p.dxfFlags ?? 0) & ~1 | (p.closed ? 1 : 0));
     emitEntityExtrusion(output, p);
+    let index = 0;
     for (const vertex of p.vertices ?? []){
+        const linked = context.linkedVertices?.get(entity.handle + '/' + index++);
+        if (linked) {
+            emit(output, 0, 'VERTEX');
+            for (const [i, tag] of linked.entries())emit(output, tag.code, i === 4 ? entity.handle : tag.value);
+            continue;
+        }
         const pointValue = vertexPoint(vertex);
         const details = Array.isArray(vertex) ? null : vertex;
         emitEntityHeader(output, 'VERTEX', context.allocateHandle(), layerName, ownerHandle, space, version);
@@ -3443,7 +3733,7 @@ function emitRawEntity(output, entity, layerName, ownerHandle, space, context) {
     emitEntityHeader(output, entity.type, entity.handle, layerName, ownerHandle, space, version, properties, context.linetypeNames, context.reactorGroups?.get(entity.handle));
     let inReactors = false;
     for (const tag of entity.payload?.rawTags ?? []){
-        if (tag.code === 102 && tag.value === '{ACAD_REACTORS' && context.reactorGroups?.has(entity.handle)) {
+        if (tag.code === 102 && (tag.value === '{ACAD_REACTORS' || tag.value === '{ACAD_XDICTIONARY') && context.reactorGroups?.get(entity.handle)?.some((entry)=>entry.code === 102 && entry.value === tag.value)) {
             inReactors = true;
             continue;
         }
@@ -3504,6 +3794,7 @@ function emitLinetypeTable(output, records, context, tableHandle) {
             emit(output, 49, value);
             emit(output, 74, 0);
         }
+        if (record.payload?.importedPlaceholder && !pattern.length) emit(output, 999, placeholderComment);
     });
 }
 function emitTextStyleTable(output, records, context, tableHandle) {
@@ -3519,6 +3810,7 @@ function emitTextStyleTable(output, records, context, tableHandle) {
         emit(output, 42, payload.lastHeight ?? 2.5);
         emit(output, 3, payload.fontFile ?? payload.fontFamily ?? 'txt');
         emit(output, 4, payload.bigFontFile ?? '');
+        if (payload.importedPlaceholder && !payload.fontFile && !payload.bigFontFile) emit(output, 999, placeholderComment);
     });
 }
 function emitDimensionStyleTable(output, records, context, tableHandle) {
@@ -4111,8 +4403,8 @@ function attributeExtraApplications(input, alignmentPoint, inactiveAlignment = f
                     31
                 ][axis] && typeof entry.value === 'string' && /^[ \t]*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?[ \t]*$/.test(entry.value) && Number.isFinite(Number(entry.value)));
             const canonicalMatch = Array.isArray(alignmentPoint) && alignmentPoint.length === 3 && pointTags.every((entry, axis)=>typeof alignmentPoint[axis] === 'number' && Number.isFinite(alignmentPoint[axis]) && Number(entry?.value) === alignmentPoint[axis]);
-            const inactiveZero = alignmentPoint == null && inactiveAlignment && pointTags.every((entry)=>Number(entry?.value) === 0);
-            const valid = coordinatesValid && (canonicalMatch || inactiveZero);
+            const inactiveZeroXY = alignmentPoint == null && inactiveAlignment && pointTags.slice(0, 2).every((entry)=>Number(entry?.value) === 0);
+            const valid = coordinatesValid && (canonicalMatch || inactiveZeroXY);
             if (valid) {
                 seenAlignmentPoint = true;
                 index += 2;
@@ -4127,6 +4419,7 @@ function attributeExtraApplications(input, alignmentPoint, inactiveAlignment = f
             names.push(tag.value);
             continue;
         }
+        if (inXdata && tag.code === 1000 && /^[\x20-\x7e]{1,255}$/.test(tag.value) && !/\\U\+[0-9a-f]{4}/i.test(tag.value)) continue;
         if (inXdata && [
             1070,
             1071
@@ -4141,10 +4434,14 @@ function attributeExtraApplications(input, alignmentPoint, inactiveAlignment = f
 }
 function writeDXF(document, options = {}) {
     if (!(document instanceof KJDocument)) throw new KJValidationError('DXF writer requires a KJDocument');
-    const sourceVersion = document.snapshot().header.sourceVersion;
-    const viewportMetadata = prepareViewportMetadata(document.toJSON({
+    if (options.dxfSourceEdits === 'coordinates' || options.dxfMissingReferences === 'preserve') {
+        return writeRecoveryCopy(document, options.version, options.dxfMissingReferences === 'preserve');
+    }
+    const state = document.toJSON({
         includeRevisions: false
-    }));
+    });
+    const sourceVersion = state.header.sourceVersion;
+    const viewportMetadata = prepareViewportMetadata(state);
     const preserveProxyVersion = (document.listEntities({
         type: 'PROXY_ENTITY'
     }).length > 0 || viewportMetadata !== null) && isDxfVersion(sourceVersion);
@@ -4159,9 +4456,6 @@ function writeDXF(document, options = {}) {
             layer.id,
             layer.name
         ]));
-    const state = document.toJSON({
-        includeRevisions: false
-    });
     if (Object.values(state.objects).some((record)=>!record.erased && record.kind === 'custom' && record.type === 'DESIGN_RELATIONS') && options.designRelations !== 'flatten') {
         throw new KJValidationError('DXF cannot preserve KJDraw design relations; save KJD/KJP, or explicitly use designRelations: "flatten" to export editable geometry without parameter relations');
     }
@@ -4186,7 +4480,8 @@ function writeDXF(document, options = {}) {
         version,
         allocateHandle: createHandleAllocator([
             ...Object.values(state.objects).map((record)=>record.handle),
-            ...viewportMetadata?.records.map((record)=>record.tags.find((tag)=>tag.code === 5).value) ?? []
+            ...viewportMetadata?.records.map((record)=>record.tags.find((tag)=>tag.code === 5).value) ?? [],
+            ...viewportMetadata?.linkedVertices?.map((link)=>link.tags[0].value) ?? []
         ]),
         linetypeNames: new Map(documentTableRecords(document, 'linetypes').map((record)=>[
                 record.id,
@@ -4195,6 +4490,12 @@ function writeDXF(document, options = {}) {
         objects,
         sourceEntityIds
     };
+    if (viewportMetadata?.linkedVertices) {
+        context.linkedVertices = new Map(viewportMetadata.linkedVertices.map((link)=>[
+                state.objects[link.id].handle + '/' + link.index,
+                link.tags
+            ]));
+    }
     const reactorGroups = new Map();
     const metadataRootHandle = viewportMetadata ? context.allocateHandle() : null;
     const metadataReferences = viewportMetadata ? viewportMetadataReferenceMap(state, viewportMetadata, metadataRootHandle) : new Map();
@@ -4206,6 +4507,9 @@ function writeDXF(document, options = {}) {
         ];
     }) ?? []);
     if (viewportMetadata?.rootHandle) metadataReactorHandles.set(viewportMetadata.rootHandle, metadataRootHandle);
+    const groupRoot = state.opaquePayloads[DXF_GROUPS_KEY] != null ? metadataRootHandle ?? context.allocateHandle() : null;
+    const groupObjects = prepareDxfGroups(state, context.allocateHandle, metadataReactorHandles, VERSION_RANK[version] >= VERSION_RANK['2000'], groupRoot);
+    if (groupObjects && viewportMetadata?.rootEntries.some((entry)=>entry.name.toUpperCase() === 'ACAD_GROUP')) throw new KJValidationError('Duplicate ACAD_GROUP dictionary');
     const reactorObjectIds = new Set([
         ...document.listEntities().map((entity)=>entity.id),
         ...[
@@ -4259,6 +4563,39 @@ function writeDXF(document, options = {}) {
                     value: '}'
                 }
             ]);
+        }
+    }
+    if (viewportMetadata) {
+        const sources = new Map(viewportMetadata.entityReferences.map((ref)=>[
+                ref.handle,
+                state.objects[ref.id]
+            ]));
+        for (const record of viewportMetadata.records){
+            if (record.type !== 'DICTIONARY') continue;
+            const owner = sources.get(recordOwner({
+                type: record.type,
+                tags: [
+                    ...record.tags
+                ]
+            }));
+            if (!owner || ![
+                'DIMENSION',
+                'LEADER'
+            ].includes(owner.type)) continue;
+            const dictionary = record.tags.find((tag)=>tag.code === 5).value;
+            const groups = reactorGroups.get(owner.handle) ?? [];
+            if (groups.some((t)=>t.code === 360)) throw new KJValidationError('Conflicting DXF annotation dictionaries');
+            groups.push({
+                code: 102,
+                value: '{ACAD_XDICTIONARY'
+            }, {
+                code: 360,
+                value: dictionary
+            }, {
+                code: 102,
+                value: '}'
+            });
+            reactorGroups.set(owner.handle, groups);
         }
     }
     context.reactorGroups = reactorGroups;
@@ -4457,12 +4794,27 @@ function writeDXF(document, options = {}) {
         emit(output, 70, state.header.measurement === 'metric' ? 1 : 0);
     }
     emit(output, 0, 'ENDSEC');
+    const alignedContexts = viewportMetadata?.records.filter((record)=>record.type === DXF_ALIGNED_CONTEXT) ?? [];
+    if (alignedContexts.length) {
+        emit(output, 0, 'SECTION');
+        emit(output, 2, 'CLASSES');
+        emit(output, 0, 'CLASS');
+        emit(output, 1, DXF_ALIGNED_CONTEXT);
+        emit(output, 2, 'AcDbAlignedDimensionObjectContextData');
+        emit(output, 3, 'ObjectDBX Classes');
+        emit(output, 90, 1153);
+        emit(output, 91, alignedContexts.length);
+        emit(output, 280, 0);
+        emit(output, 281, 0);
+        emit(output, 0, 'ENDSEC');
+    }
     emit(output, 0, 'SECTION');
     emit(output, 2, 'TABLES');
     emitLinetypeTable(output, linetypes, context, tableHandles.get('LTYPE'));
     emitTextStyleTable(output, textStyles, context, tableHandles.get('STYLE'));
     emitDimensionStyleTable(output, dimensionStyles, context, tableHandles.get('DIMSTYLE'));
     const applicationNames = [
+        ...viewportMetadata?.records.flatMap((record)=>record.tags.filter((tag)=>tag.code === 1001).map((tag)=>tag.value)) ?? [],
         ...dimensionExports.dimensions.size ? [
             'ACAD'
         ] : [],
@@ -4578,7 +4930,7 @@ function writeDXF(document, options = {}) {
     }
     emit(output, 0, 'ENDSEC');
     if (VERSION_RANK[version] >= VERSION_RANK['2000']) {
-        const rootHandle = metadataRootHandle ?? context.allocateHandle(), dictionaryHandle = context.allocateHandle();
+        const rootHandle = groupRoot ?? metadataRootHandle ?? context.allocateHandle(), dictionaryHandle = context.allocateHandle();
         emit(output, 0, 'SECTION');
         emit(output, 2, 'OBJECTS');
         emit(output, 0, 'DICTIONARY');
@@ -4588,6 +4940,10 @@ function writeDXF(document, options = {}) {
         emit(output, 281, 1);
         emit(output, 3, 'ACAD_LAYOUT');
         emit(output, 350, dictionaryHandle);
+        if (groupObjects) {
+            emit(output, 3, 'ACAD_GROUP');
+            emit(output, groupObjects.code, groupObjects.dictionary);
+        }
         for (const entry of viewportMetadata?.rootEntries ?? []){
             emit(output, 3, entry.name);
             emit(output, entry.code, entry.handle);
@@ -4660,6 +5016,10 @@ function writeDXF(document, options = {}) {
                 0
             ], 17);
             emit(output, 330, state.objects[String(layout.payload.blockRecordId)].handle);
+        }
+        for (const record of groupObjects?.records ?? []){
+            emit(output, 0, record.type);
+            for (const tag of record.tags)emit(output, tag.code, tag.value);
         }
         for (const record of viewportMetadata?.records ?? []){
             emit(output, 0, record.type);
@@ -4740,7 +5100,11 @@ export function createDXFFileAdapter(options = {}) {
                 ]);
                 assertSourceSize(file.size, limits);
                 const document = await readDxfInWorker(file, limits, settings);
-                if (document) return document;
+                if (document) {
+                    if (settings.dxfSourceEdits === 'coordinates' || document.getOpaquePayload(missingLinksKey)) rememberRecoverySource(document, await sourceText(file, settings));
+                    abortDXF(settings);
+                    return document;
+                }
             }
             return readDXF(source, settings);
         },

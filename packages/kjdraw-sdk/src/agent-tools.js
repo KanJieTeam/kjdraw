@@ -1,6 +1,7 @@
 // Generated from agent-tools.ts by scripts/build-typescript.mjs. Do not edit directly.
 import { mergeHatchPatternCatalogs } from './sdk.js';
 import { plateCommandFor, plateTools, previewPlate, validatePlateInput, verifyPlateApproval } from './agent-plate.js';
+import { extractRegions, regionAt, holesOf, netArea } from './planar-regions.js';
 import { readPlate } from './engineering.js';
 export { registerPlateAgent } from './agent-plate.js';
 import { createCommandReceipt } from './product-contract.js';
@@ -9,7 +10,7 @@ import { findDrawingText } from './drawing-text-search.js';
 import { readAgentHatchPatterns, prepareAgentHatchPatternEdit, createAgentHatchPatternCatalog } from './agent-hatch-pattern.js';
 import { queryNativeCurveBounds, queryNativeCurveNeighborhood } from './agent-native-geometry-query.js';
 import { KJDrawError, KJRevisionConflictError, KJValidationError } from './errors.js';
-import { deepFreeze, normalizeName, stableHash } from './utils.js';
+import { canonicalStringify, deepFreeze, normalizeName, stableHash } from './utils.js';
 import { createId } from './ids.js';
 import { expandAgentTextAffixes } from './text-edit.js';
 import { validateAgentSourceText } from './agent-source-text.js';
@@ -179,6 +180,68 @@ const queryFilters = {
     }),
     required: []
 };
+const regionScope = {
+    expectedRevision: revision,
+    ids: {
+        ...queryStrings,
+        minItems: 1,
+        maxItems: 4096
+    }
+};
+const regionById = objectWithOptional({
+    ...regionScope,
+    regionId: text
+}, [
+    'ids'
+]);
+const reviewProposalTool = {
+    name: 'cad_review_proposal',
+    effect: 'read',
+    description: 'Compare a pending geometry preview from this session with the current drawing. Pass its planId and the CURRENT expectedRevision. Lists changed payload fields or missing targets. A stale plan always requires a new preview and host approval.',
+    inputSchema: object({
+        expectedRevision: revision,
+        planId: text
+    })
+};
+const repreviewTools = new Set([
+    'cad_propose_move',
+    'cad_propose_rotate',
+    'cad_propose_scale',
+    'cad_propose_set_circle_radius'
+]);
+const regionTools = [
+    {
+        name: 'cad_extract_regions',
+        effect: 'read',
+        description: 'Read closed XY regions, holes, areas and source IDs at the current drawing revision. Omit ids for all eligible geometry or supply an explicit selection. Use the same revision and selection for follow-up queries.',
+        inputSchema: objectWithOptional(regionScope, [
+            'ids'
+        ])
+    },
+    {
+        name: 'cad_region_at',
+        effect: 'read',
+        description: 'Find the bounded region containing a drawing point {x,y} in drawing units. Returns null outside. A boundary point is ambiguous. Optional ids restrict the geometry used.',
+        inputSchema: objectWithOptional({
+            ...regionScope,
+            point
+        }, [
+            'ids'
+        ])
+    },
+    {
+        name: 'cad_holes_of',
+        effect: 'read',
+        description: 'Read the hole boundaries for a regionId from cad_extract_regions or cad_region_at. Repeat the same revision and optional ids selection.',
+        inputSchema: regionById
+    },
+    {
+        name: 'cad_net_area',
+        effect: 'read',
+        description: 'Read net area after subtracting holes, in squared drawing units. Use a regionId from cad_extract_regions or cad_region_at with the same revision and optional ids selection.',
+        inputSchema: regionById
+    }
+];
 const nativeCurveQueryProperties = {
     documentId: text,
     expectedRevision: revision,
@@ -4647,7 +4710,7 @@ function createSelectionSetContext(document, offset, limit, maxBytes) {
     const result = {
         documentId: document.id,
         revision: document.revision,
-        units: document.snapshot().header.units,
+        units: document.header.units,
         selectionSets: [],
         total: records.length,
         nextOffset: null,
@@ -5039,7 +5102,7 @@ export class KJAgentToolSession {
         return this.#document.revision;
     }
     get units() {
-        return this.#document.snapshot().header.units;
+        return this.#document.header.units;
     }
     get toolProfile() {
         return this.#options.toolProfile;
@@ -5064,7 +5127,7 @@ export class KJAgentToolSession {
         return document === this.#document && this.#sdk.documents.get(this.#document.id) === this.#document;
     }
     get definitions() {
-        const units = this.#document.snapshot().header.units;
+        const units = this.#document.header.units;
         const millimeterTools = [
             'cad_read_geology_source',
             'cad_propose_geology_revision',
@@ -5079,10 +5142,15 @@ export class KJAgentToolSession {
         ];
         const sectionPack = this.#geologySectionKnowledge?.pack ?? KJDRAW_GEOLOGY_KNOWLEDGE_PACK;
         const sectionRule = sectionPack.rules?.['geology-section-layout'];
-        const tools = this.#plateCommand && units === 'millimeter' && this.#plateCommand === plateCommandFor(this.#sdk) ? [
+        const base = this.#options.toolProfile === 'full' ? [
             ...KJDRAW_AGENT_TOOLS,
-            ...plateTools
+            ...regionTools,
+            reviewProposalTool
         ] : KJDRAW_AGENT_TOOLS;
+        const tools = this.#plateCommand && units === 'millimeter' && this.#plateCommand === plateCommandFor(this.#sdk) ? [
+            ...base,
+            ...plateTools
+        ] : base;
         return deepFreeze(tools.filter((tool)=>this.#options.toolProfile === 'full' || KJDRAW_GEOLOGY_SCALAR_TOOL_NAMES.includes(tool.name)).filter((tool)=>!millimeterTools.includes(tool.name) || units === 'millimeter').filter((tool)=>tool.name !== 'cad_propose_site_plan' || units === 'meter').map((tool)=>{
             if (tool.name === 'cad_read_geology_source' && this.#options.toolProfile === 'full') return {
                 ...tool,
@@ -5259,7 +5327,7 @@ export class KJAgentToolSession {
             };
         }
         const hatchPatternCatalogs = mergeHatchPatternCatalogs(sdk.hatchPatternCatalogs, copied.hatchPatternCatalogs === undefined ? [] : copied.hatchPatternCatalogs);
-        createAgentHatchPatternCatalog(document, hatchPatternCatalogs);
+        createAgentHatchPatternCatalog(undefined, hatchPatternCatalogs);
         this.#options = deepFreeze({
             toolProfile,
             ...hatchPatternCatalogs ? {
@@ -5401,7 +5469,53 @@ export class KJAgentToolSession {
                     })
                 };
                 else if (name === 'cad_read_selection_sets') value = createSelectionSetContext(document, args.offset, args.limit, args.maxBytes);
-                else if (name === 'cad_query_curve_bounds') value = queryNativeCurveBounds(document, input);
+                else if (name === reviewProposalTool.name) value = this.#reviewProposal(String(args.planId));
+                else if (regionTools.some((tool)=>tool.name === name)) {
+                    if (Object.hasOwn(input, 'ids') && !Object.hasOwn(args, 'ids')) throw new KJValidationError('Region selection must be enumerable');
+                    const expectedRevision = args.expectedRevision;
+                    const report = await extractRegions(document, {
+                        expectedRevision,
+                        ...args.ids ? {
+                            ids: args.ids
+                        } : {}
+                    });
+                    this.#assertAttached();
+                    if (document.revision !== expectedRevision) throw new KJRevisionConflictError(expectedRevision, document.revision);
+                    const { revision, units, status, checksPassed } = report;
+                    const context = {
+                        documentId: document.id,
+                        revision,
+                        units,
+                        status,
+                        checksPassed
+                    };
+                    if (name === 'cad_extract_regions') value = report;
+                    else if (name === 'cad_region_at') {
+                        const { x, y } = args.point;
+                        value = {
+                            ...context,
+                            region: regionAt(report, [
+                                x,
+                                y
+                            ])
+                        };
+                    } else {
+                        const regionId = args.regionId;
+                        value = name === 'cad_holes_of' ? {
+                            ...context,
+                            regionId,
+                            holes: holesOf(report, regionId)
+                        } : {
+                            ...context,
+                            regionId,
+                            netArea: netArea(report, regionId)
+                        };
+                    }
+                    if (new TextEncoder().encode(JSON.stringify({
+                        ok: true,
+                        value
+                    })).length > 1048576) throw new KJValidationError('Region query exceeds 1 MiB. Select fewer entities with ids.');
+                } else if (name === 'cad_query_curve_bounds') value = queryNativeCurveBounds(document, input);
                 else if (name === 'cad_query_curve_neighborhood') value = queryNativeCurveNeighborhood(document, input);
                 else if (name === 'cad_query_topology') value = createAgentTopologyContext(document, args);
                 else if (name === 'cad_read_geology_source') {
@@ -5479,7 +5593,7 @@ export class KJAgentToolSession {
                         maxBytes: query.maxBytes
                     });
                 } else {
-                    const drawingUnits = document.snapshot().header.units;
+                    const drawingUnits = document.header.units;
                     const metrePointPlan = name === 'cad_propose_geology_plan' && args.units === 'meter' && (drawingUnits === 'meter' || drawingUnits === 'millimeter');
                     if (!metrePointPlan && args.units !== drawingUnits) throw new KJValidationError('Unit mismatch; read the drawing units before calling this tool');
                     if (name === 'cad_propose_plate') {
@@ -6698,11 +6812,15 @@ export class KJAgentToolSession {
                         await this.#sdk.executeCommandEnvelope(envelope, {
                             document
                         });
+                        const repreviewInput = this.#options.toolProfile === 'full' && repreviewTools.has(name) && !selectionSet ? structuredClone(args) : undefined;
                         this.#pending.set(envelope.id, {
                             envelope,
                             preview,
                             definition,
                             sourceToolName: name,
+                            ...repreviewInput ? {
+                                repreviewInput
+                            } : {},
                             ...sourceAsset ? {
                                 sourceAsset
                             } : {}
@@ -6955,6 +7073,77 @@ export class KJAgentToolSession {
             this.#busy = false;
         }
     }
+    #reviewProposal(planId) {
+        const pending = this.#pending.get(planId);
+        if (!pending || pending.task || this.#sdk.agentPlans.get(planId)?.status !== 'active') throw new KJValidationError('An active, unbound proposal from this session is required');
+        const { preview, repreviewInput, sourceToolName, definition } = pending;
+        const changedTargets = [];
+        for (const entity of preview.before){
+            const current = this.#document.getObject(entity.id);
+            const { id, type, payload } = entity;
+            if (!current || current.erased) changedTargets.push({
+                id,
+                type,
+                change: 'removed',
+                fields: []
+            });
+            else if (current.kind !== 'entity' || current.type !== type) changedTargets.push({
+                id,
+                type,
+                change: 'replaced',
+                fields: [
+                    'type'
+                ]
+            });
+            else {
+                const keys = new Set([
+                    ...Object.keys(payload),
+                    ...Object.keys(current.payload)
+                ]);
+                const fields = [
+                    ...keys
+                ].filter((key)=>Object.hasOwn(payload, key) !== Object.hasOwn(current.payload, key) || canonicalStringify(payload[key]) !== canonicalStringify(current.payload[key])).sort();
+                if (fields.length) changedTargets.push({
+                    id,
+                    type,
+                    change: 'edited',
+                    fields
+                });
+            }
+        }
+        const revision = this.#document.revision;
+        const stale = preview.revision !== revision;
+        const commandChanged = this.#sdk.commands.resolve(pending.envelope.command) !== definition;
+        const canRepreview = stale && !!repreviewInput && !commandChanged && repreviewInput.units === this.units && changedTargets.every((t)=>t.change === 'edited');
+        return {
+            documentId: this.#document.id,
+            planId,
+            sourceToolName,
+            revision,
+            previewRevision: preview.revision,
+            status: stale ? 'stale' : commandChanged ? 'command-changed' : 'current',
+            scope: 'preview-before-entity-payloads',
+            changedTargets,
+            commandChanged,
+            canRepreview
+        };
+    }
+    async repreview(planId, expectedRevision) {
+        try {
+            if (this.#busy) throw new KJValidationError('Session is busy; wait for the current operation');
+            this.#assertAttached();
+            if (this.#document.revision !== expectedRevision) throw new KJRevisionConflictError(expectedRevision, this.#document.revision);
+            const review = this.#reviewProposal(planId);
+            if (!review.canRepreview) throw new KJValidationError('Cannot refresh this proposal. Read the current drawing and make a new request.');
+            const pending = this.#pending.get(planId);
+            return this.call(pending.sourceToolName, {
+                ...pending.repreviewInput,
+                expectedRevision
+            });
+        } catch (error) {
+            return failure(error);
+        }
+    }
     async approve(planId, reviewerId) {
         if (this.#busy) return failure(new KJValidationError('Session is busy; wait for the current operation'));
         this.#busy = true;
@@ -7006,6 +7195,7 @@ export class KJAgentToolSession {
             if (!pending) throw new KJValidationError('Proposal is unavailable in this session');
             if (pending.task) throw new KJValidationError('Task-bound proposals require approveTask so geometry and task evidence commit atomically');
             const plan = pending.envelope;
+            if (pending.repreviewInput && plan.expectedRevision !== this.#document.revision) throw new KJRevisionConflictError(plan.expectedRevision, this.#document.revision);
             if (pending.sourceAsset && this.#inputAssets.get(pending.sourceAsset.assetId)?.descriptor !== pending.sourceAsset) throw new KJValidationError('Input asset binding changed since preview; propose again');
             if (this.#sdk.commands.resolve(plan.command) !== pending.definition) throw new KJValidationError('Command changed since preview; reject and propose again');
             const envelope = this.#sdk.createCommandEnvelope(plan.command, plan.arguments, {

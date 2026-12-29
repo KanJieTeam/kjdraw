@@ -1,6 +1,7 @@
 // Generated from drawing-text-search.ts by scripts/build-typescript.mjs. Do not edit directly.
 import { createDrawingContext } from './drawing-context.js';
 import { KJRevisionConflictError, KJValidationError } from './errors.js';
+import { layoutCadMText } from './geometry/text-layout.js';
 import { displayedEntityBounds } from './selection-geometry.js';
 import { deepFreeze } from './utils.js';
 const integer = (value, fallback, min, max, name)=>{
@@ -46,13 +47,13 @@ export function findDrawingText(document, query) {
         maxLayers: 0,
         maxBytes
     });
-    const state = document.snapshot();
+    const currentLayerId = document.getTable('layers')?.currentId;
     const entities = document.listEntities({
         ownerId: context.spaceId
     });
     const layerOf = (entity)=>{
-        const id = entity.payload.layerId ?? state.tables.layers.currentId;
-        return typeof id === 'string' ? state.objects[id] : undefined;
+        const id = entity.payload.layerId ?? currentLayerId;
+        return typeof id === 'string' ? document.getObject(id) : undefined;
     };
     const isVisible = (entity)=>{
         const layer = layerOf(entity);
@@ -62,7 +63,7 @@ export function findDrawingText(document, query) {
         ].includes(entity.type) && (Number(entity.payload.flags ?? 0) & 1) !== 0;
         return entity.payload.visible !== false && entity.payload.frozen !== true && !invisibleAttribute && layer?.payload.visible !== false && layer?.payload.frozen !== true;
     };
-    if (entities.length > 100000) throw new KJValidationError('Text search exceeds the 100000-entity scan limit');
+    let textCount = 0;
     const fold = (value)=>query.caseSensitive ? value : value.toLowerCase();
     const needle = fold(query.search);
     const matching = entities.filter((entity)=>{
@@ -72,6 +73,7 @@ export function findDrawingText(document, query) {
             'ATTRIB',
             'ATTDEF'
         ].includes(entity.type) || typeof entity.payload.text !== 'string') return false;
+        if (++textCount > 100000) throw new KJValidationError('Text search exceeds the 100000-text-entity scan limit');
         if (!query.includeHidden && !isVisible(entity)) return false;
         const haystack = fold(entity.payload.text);
         return query.match === 'exact' ? haystack === needle : haystack.includes(needle);
@@ -98,6 +100,16 @@ export function findDrawingText(document, query) {
         const layer = layerOf(entity);
         const visible = isVisible(entity);
         const bounds = displayedEntityBounds(document, entity);
+        let editableLayout = bounds !== null;
+        if (editableLayout && entity.type === 'MTEXT') {
+            const style = document.getObject(String(entity.payload.styleId ?? ''))?.payload;
+            try {
+                layoutCadMText(entity.payload, style);
+            } catch (error) {
+                if (!(error instanceof KJValidationError)) throw error;
+                editableLayout = false;
+            }
+        }
         result.matches.push({
             id: entity.id,
             handle: entity.handle,
@@ -110,7 +122,7 @@ export function findDrawingText(document, query) {
             layerName: layer?.name ?? null,
             ownerId: entity.ownerId,
             visible,
-            textEditCandidate: bounds !== null && visible && entity.payload.locked !== true && entity.payload.frozen !== true && layer?.payload.locked !== true && context.spaceId === document.spaces.modelSpaceId && [
+            textEditCandidate: editableLayout && visible && entity.payload.locked !== true && entity.payload.frozen !== true && layer?.payload.locked !== true && context.spaceId === document.spaces.modelSpaceId && [
                 'TEXT',
                 'MTEXT'
             ].includes(entity.type)

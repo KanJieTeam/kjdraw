@@ -1,18 +1,84 @@
 // Generated from canvas-renderer.ts by scripts/build-typescript.mjs. Do not edit directly.
+import { NavigationBuffer, navigation } from './canvas-navigation.js';
 import { yieldImportTask } from './import-scheduler.js';
-import { multiply3, rotation3, scale3, transformEntityPayload, translation3 } from './geometry/index.js';
-import { nearestPointOnEntity2 } from './snapping.js';
+import { multiply3, rotation3, scale3, similarityScale3, transformEntityPayload, transformPoint3, translation3 } from './geometry/index.js';
+import { getDocumentSnapSettings, nearestPointOnEntity2, prepareSnapIndex } from './snapping.js';
 import { normalizeSplineDefinition, splinePoint2 } from './geometry/curves.js';
 import { projectDimension } from './geometry/annotation.js';
 import { hatchPatternLines, hatchStrokes } from './geometry/hatch.js';
 import { createHatchStrokeCoverage } from './geometry/hatch-coverage.js';
 import { getEntityGrips } from './grips.js';
 import { attributeHidden, insertAttributes, isAttachedAttribute, visibleAttribute } from './attribute-display.js';
-import { layoutCadMText, layoutCadText } from './geometry/text-layout.js';
+import { layoutCadText } from './geometry/text-layout.js';
+import { layoutCanvasMText } from './geometry/canvas-mtext.js';
 import { sampleHatchSpline } from './geometry/hatch-boundary.js';
 import { effectiveLinetypeScale } from './linetype-scale.js';
 import { resolvePhysicalPlotPaper } from './plot-settings.js';
 import { displayedEntityBounds, hitTestDisplayedEntity, isEntitySelectable, selectEntitiesInBox, selectEntitiesByFence } from './selection-geometry.js';
+const MAX_LINE_WINDOW = 131072;
+function sourcePosition(entity) {
+    if (entity.type !== 'LINE') return -1;
+    const source = entity.source;
+    const index = source?.entityIndex;
+    return source?.format === 'DXF' && typeof index === 'number' && Number.isSafeInteger(index) && index >= 0 ? index : -1;
+}
+function lineBounds(payload) {
+    const a = payload.start, b = payload.end;
+    if (!Array.isArray(a) || !Array.isArray(b)) return;
+    const x = Number(a[0]), y = Number(a[1]), u = Number(b[0]), v = Number(b[1]);
+    if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(u) && Number.isFinite(v)) {
+        return [
+            Math.min(x, u),
+            Math.min(y, v),
+            Math.max(x, u),
+            Math.max(y, v)
+        ];
+    }
+}
+function lineSnapScale(scale, entity, box) {
+    if (entity.type !== 'LINE' || !box || !Array.isArray(entity.payload.start) || !Array.isArray(entity.payload.end)) return null;
+    const next = Math.max(scale, Math.abs(box[0]), Math.abs(box[1]), Math.abs(box[2]), Math.abs(box[3]));
+    return next <= 1e100 && Math.max(box[2] - box[0], box[3] - box[1]) > 1e-4 ? next : null;
+}
+function orderedCells(scene, x0, x1, y0, y1) {
+    const n = scene.divisions, total = scene.entities.length;
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) * 128 < n * n || total < 8192) {
+        const selected = new Set(scene.globals);
+        for(let y = y0; y <= y1; y++)for(let x = x0; x <= x1; x++){
+            const bucket = scene.buckets[y * n + x];
+            if (bucket) for (const index of bucket)selected.add(index);
+        }
+        return [
+            ...selected
+        ].sort((a, b)=>a - b);
+    }
+    const words = new Uint32Array(Math.ceil(total / 32));
+    let count = 0;
+    const collect = (bucket)=>{
+        for (const i of bucket){
+            const word = i >>> 5, bit = 1 << (i & 31), old = words[word];
+            if (!(old & bit)) {
+                words[word] = old | bit;
+                count++;
+            }
+        }
+    };
+    collect(scene.globals);
+    for(let y = y0; y <= y1; y++)for(let x = x0; x <= x1; x++){
+        const bucket = scene.buckets[y * n + x];
+        if (bucket) collect(bucket);
+    }
+    const sorted = new Uint32Array(count);
+    let index = 0;
+    for(let i = 0; i < words.length; i++){
+        let bits = words[i];
+        while(bits){
+            sorted[index++] = i * 32 + 31 - Math.clz32(bits & -bits);
+            bits &= bits - 1;
+        }
+    }
+    return sorted;
+}
 function cell(value, min, max, divisions) {
     return Math.max(0, Math.min(divisions - 1, Math.floor((value - min) / (max - min) * divisions)));
 }
@@ -24,6 +90,7 @@ function changeMembership(indices, index, add) {
     }
 }
 function indexBounds(scene, index, add) {
+    scene.window = undefined;
     const box = scene.bounds[index];
     if (!box) return changeMembership(scene.globals, index, add);
     const [minX, minY, maxX, maxY] = scene.extent;
@@ -166,6 +233,13 @@ function explicitColor(input) {
     const value = Number(input);
     if (Number.isInteger(value) && value >= 0 && value <= 0xffffff) return `#${value.toString(16).padStart(6, '0')}`;
     return null;
+}
+function normalX(dx, dy) {
+    const length = Math.hypot(dx, dy);
+    return length && Number.isFinite(length) ? Math.min(1, Math.abs(dy) / length + 1e-12) : 1;
+}
+function sameStroke(a, b) {
+    return a.layerId === b.layerId && a.color === b.color && a.trueColor === b.trueColor && a.lineweight === b.lineweight && a.transparency === b.transparency && a.linetypeId === b.linetypeId && a.linetypeName === b.linetypeName && a.linetypeScale === b.linetypeScale;
 }
 function point2(input) {
     if (!Array.isArray(input)) return null;
@@ -484,6 +558,14 @@ export class KJCanvasRenderer {
     #fittedCamera = null;
     #disposeDocument = null;
     #observer = null;
+    #backingChanges = null;
+    #painted = null;
+    #navigation = new NavigationBuffer(this, (refresh)=>this.#navigate(refresh));
+    #motionContext = null;
+    #invalidatePaint = ()=>{
+        this.#painted = null;
+        this.#navigation.reset();
+    };
     #hatchDiagnostics = [];
     #textDrawCount = 0;
     #drawnTextTypes = new Set();
@@ -491,6 +573,9 @@ export class KJCanvasRenderer {
     #hatchSampleWorkRemaining = HATCH_RASTER_FRAME_WORK;
     #hatchSamplePixelsRemaining = HATCH_RASTER_PIXEL_LIMIT;
     #hatchRasterCache = [];
+    #blocks = new Map();
+    #blockCost = 0;
+    #frameFonts = new Map();
     #paperSheetState = null;
     #report = Object.freeze({
         total: 0,
@@ -525,8 +610,20 @@ export class KJCanvasRenderer {
         this.#plotMode = options.plotMode ?? false;
         this.#sceneProvider = options.sceneProvider ?? null;
         this.setDocument(options.document ?? null);
+        if (typeof MutationObserver !== 'undefined' && canvas.nodeType === 1) {
+            this.#backingChanges = new MutationObserver(this.#invalidatePaint);
+            this.#backingChanges.observe(canvas, {
+                attributes: true,
+                attributeFilter: [
+                    'width',
+                    'height'
+                ]
+            });
+            canvas.addEventListener('contextlost', this.#invalidatePaint);
+            canvas.addEventListener('contextrestored', this.#invalidatePaint);
+        }
         if (typeof ResizeObserver !== 'undefined') {
-            this.#observer = new ResizeObserver(()=>this.resize());
+            this.#observer = new ResizeObserver(()=>this.resizeIfNeeded());
             this.#observer.observe(canvas);
         }
         this.resize();
@@ -564,6 +661,20 @@ export class KJCanvasRenderer {
             if (document.revision !== revision) return;
             const result = steps.next();
             if (result.done) {
+                if (result.value.snapScale === null && result.value.entities.length >= 4096) {
+                    try {
+                        if (getDocumentSnapSettings(document).modes.length) {
+                            await prepareSnapIndex(document, {
+                                spaceId,
+                                ...signal ? {
+                                    signal
+                                } : {}
+                            });
+                        }
+                    } catch  {}
+                    signal?.throwIfAborted();
+                    if (document.revision !== revision) return;
+                }
                 this.#prepared.set(document, result.value);
                 return;
             }
@@ -576,18 +687,24 @@ export class KJCanvasRenderer {
     setDocument(document, options = {}) {
         this.#disposeDocument?.();
         this.#disposeDocument = null;
+        this.#navigation.reset();
         this.#document = document;
+        this.#blocks.clear();
+        this.#blockCost = 0;
         if (options.spaceId !== undefined) this.#spaceId = options.spaceId;
         const prepared = document && this.#prepared.get(document);
         if (document) this.#prepared.delete(document);
         this.#spatialScene = prepared && !this.#sceneProvider && prepared.revision === document?.revision && prepared.spaceId === this.#activeSpaceId() ? prepared : null;
-        this.#boundsCache = new WeakMap();
+        this.#boundsCache = this.#spatialScene?.cache ?? new WeakMap();
         this.#hatchRasterCache = [];
         if (document) this.#disposeDocument = document.on('document:change', (event)=>{
+            this.#navigation.reset();
             if (event.changedEntityIds?.length && this.#updateScene(document, event.changedEntityIds)) {
                 this.render();
                 return;
             }
+            this.#blocks.clear();
+            this.#blockCost = 0;
             this.#spatialScene = null;
             const operations = Array.isArray(event.revision?.operations) ? event.revision.operations : [];
             const active = this.#spaceId ?? document.spaces.modelSpaceId;
@@ -613,16 +730,19 @@ export class KJCanvasRenderer {
         return this;
     }
     setTheme(theme) {
+        this.#navigation.reset();
         this.#theme = theme;
         this.render();
         return this;
     }
     setGrid(enabled) {
+        this.#navigation.reset();
         this.#grid = Boolean(enabled);
         this.render();
         return this;
     }
     setBackground(background) {
+        this.#navigation.reset();
         this.#background = background;
         this.render();
         return this;
@@ -633,6 +753,7 @@ export class KJCanvasRenderer {
         return this;
     }
     setSpace(spaceId) {
+        this.#navigation.reset();
         this.#spaceId = spaceId;
         this.#spatialScene = null;
         this.#selection.clear();
@@ -640,12 +761,19 @@ export class KJCanvasRenderer {
         return this;
     }
     setSceneProvider(provider) {
+        this.#navigation.reset();
         this.#sceneProvider = provider;
         this.#spatialScene = null;
         this.render();
         return this;
     }
     resize(width, height) {
+        return this.#resize(width, height, false);
+    }
+    resizeIfNeeded(width, height) {
+        return this.#resize(width, height, true);
+    }
+    #resize(width, height, reuse) {
         const keepFitted = this.#fittedCamera !== null && this.camera.centerX === this.#fittedCamera.centerX && this.camera.centerY === this.#fittedCamera.centerY && this.camera.scale === this.#fittedCamera.scale;
         const rect = this.canvas.getBoundingClientRect();
         const nextWidth = Math.max(1, finite(width, rect.width || this.canvas.clientWidth || 1));
@@ -656,6 +784,9 @@ export class KJCanvasRenderer {
         const ratio = this.#pixelRatio ?? Math.max(1, globalThis.devicePixelRatio || 1);
         const targetWidth = Math.max(1, Math.round(this.#width * ratio));
         const targetHeight = Math.max(1, Math.round(this.#height * ratio));
+        const frame = this.#painted;
+        if (reuse && !viewportChanged && frame && !this.#sceneProvider && this.canvas.width === targetWidth && this.canvas.height === targetHeight && frame.pixelRatio === ratio && frame.document === this.#document && frame.revision === this.#document.revision && frame.centerX === this.camera.centerX && frame.centerY === this.camera.centerY && frame.scale === this.camera.scale && this.#backingChanges?.takeRecords().length === 0) return this;
+        if (viewportChanged || this.canvas.width !== targetWidth || this.canvas.height !== targetHeight) this.#navigation.reset();
         if (this.canvas.width !== targetWidth) this.canvas.width = targetWidth;
         if (this.canvas.height !== targetHeight) this.canvas.height = targetHeight;
         if (keepFitted && viewportChanged && this.#document) return this.fit();
@@ -675,11 +806,11 @@ export class KJCanvasRenderer {
             (this.#height / 2 - input[1]) / this.camera.scale + this.camera.centerY
         ];
     }
-    panBy(screenDx, screenDy) {
+    panBy(screenDx, screenDy, options = {}) {
         this.#fittedCamera = null;
         this.camera.centerX -= finite(screenDx) / this.camera.scale;
         this.camera.centerY += finite(screenDy) / this.camera.scale;
-        this.render();
+        if (options.render !== false) this.render();
         return this;
     }
     zoomAt(factor, screenPoint = [
@@ -741,6 +872,7 @@ export class KJCanvasRenderer {
             ...this.camera
         };
         this.render();
+        if (scene && scene.snapScale === null && scene.entities.length >= 8192 && !paper && !this.#plotMode && this.#selection.size === 0 && !this.#background && !unboundedOrigins.length) this.#navigation.rememberFit();
         return this;
     }
     hitTest(screenPoint, tolerancePixels = 8, options = {}) {
@@ -958,6 +1090,8 @@ export class KJCanvasRenderer {
         return best;
     }
     drawGrips(hoverId) {
+        this.#navigation.finish();
+        this.#painted = null;
         const context = this.context;
         context.save();
         context.setLineDash([]);
@@ -975,7 +1109,98 @@ export class KJCanvasRenderer {
         context.restore();
         return this;
     }
+    #lineWindows = new WeakMap();
+    #lineWindow(candidates) {
+        const scene = this.#spatialScene, indices = scene?.window?.indices;
+        if (!scene || !indices || this.#sceneProvider || this.#selection.size || candidates.length < 512 || indices.length > MAX_LINE_WINDOW || this.worldToScreen !== KJCanvasRenderer.prototype.worldToScreen) return null;
+        let cache = this.#lineWindows.get(indices);
+        if (!cache || cache.revision !== scene.revision) {
+            cache = {
+                revision: scene.revision,
+                run: null
+            };
+            this.#lineWindows.set(indices, cache);
+            const first = candidates[0].payload;
+            let minSize = Infinity;
+            const xy = new Float64Array(indices.length * 4), normals = new Float64Array(indices.length);
+            for(let i = 0; i < indices.length; i++){
+                const index = indices[i], entity = scene.entities[index], p = entity.payload;
+                if (entity.type !== 'LINE' || p.visible === false || !sameStroke(first, p)) return null;
+                const a = point2(p.start), b = point2(p.end), box = scene.bounds[index];
+                if (!a || !b || !box) return null;
+                minSize = Math.min(minSize, Math.max(box[2] - box[0], box[3] - box[1]));
+                normals[i] = normalX(b[0] - a[0], b[1] - a[1]);
+                xy[i * 4] = a[0];
+                xy[i * 4 + 1] = a[1];
+                xy[i * 4 + 2] = b[0];
+                xy[i * 4 + 3] = b[1];
+            }
+            cache.run = {
+                xy,
+                normals,
+                offsets: new Uint32Array(indices.length),
+                minSize
+            };
+        }
+        const run = cache.run;
+        if (!run || run.minSize * this.camera.scale < .1) return null;
+        if (run.clipped === candidates) return run;
+        let n = 0;
+        for(let i = 0; i < indices.length && n < candidates.length; i++){
+            if (scene.entities[indices[i]] === candidates[n]) run.offsets[n++] = i * 4;
+        }
+        return n === candidates.length ? run : null;
+    }
+    #navigate(refresh) {
+        const scene = this.#spatialScene;
+        if (!scene || scene.document !== this.#document || scene.revision !== scene.document.revision || scene.spaceId !== scene.document.spaces.modelSpaceId || scene.snapScale !== null || this.#selection.size || this.#plotMode || this.#sceneProvider || scene.entities.length < 8192 || this.#report.rendered < 400 || this.#backingChanges?.takeRecords().length) {
+            this.render();
+            return;
+        }
+        const previous = this.#painted;
+        this.#painted = null;
+        const ratio = this.canvas.width / Math.max(1, this.#width);
+        const source = previous?.document === scene.document && previous.revision === scene.revision ? previous : null;
+        const background = this.#background ?? (this.#theme === 'dark' ? '#081016' : '#f8fafc');
+        const drawn = this.#navigation.paint(ratio, source, background, (target, margin, reuse)=>{
+            const current = {
+                ...this.camera
+            };
+            const report = this.#report;
+            this.#motionContext = target;
+            try {
+                if (reuse) Object.assign(this.camera, {
+                    centerX: reuse.centerX,
+                    centerY: reuse.centerY,
+                    scale: reuse.scale
+                });
+                this.#drawFrame(margin, !!reuse);
+                if (reuse) {
+                    target.setTransform(1, 0, 0, 1, 0, 0);
+                    target.clearRect(margin, margin, this.canvas.width, this.canvas.height);
+                    target.drawImage(this.canvas, margin, margin);
+                    this.#report = report;
+                }
+            } finally{
+                Object.assign(this.camera, current);
+                this.#motionContext = null;
+            }
+        }, refresh);
+        if (!drawn) this.render();
+        else this.#report = Object.freeze({
+            ...this.#report,
+            scale: this.camera.scale,
+            navigationPreview: true
+        });
+    }
     render() {
+        this.#navigation.cancel();
+        return this.#drawFrame(0);
+    }
+    #drawFrame(margin, edgesOnly = false) {
+        this.#frameFonts.clear();
+        this.#painted = null;
+        this.#backingChanges?.takeRecords();
         this.#viewportDiagnostics = [];
         this.#textDrawCount = 0;
         this.#drawnTextTypes.clear();
@@ -984,13 +1209,14 @@ export class KJCanvasRenderer {
         this.#hatchWorkRemaining = 100000;
         this.#hatchSampleWorkRemaining = HATCH_RASTER_FRAME_WORK;
         this.#hatchSamplePixelsRemaining = HATCH_RASTER_PIXEL_LIMIT;
-        const context = this.context;
+        const context = this.#motionContext ?? this.context;
         const ratio = this.canvas.width / Math.max(1, this.#width);
-        context.setTransform(ratio, 0, 0, ratio, 0, 0);
-        context.clearRect(0, 0, this.#width, this.#height);
+        const extra = margin / ratio;
+        context.setTransform(ratio, 0, 0, ratio, margin, margin);
+        context.clearRect(-extra, -extra, this.#width + 2 * extra, this.#height + 2 * extra);
         context.fillStyle = this.#background ?? (this.#theme === 'dark' ? '#081016' : '#f8fafc');
-        context.fillRect(0, 0, this.#width, this.#height);
-        if (this.#grid) this.#drawGrid();
+        context.fillRect(-extra, -extra, this.#width + 2 * extra, this.#height + 2 * extra);
+        if (this.#grid) this.#drawGrid(extra);
         const document = this.#document;
         if (!document) {
             this.#report = Object.freeze({
@@ -1014,7 +1240,14 @@ export class KJCanvasRenderer {
         const paper = this.#paperSheet();
         this.#paperSheetState = paper;
         if (paper) this.#drawPaperSheet(paper);
-        const candidates = this.#entities(this.#visibleBounds());
+        let candidates = this.#entities(this.#visibleBounds(extra), true);
+        if (edgesOnly) {
+            const inner = this.#visibleBounds(-12);
+            candidates = candidates.filter((entity)=>{
+                const b = this.#detailBounds(entity);
+                return !b || b[0] <= inner[0] || b[1] <= inner[1] || b[2] >= inner[2] || b[3] >= inner[3];
+            });
+        }
         const sceneTotal = this.#sceneProvider ? candidates.length : this.#defaultScene().entities.length;
         const detailEntities = [];
         const layers = new Map(document.getTable('layers')?.records.map((layer)=>[
@@ -1027,8 +1260,42 @@ export class KJCanvasRenderer {
         const approximateTypes = new Set();
         const unsupported = new Set();
         let previous = null;
+        const firstColumn = (x)=>Math.floor(x * ratio - .001);
+        const lastColumn = (x)=>Math.floor(x * ratio + .001);
+        let batchable = false, pending = 0, rightEdge = -Infinity;
+        const flush = ()=>{
+            if (pending) context.stroke();
+            pending = 0;
+            rightEdge = -Infinity;
+        };
+        const run = this.#lineWindow(candidates);
+        const canBatch = (dash)=>candidates.length >= 512 && !dash.length && context.globalAlpha === 1 && context.lineCap === 'butt' && !context.shadowBlur && !context.shadowOffsetX && !context.shadowOffsetY && (!context.filter || context.filter === 'none') && context.globalCompositeOperation === 'source-over';
         try {
-            for (const entity of candidates){
+            if (run) {
+                const first = candidates[0], layer = layers.get(String(first.payload.layerId ?? ''));
+                if (layer && layer.visible !== false && layer.frozen !== true && !(this.#plotMode && layer.plottable === false)) {
+                    const style = this.#beginStroke(first, this.#color(first, layer), layer, layer.transparency);
+                    if (style && canBatch(style.dash)) {
+                        previous = first.payload;
+                        const { xy, offsets, normals } = run;
+                        const { centerX, centerY, scale } = this.camera;
+                        const halfWidth = this.#width / 2, halfHeight = this.#height / 2, width = context.lineWidth;
+                        for(let i = 0; i < candidates.length; i++){
+                            const j = offsets[i];
+                            const x = (xy[j] - centerX) * scale + halfWidth, u = (xy[j + 2] - centerX) * scale + halfWidth;
+                            const margin = normals[j >>> 2] * width * .5;
+                            if (pending === 256 || firstColumn(Math.min(x, u) - margin) <= rightEdge) flush();
+                            if (!pending) context.beginPath();
+                            context.moveTo(x, halfHeight - (xy[j + 1] - centerY) * scale);
+                            context.lineTo(u, halfHeight - (xy[j + 3] - centerY) * scale);
+                            rightEdge = lastColumn(Math.max(x, u) + margin);
+                            pending++;
+                        }
+                        rendered = candidates.length;
+                    } else if (style) context.restore();
+                }
+            }
+            if (!rendered) for (const entity of candidates){
                 const selected = this.#selection.has(entity.id);
                 if (sceneTotal >= 1000 && !selected && !this.#detailVisible(entity)) {
                     detailEntities.push(entity);
@@ -1040,18 +1307,37 @@ export class KJCanvasRenderer {
                     continue;
                 }
                 const simple = !selected && layer && (entity.type === 'LINE' || entity.type === 'CIRCLE' || entity.type === 'ARC');
-                if (previous && (!simple || previous.layerId !== payload.layerId || previous.color !== payload.color || previous.trueColor !== payload.trueColor || previous.lineweight !== payload.lineweight || previous.transparency !== payload.transparency || previous.linetypeId !== payload.linetypeId || previous.linetypeName !== payload.linetypeName || previous.linetypeScale !== payload.linetypeScale)) {
+                if (previous && (!simple || !sameStroke(previous, payload))) {
+                    flush();
                     context.restore();
                     previous = null;
                 }
                 if (simple) {
                     if (!previous) {
-                        if (!this.#beginStroke(entity, this.#color(entity, layer), layer, layer.transparency)) {
+                        const style = this.#beginStroke(entity, this.#color(entity, layer), layer, layer.transparency);
+                        if (!style) {
                             unsupported.add(entity.type);
                             continue;
                         }
+                        batchable = canBatch(style.dash);
                         previous = payload;
                     }
+                    if (batchable && entity.type === 'LINE') {
+                        const start = point2(payload.start), end = point2(payload.end);
+                        if (start && end) {
+                            const a = this.worldToScreen(start), b = this.worldToScreen(end);
+                            const margin = normalX(end[0] - start[0], end[1] - start[1]) * context.lineWidth * .5;
+                            if (pending === 256 || firstColumn(Math.min(a[0], b[0]) - margin) <= rightEdge) flush();
+                            if (!pending) context.beginPath();
+                            context.moveTo(a[0], a[1]);
+                            context.lineTo(b[0], b[1]);
+                            rightEdge = lastColumn(Math.max(a[0], b[0]) + margin);
+                            pending++;
+                            rendered++;
+                            continue;
+                        }
+                    }
+                    flush();
                     if (this.#strokePrimitive(entity)) rendered++;
                     else unsupported.add(entity.type);
                     continue;
@@ -1067,7 +1353,13 @@ export class KJCanvasRenderer {
                 } else unsupported.add(entity.type);
             }
         } finally{
-            if (previous) context.restore();
+            if (previous) {
+                try {
+                    flush();
+                } finally{
+                    context.restore();
+                }
+            }
         }
         const detailCulled = detailEntities.length, considered = candidates.length - detailCulled;
         const overview = this.#drawOverview(detailEntities, layers);
@@ -1098,19 +1390,59 @@ export class KJCanvasRenderer {
             height: this.#height,
             scale: this.camera.scale
         });
+        if (!margin && !this.#sceneProvider && this.#backingChanges && !context.isContextLost?.()) {
+            this.#painted = {
+                ...this.camera,
+                document,
+                revision: document.revision,
+                pixelRatio: this.#pixelRatio ?? Math.max(1, globalThis.devicePixelRatio || 1)
+            };
+        }
+        this.#frameFonts.clear();
         return this.#report;
     }
     #previewResources = new Map();
+    #previewTarget = null;
+    get #paintContext() {
+        return this.#previewTarget ?? this.#motionContext ?? this.context;
+    }
     drawPreview(entities, color = '#77a7ff', offset = [
         0,
         0
-    ], resources = []) {
-        const previous = this.#previewResources;
-        this.#previewResources = new Map(resources.map((item)=>[
-                item.id,
-                item
-            ]));
+    ], resources = [], overlay) {
+        if (!overlay || overlay === this.context) this.#navigation.finish();
+        if (!overlay || overlay === this.context) this.#painted = null;
+        this.#frameFonts.clear();
+        const previous = this.#previewResources, target = this.#previewTarget;
+        const frame = overlay && {
+            hatch: this.#hatchDiagnostics,
+            work: this.#hatchWorkRemaining,
+            samples: this.#hatchSampleWorkRemaining,
+            pixels: this.#hatchSamplePixelsRemaining,
+            text: this.#textDrawCount,
+            types: this.#drawnTextTypes,
+            views: this.#viewportDiagnostics,
+            viewport: this.#viewportWorkRemaining
+        };
+        overlay?.save();
         try {
+            if (overlay) {
+                this.#previewTarget = overlay;
+                const ratio = this.canvas.width / Math.max(1, this.#width);
+                overlay.setTransform(ratio, 0, 0, ratio, 0, 0);
+                this.#hatchDiagnostics = [];
+                this.#hatchWorkRemaining = 100000;
+                this.#hatchSampleWorkRemaining = HATCH_RASTER_FRAME_WORK;
+                this.#hatchSamplePixelsRemaining = HATCH_RASTER_PIXEL_LIMIT;
+                this.#textDrawCount = 0;
+                this.#drawnTextTypes = new Set();
+                this.#viewportDiagnostics = [];
+                this.#viewportWorkRemaining = 100000;
+            }
+            this.#previewResources = new Map(resources.map((item)=>[
+                    item.id,
+                    item
+                ]));
             for (const [index, spec] of entities.entries()){
                 let payload = structuredClone(spec.payload);
                 if (offset[0] || offset[1]) payload = transformEntityPayload(spec.type, payload, translation3(offset[0], offset[1]));
@@ -1135,14 +1467,37 @@ export class KJCanvasRenderer {
             return this;
         } finally{
             this.#previewResources = previous;
+            this.#previewTarget = target;
+            if (frame) {
+                this.#hatchDiagnostics = frame.hatch;
+                this.#hatchWorkRemaining = frame.work;
+                this.#hatchSampleWorkRemaining = frame.samples;
+                this.#hatchSamplePixelsRemaining = frame.pixels;
+                this.#textDrawCount = frame.text;
+                this.#drawnTextTypes = frame.types;
+                this.#viewportDiagnostics = frame.views;
+                this.#viewportWorkRemaining = frame.viewport;
+            }
+            overlay?.restore();
         }
     }
     dispose() {
+        this.#navigation.reset();
+        navigation.delete(this);
         this.#disposeDocument?.();
         this.#disposeDocument = null;
         this.#observer?.disconnect();
         this.#observer = null;
+        if (this.#backingChanges) {
+            this.#backingChanges.disconnect();
+            this.#backingChanges = null;
+            this.canvas.removeEventListener('contextlost', this.#invalidatePaint);
+            this.canvas.removeEventListener('contextrestored', this.#invalidatePaint);
+        }
+        this.#painted = null;
         this.#document = null;
+        this.#blocks.clear();
+        this.#blockCost = 0;
         this.#spatialScene = null;
         this.#boundsCache = new WeakMap();
         this.#selection.clear();
@@ -1171,7 +1526,7 @@ export class KJCanvasRenderer {
         }
     }
     #drawPaperSheet(paper) {
-        const context = this.context;
+        const context = this.#paintContext;
         const lowerLeft = this.worldToScreen([
             0,
             0
@@ -1221,6 +1576,9 @@ export class KJCanvasRenderer {
             if (cssColor) return cssColor;
         }
         if (color != null && Number.isFinite(Number(color)) && Number(color) > 0 && Number(color) < 256) return aciColor(color, theme);
+        return this.#layerColor(layer, theme);
+    }
+    #layerColor(layer, theme) {
         return (layer?.trueColor == null ? null : explicitColor(layer.trueColor)) ?? (typeof layer?.color === 'string' && /^(?:#|rgb|hsl)/i.test(layer.color) ? explicitColor(layer.color) : null) ?? aciColor(layer?.color ?? 7, theme);
     }
     #fitPoints(entity, depth = 0, unboundedOrigins = []) {
@@ -1238,7 +1596,7 @@ export class KJCanvasRenderer {
         ].includes(entity.type)) {
             try {
                 const style = this.#document?.getObject(String(entity.payload.styleId ?? ''))?.payload;
-                return (entity.type === 'MTEXT' ? layoutCadMText(entity.payload, style) : layoutCadText(entity.payload, style)).corners;
+                return (entity.type === 'MTEXT' ? layoutCanvasMText(entity.payload, style) : layoutCadText(entity.payload, style)).corners;
             } catch  {
                 return [];
             }
@@ -1279,7 +1637,7 @@ export class KJCanvasRenderer {
         }
         return output;
     }
-    #visibleBounds() {
+    #visibleBounds(extra = 0) {
         const lower = this.screenToWorld([
             0,
             this.#height
@@ -1287,7 +1645,7 @@ export class KJCanvasRenderer {
             this.#width,
             0
         ]);
-        const margin = 4 / this.camera.scale;
+        const margin = (4 + extra) / this.camera.scale;
         return [
             lower[0] - margin,
             lower[1] - margin,
@@ -1295,9 +1653,17 @@ export class KJCanvasRenderer {
             upper[1] + margin
         ];
     }
+    #detailBounds(entity) {
+        const scene = this.#spatialScene;
+        if (scene && !this.#sceneProvider) {
+            const index = sourcePosition(entity);
+            if (index >= 0 && scene.entities[index] === entity) return scene.bounds[index];
+        }
+        return this.#boundsCache.get(entity);
+    }
     #detailVisible(entity) {
         if (entity.type === 'POINT' || entity.type === 'RAY' || entity.type === 'XLINE') return true;
-        const bounds = this.#boundsCache.get(entity);
+        const bounds = this.#detailBounds(entity);
         if (!bounds) return true;
         return Math.max(bounds[2] - bounds[0], bounds[3] - bounds[1]) * this.camera.scale >= .1;
     }
@@ -1311,18 +1677,26 @@ export class KJCanvasRenderer {
         for (const entity of entities){
             const layer = layers.get(String(entity.payload.layerId ?? ''));
             if (attributeHidden(entity) || entity.payload.visible === false || layer?.visible === false || layer?.frozen === true || this.#plotMode && entity.type !== 'VIEWPORT' && layer?.plottable === false) continue;
-            const bounds = this.#boundsCache.get(entity);
+            const bounds = this.#detailBounds(entity);
             if (!bounds) continue;
             const screen = this.worldToScreen([
                 (bounds[0] + bounds[2]) / 2,
                 (bounds[1] + bounds[3]) / 2
             ]);
             const x = Math.floor(screen[0]), y = Math.floor(screen[1]);
-            if (x >= 0 && x < this.#width && y >= 0 && y < this.#height) occupied.add(y * Math.ceil(this.#width) + x);
+            if (this.#motionContext) {
+                if (!visible) {
+                    this.#motionContext.save();
+                    this.#motionContext.fillStyle = this.#theme === 'dark' ? '#9fb4c8' : '#53687d';
+                    this.#motionContext.globalAlpha = .7;
+                }
+                this.#motionContext.fillRect(x, y, 1, 1);
+            } else if (x >= 0 && x < this.#width && y >= 0 && y < this.#height) occupied.add(y * Math.ceil(this.#width) + x);
             visible++;
         }
+        if (this.#motionContext && visible) this.#motionContext.restore();
         if (occupied.size) {
-            const canvas = this.context;
+            const canvas = this.#paintContext;
             canvas.save();
             canvas.fillStyle = this.#theme === 'dark' ? '#9fb4c8' : '#53687d';
             canvas.globalAlpha = .7;
@@ -1341,13 +1715,7 @@ export class KJCanvasRenderer {
         const payload = entity.payload;
         let box;
         if (entity.type === 'LINE') {
-            const a = point2(payload.start), b = point2(payload.end);
-            if (a && b) box = [
-                Math.min(a[0], b[0]),
-                Math.min(a[1], b[1]),
-                Math.max(a[0], b[0]),
-                Math.max(a[1], b[1])
-            ];
+            box = lineBounds(payload);
         } else if (entity.type === 'CIRCLE') {
             const center = point2(payload.center), r = finite(payload.radius);
             if (center && r > 0) box = [
@@ -1365,11 +1733,15 @@ export class KJCanvasRenderer {
         const scene = this.#spatialScene;
         if (!scene || scene.document !== document || scene.revision + 1 !== document.revision || scene.spaceId !== this.#activeSpaceId()) return false;
         for (const id of ids){
-            const index = scene.positions.get(id), entity = document.getObject(id);
-            if (index === undefined || !entity || entity.ownerId !== scene.spaceId || entity.type !== scene.entities[index].type) return false;
+            const entity = document.getObject(id);
+            if (!entity || entity.ownerId !== scene.spaceId) return false;
+            const hint = sourcePosition(entity);
+            const index = hint >= 0 && scene.entities[hint]?.id === id ? hint : scene.positions.get(id);
+            if (index === undefined || entity.type !== scene.entities[index].type) return false;
             indexBounds(scene, index, false);
             scene.entities[index] = entity;
             scene.bounds[index] = this.#bounds(document, entity);
+            if (scene.snapScale !== null) scene.snapScale = lineSnapScale(scene.snapScale, entity, scene.bounds[index]);
             indexBounds(scene, index, true);
         }
         if (scene.outside > 256) return false;
@@ -1391,16 +1763,21 @@ export class KJCanvasRenderer {
         const entities = [], bounds = [];
         const positions = new Map();
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        let work = 0;
+        let work = 0, snapScale = 1;
         for (const entity of document.listEntities({
             ownerId: spaceId
         })){
             if (++work % 1024 === 0) yield;
-            if (isAttachedAttribute(entity)) continue;
-            positions.set(entity.id, entities.length);
+            if (isAttachedAttribute(entity)) {
+                snapScale = null;
+                continue;
+            }
+            const direct = sourcePosition(entity) === entities.length;
+            if (!direct) positions.set(entity.id, entities.length);
             entities.push(entity);
-            const value = this.#bounds(document, entity, cache);
+            const value = (direct ? lineBounds(entity.payload) : undefined) ?? this.#bounds(document, entity, cache);
             bounds.push(value);
+            if (snapScale !== null) snapScale = lineSnapScale(snapScale, entity, value);
             if (value) {
                 minX = Math.min(minX, value[0]);
                 minY = Math.min(minY, value[1]);
@@ -1418,7 +1795,10 @@ export class KJCanvasRenderer {
             spaceId,
             entities,
             positions,
+            cache,
             bounds,
+            snapScale,
+            window: undefined,
             globals: [],
             buckets: [],
             divisions,
@@ -1436,7 +1816,22 @@ export class KJCanvasRenderer {
         }
         return scene;
     }
-    #entities(bounds) {
+    canSnapScene(document, spaceId) {
+        const scene = this.#spatialScene;
+        return !this.#sceneProvider && !!scene && scene.document === document && scene.revision === document.revision && scene.spaceId === spaceId && scene.snapScale !== null;
+    }
+    snapCandidates(document, spaceId, bounds) {
+        if (!this.canSnapScene(document, spaceId) || !bounds.every(Number.isFinite)) return null;
+        const pad = this.#spatialScene.snapScale * 3e-12 + Math.max(Math.abs(bounds[0]), Math.abs(bounds[1]), Math.abs(bounds[2]), Math.abs(bounds[3])) * Number.EPSILON * 16;
+        const values = this.#entities([
+            bounds[0] - pad,
+            bounds[1] - pad,
+            bounds[2] + pad,
+            bounds[3] + pad
+        ]);
+        return values === this.#spatialScene.entities ? values.slice() : values;
+    }
+    #entities(bounds, viewport = false) {
         const document = this.#document;
         if (!document) return [];
         const spaceId = this.#activeSpaceId();
@@ -1449,37 +1844,81 @@ export class KJCanvasRenderer {
         }).filter((entity)=>!isAttachedAttribute(entity));
         const scene = this.#defaultScene();
         if (!bounds) return scene.entities;
+        const previous = viewport ? scene.window : undefined;
+        if (viewport) scene.window = undefined;
         const [minX, minY, maxX, maxY] = scene.extent;
         const intersects = (value)=>value[2] >= bounds[0] && value[0] <= bounds[2] && value[3] >= bounds[1] && value[1] <= bounds[3];
         if (!scene.outside && bounds[0] <= minX && bounds[1] <= minY && bounds[2] >= maxX && bounds[3] >= maxY) return scene.entities;
         const n = scene.divisions;
-        const selected = new Set(scene.globals);
+        let indices;
         if (intersects(scene.extent)) {
             const x0 = cell(bounds[0], minX, maxX, n), x1 = cell(bounds[2], minX, maxX, n);
             const y0 = cell(bounds[1], minY, maxY, n), y1 = cell(bounds[3], minY, maxY, n);
             if ((x1 - x0 + 1) * (y1 - y0 + 1) * 4 >= n * n) {
                 return scene.entities.filter((_, index)=>!scene.bounds[index] || intersects(scene.bounds[index]));
             }
-            for(let y = y0; y <= y1; y++)for(let x = x0; x <= x1; x++){
-                const bucket = scene.buckets[y * n + x];
-                if (bucket) for (const index of bucket)selected.add(index);
+            let window = previous;
+            if (!window || x0 < window.x0 || x1 > window.x1 || y0 < window.y0 || y1 > window.y1 || window.indices.length > 4096 && (x1 - x0 + 1) * (y1 - y0 + 1) * 4 < (window.x1 - window.x0 + 1) * (window.y1 - window.y0 + 1)) {
+                const halo = viewport && x1 - x0 > 2 && y1 - y0 > 2 ? 2 : 0;
+                const collect = (dx, dy)=>{
+                    const left = Math.max(0, x0 - dx), right = Math.min(n - 1, x1 + dx);
+                    const bottom = Math.max(0, y0 - dy), top = Math.min(n - 1, y1 + dy);
+                    if (dx > halo || dy > halo) {
+                        let entries = scene.globals.length;
+                        for(let y = bottom; y <= top; y++)for(let x = left; x <= right; x++){
+                            entries += scene.buckets[y * n + x]?.length ?? 0;
+                            if (entries > MAX_LINE_WINDOW) return null;
+                        }
+                    }
+                    return {
+                        x0: left,
+                        x1: right,
+                        y0: bottom,
+                        y1: top,
+                        indices: orderedCells(scene, left, right, bottom, top)
+                    };
+                };
+                const adaptive = halo && scene.snapScale !== null && scene.entities.length >= 8192;
+                window = (adaptive ? collect(Math.max(halo, Math.ceil((x1 - x0) / 4)), Math.max(halo, Math.ceil((y1 - y0) / 4))) : null) ?? collect(halo, halo);
             }
+            if (viewport) scene.window = window;
+            indices = window.indices;
+        } else {
+            indices = [
+                ...scene.globals
+            ].sort((a, b)=>a - b);
         }
-        return [
-            ...selected
-        ].sort((a, b)=>a - b).filter((index)=>scene.bounds[index] === null || intersects(scene.bounds[index])).map((index)=>scene.entities[index]);
+        const result = [];
+        const cache = viewport ? this.#lineWindows.get(indices) : undefined;
+        if (cache?.revision === scene.revision && cache.run) {
+            const { xy, offsets } = cache.run;
+            for(let j = 0; j < xy.length; j += 4){
+                const x = xy[j], y = xy[j + 1], u = xy[j + 2], v = xy[j + 3];
+                if (x < bounds[0] && u < bounds[0] || x > bounds[2] && u > bounds[2] || y < bounds[1] && v < bounds[1] || y > bounds[3] && v > bounds[3]) continue;
+                offsets[result.length] = j;
+                result.push(scene.entities[indices[j >>> 2]]);
+            }
+            cache.run.clipped = result;
+            return result;
+        }
+        for(let i = 0; i < indices.length; i++){
+            const index = indices[i];
+            const box = scene.bounds[index];
+            if (!box || intersects(box)) result.push(scene.entities[index]);
+        }
+        return result;
     }
-    #drawGrid() {
-        const context = this.context;
+    #drawGrid(extra) {
+        const context = this.#paintContext;
         let spacing = 10;
         while(spacing * this.camera.scale < 20)spacing *= 2;
         while(spacing * this.camera.scale > 80)spacing /= 2;
         const lower = this.screenToWorld([
-            0,
-            this.#height
+            -extra,
+            this.#height + extra
         ]), upper = this.screenToWorld([
-            this.#width,
-            0
+            this.#width + extra,
+            -extra
         ]);
         context.fillStyle = this.#theme === 'dark' ? '#23303b' : '#d8e0e8';
         for(let x = Math.ceil(lower[0] / spacing) * spacing; x < upper[0]; x += spacing){
@@ -1494,7 +1933,7 @@ export class KJCanvasRenderer {
     }
     #strokePath(values, close = false) {
         if (!values.length) return false;
-        const context = this.context;
+        const context = this.#paintContext;
         context.beginPath();
         values.forEach((value, index)=>{
             const screen = this.worldToScreen(value);
@@ -1528,7 +1967,7 @@ export class KJCanvasRenderer {
             y,
             width,
             height,
-            this.context.lineWidth,
+            this.#paintContext.lineWidth,
             color,
             projection?.instanceKey ?? ''
         ].join('|');
@@ -1567,7 +2006,7 @@ export class KJCanvasRenderer {
             reason: 'canvas-unavailable'
         };
         const data = target.createImageData(width, height);
-        const sampler = createHatchStrokeCoverage(lines, this.context.lineWidth / this.camera.scale);
+        const sampler = createHatchStrokeCoverage(lines, this.#paintContext.lineWidth / this.camera.scale);
         let reason;
         sampling: for(let row = 0; row < height; row++){
             for(let column = 0; column < width; column++){
@@ -1620,7 +2059,7 @@ export class KJCanvasRenderer {
         return result;
     }
     #beginStroke(entity, color, layerPayload, layerTransparency, projection, inherited) {
-        const context = this.context, payload = entity.payload;
+        const context = this.#paintContext, payload = entity.payload;
         context.save();
         context.strokeStyle = color;
         context.fillStyle = color;
@@ -1653,7 +2092,7 @@ export class KJCanvasRenderer {
         };
     }
     #strokePrimitive(entity) {
-        const context = this.context, payload = entity.payload;
+        const context = this.#paintContext, payload = entity.payload;
         if (entity.type === 'LINE') {
             const start = point2(payload.start), end = point2(payload.end);
             if (!start || !end) return this.#strokePath(points([
@@ -1678,10 +2117,40 @@ export class KJCanvasRenderer {
         context.stroke();
         return true;
     }
+    #projectChild(child, matrix) {
+        const p = child.payload;
+        if (child.type === 'LINE') return {
+            ...child,
+            payload: {
+                ...p,
+                start: transformPoint3(matrix, p.start),
+                end: transformPoint3(matrix, p.end)
+            }
+        };
+        if (child.type === 'POINT') return {
+            ...child,
+            payload: {
+                ...p,
+                position: transformPoint3(matrix, p.position)
+            }
+        };
+        if (child.type === 'CIRCLE') return {
+            ...child,
+            payload: {
+                ...p,
+                center: transformPoint3(matrix, p.center),
+                radius: Number(p.radius) * similarityScale3(matrix)
+            }
+        };
+        return {
+            ...child,
+            payload: transformEntityPayload(child.type, p, matrix)
+        };
+    }
     #drawEntity(entity, color, depth, overrideColor = false, projection, inherited) {
         if (depth > 12) return false;
         if (attributeHidden(entity)) return true;
-        const context = this.context, payload = entity.payload;
+        const context = this.#paintContext, payload = entity.payload;
         const view = this.#viewportState;
         if (view) {
             if (--this.#viewportWorkRemaining < 0) {
@@ -1828,17 +2297,24 @@ export class KJCanvasRenderer {
         ].includes(entity.type)) {
             try {
                 const source = projection?.payload ?? payload, style = this.#document?.getObject(String(source.styleId ?? ''))?.payload;
-                const font = (height, family)=>{
+                const font = (height, family, fontStyle = '')=>{
                     const desired = Math.max(.01, height * this.camera.scale);
-                    context.font = desired + 'px ' + family;
-                    const cap = context.measureText('H').actualBoundingBoxAscent;
-                    context.font = (cap > 0 ? desired * desired / cap : desired) + 'px ' + family;
+                    const key = fontStyle + desired + 'px ' + family;
+                    let resolved = this.#previewTarget ? undefined : this.#frameFonts.get(key);
+                    if (!resolved) {
+                        context.font = key;
+                        const cap = context.measureText('H').actualBoundingBoxAscent;
+                        resolved = fontStyle + (cap > 0 ? desired * desired / cap : desired) + 'px ' + family;
+                        if (!this.#previewTarget && this.#frameFonts.size < 512) this.#frameFonts.set(key, resolved);
+                    }
+                    context.font = resolved;
                 };
-                const measure = (value, height, family)=>{
-                    font(height, family);
+                const measure = (value, height, family, fontStyle = '')=>{
+                    font(height, family, fontStyle);
                     return context.measureText(value).width / this.camera.scale;
                 };
-                const layout = entity.type === 'MTEXT' ? layoutCadMText(source, style, measure) : layoutCadText(source, style, measure);
+                const left = !source.attachmentPoint && !source.horizontalAlignment;
+                const layout = entity.type === 'MTEXT' ? layoutCanvasMText(source, style, measure) : layoutCadText(source, style, left ? ()=>0 : measure);
                 font(layout.height, layout.family);
                 const m = projection?.matrix ? multiply3(projection.matrix, layout.matrix) : layout.matrix;
                 const origin = this.worldToScreen([
@@ -1849,8 +2325,19 @@ export class KJCanvasRenderer {
                 context.textBaseline = 'alphabetic';
                 context.textAlign = 'left';
                 if ('lines' in layout) for (const line of layout.lines)for (const run of line.runs){
-                    font(layout.height, run.family);
-                    context.fillText(run.text, run.left * this.camera.scale, -line.baseline * this.camera.scale);
+                    const format = run.format, stretch = format?.stretch ?? 1;
+                    font(format?.height ?? layout.height, run.family, format?.fontStyle);
+                    if (format && !overrideColor) {
+                        const index = format.color, theme = this.#paperSheetState ? 'light' : this.#theme;
+                        context.fillStyle = index === 256 ? this.#layerColor(layerPayload, theme) : index != null && index > 0 ? aciColor(index, theme) : color;
+                    }
+                    if (stretch !== 1) context.save();
+                    try {
+                        if (stretch !== 1) context.scale(stretch, 1);
+                        context.fillText(run.text, run.left * this.camera.scale / stretch, -(line.baseline + (run.offset ?? 0)) * this.camera.scale);
+                    } finally{
+                        if (stretch !== 1) context.restore();
+                    }
                 }
                 else context.fillText(layout.text, layout.left * this.camera.scale, -layout.bottom * this.camera.scale);
                 this.#textDrawCount++;
@@ -2220,16 +2707,41 @@ export class KJCanvasRenderer {
             ];
             if (!block || !position) drawn = false;
             else {
-                const inputScale = Array.isArray(source.scale) ? source.scale : [
-                    source.scale ?? 1,
-                    source.scale ?? 1
-                ];
-                const factorX = finite(inputScale[0], 1), factorY = finite(inputScale[1], factorX);
-                const localMatrix = multiply3(translation3(position[0], position[1]), multiply3(rotation3(finite(source.rotation)), multiply3(scale3(factorX, factorY), translation3(-base[0], -base[1]))));
-                const matrix = projection?.matrix ? multiply3(projection.matrix, localMatrix) : localMatrix;
-                const children = (this.#document?.listEntities({
-                    ownerId: blockRecordId
-                }) ?? []).filter((child)=>!isAttachedAttribute(child) && !(child.type === 'ATTDEF' && (Number(child.payload.flags ?? 0) & 2) === 0));
+                const reusable = depth === 0 && !projection && !view && !this.#sceneProvider && !this.#previewTarget && this.#spatialScene && this.#spatialScene.entities.length >= 1000;
+                let instance = reusable ? this.#blocks.get(entity) : undefined;
+                if (!instance) {
+                    const inputScale = Array.isArray(source.scale) ? source.scale : [
+                        source.scale ?? 1,
+                        source.scale ?? 1
+                    ];
+                    const factorX = finite(inputScale[0], 1), factorY = finite(inputScale[1], factorX);
+                    const localMatrix = multiply3(translation3(position[0], position[1]), multiply3(rotation3(finite(source.rotation)), multiply3(scale3(factorX, factorY), translation3(-base[0], -base[1]))));
+                    const matrix = projection?.matrix ? multiply3(projection.matrix, localMatrix) : localMatrix;
+                    const children = (this.#document?.listEntities({
+                        ownerId: blockRecordId
+                    }) ?? []).filter((child)=>!isAttachedAttribute(child) && !(child.type === 'ATTDEF' && (Number(child.payload.flags ?? 0) & 2) === 0));
+                    const key = (projection?.instanceKey ?? '') + ';' + matrix.join(',');
+                    const cost = children.length + 1;
+                    instance = {
+                        matrix,
+                        children,
+                        geometry: new Map(),
+                        key,
+                        cost
+                    };
+                    if (reusable && cost <= 256) {
+                        if (this.#blockCost + cost > 32768) {
+                            for (const [oldest, previous] of this.#blocks){
+                                this.#blockCost -= previous.cost;
+                                this.#blocks.delete(oldest);
+                                if (this.#blockCost <= 24576) break;
+                            }
+                        }
+                        this.#blocks.set(entity, instance);
+                        this.#blockCost += cost;
+                    }
+                }
+                const { matrix, children } = instance;
                 drawn = children.length > 0;
                 for (const child of children){
                     if (view && this.#viewportWorkRemaining-- <= 0) {
@@ -2240,23 +2752,27 @@ export class KJCanvasRenderer {
                     const childLayer = this.#document?.getObject(String(child.payload.layerId ?? ''));
                     if (attributeHidden(child) || child.payload.visible === false || childLayer?.payload.visible === false || childLayer?.payload.frozen === true) continue;
                     try {
-                        const transformed = [
+                        let transformed = child;
+                        if (![
                             'INSERT',
                             'DIMENSION',
                             'TEXT',
                             'MTEXT',
                             'ATTRIB',
                             'ATTDEF'
-                        ].includes(child.type) ? child : {
-                            ...child,
-                            payload: transformEntityPayload(child.type, structuredClone(child.payload), matrix)
-                        };
+                        ].includes(child.type)) {
+                            const prior = instance.geometry.get(child);
+                            transformed = prior ?? this.#projectChild(child, matrix);
+                            if (!prior && reusable && (child.type === 'LINE' || child.type === 'ARC' || child.type === 'CIRCLE' || child.type === 'LWPOLYLINE' && Array.isArray(child.payload.vertices) && child.payload.vertices.length <= 32)) {
+                                instance.geometry.set(child, transformed);
+                            }
+                        }
                         const byBlock = child.payload.trueColor == null && (child.payload.color === 0 || /^byblock$/i.test(String(child.payload.color)));
                         const effectiveLayer = childLayer?.name === '0' ? layerPayload : childLayer?.payload;
                         const childColor = overrideColor || byBlock ? color : this.#color(child, effectiveLayer);
                         const identity = {
                             payload: child.payload,
-                            instanceKey: `${projection?.instanceKey ?? ''};${matrix.join(',')}`,
+                            instanceKey: instance.key,
                             matrix,
                             ...child.type === 'DIMENSION' ? this.#dimensionInView(child, matrix) : {}
                         };
@@ -2416,7 +2932,7 @@ export class KJCanvasRenderer {
             diagnostic.reason = 'invalid-view';
             return false;
         }
-        const context = this.context, corners = clipping?.kind === 'polyline' ? clipping.points : [
+        const context = this.#paintContext, corners = clipping?.kind === 'polyline' ? clipping.points : [
             [
                 center[0] - width / 2,
                 center[1] - height / 2
@@ -2478,7 +2994,7 @@ export class KJCanvasRenderer {
                 try {
                     const transformed = {
                         ...model,
-                        payload: transformEntityPayload(model.type, structuredClone(model.payload), matrix)
+                        payload: transformEntityPayload(model.type, model.payload, matrix)
                     };
                     const identity = {
                         payload: model.payload,

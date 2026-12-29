@@ -130,3 +130,83 @@ test('preparing a scene leaves the live drawing alone, reuses one index and reje
   assert.equal(renderer.report.rendered, 2)
   renderer.dispose()
 })
+
+test('solid line runs only share a stroke when disjoint and preserve ordered primitives', async () => {
+  const doc = KJDocument.create()
+  await doc.transact('Rows of separated lines', tx => {
+    for (let i = 0; i < 600; i++) {
+      const x = i % 30 * 15, y = Math.floor(i / 30) * 10
+      tx.createEntity('LINE', { start: [x, y], end: [x + 4, y + 3], color: 2 }, { id: 'segment-' + i })
+    }
+    for (let i = 0; i < 2; i++) tx.createEntity('LINE', { start: [5, 5], end: [15, 15], transparency: .5 })
+  })
+  const { renderer, ctx, strokes, stack } = surface()
+  renderer.setDocument(doc, { fit: true })
+  const reference = strokes.flatMap(([points]) => points)
+  assert.equal(strokes.length, 602)
+  Object.assign(ctx, { lineCap: 'butt', globalCompositeOperation: 'source-over' })
+  const result = renderer.render()
+  assert.equal(result.rendered, 602)
+  assert.ok(strokes.length < 60)
+  assert.deepEqual(strokes.flatMap(([points]) => points), reference)
+  assert.deepEqual(strokes.slice(-2).map(s => [s[0].length, s[2]]), [[2, .5], [2, .5]])
+  renderer.setSelection(['segment-17'])
+  assert.equal(strokes.filter(s => s[1] === 2 && s[0].length === 2).length, 1)
+  assert.equal(stack.length, 0)
+  renderer.dispose()
+})
+
+test('DXF source positions are hints, including repeated and stale indices after edits', async () => {
+  const doc = KJDocument.create(), { renderer } = surface()
+  const at = x => ({ start: [x, 0], end: [x + 2, 0] })
+  await doc.transact('import', tx => {
+    for (const [i, entityIndex] of [0, 0, 2, 9000, -1, '5', 1.5].entries()) {
+      tx.createEntity('LINE', at(i * 10), { id: 'line-' + i, source: { format: 'DXF', entityIndex } })
+    }
+  })
+  const list = doc.listEntities.bind(doc)
+  let scans = 0
+  doc.listEntities = options => { scans++; return list(options) }
+  await renderer.prepareDocument(doc)
+  renderer.setDocument(doc, { fit: true })
+  const hit = x => renderer.hitTest(renderer.worldToScreen([x + 1, 0]), .1)?.entity.id
+  for (let i = 0; i < 7; ++i) assert.equal(hit(i * 10), 'line-' + i)
+  await doc.transact('move', tx => {
+    tx.updateObject('line-0', { payload: at(5) })
+    tx.updateObject('line-1', { payload: at(15) })
+  })
+  assert.equal(hit(5), 'line-0')
+  assert.equal(hit(15), 'line-1')
+  assert.equal(hit(0), undefined)
+  assert.equal(hit(10), undefined)
+  assert.equal(scans, 1)
+  await doc.transact('erase', tx => tx.eraseObject('line-0'))
+  assert.equal(hit(5), undefined)
+  assert.equal(hit(15), 'line-1')
+  await doc.transact('shifted', tx => tx.updateObject('line-2', { payload: at(25) }))
+  assert.equal(hit(25), 'line-2')
+  assert.equal(hit(20), undefined)
+  await doc.undo()
+  assert.equal(hit(20), 'line-2')
+  renderer.dispose()
+})
+
+test('a prepared scene matches direct attach for subpixel DXF lines and fallback bounds', async () => {
+  const doc = KJDocument.create()
+  await doc.transact('import', tx => {
+    for (let i = 0; i < 1024; i++) {
+      tx.createEntity('LINE', { start: [i, i], end: [i + .01, i] }, {
+        source: { format: 'DXF', entityIndex: i % 2 ? 0 : i },
+      })
+    }
+  })
+  const { renderer } = surface()
+  renderer.setDocument(doc, { fit: true })
+  const direct = renderer.report
+  assert.equal(direct.overviewEntities, 1024)
+  renderer.setDocument(null)
+  await renderer.prepareDocument(doc)
+  renderer.setDocument(doc, { fit: true })
+  assert.deepEqual(renderer.report, direct)
+  renderer.dispose()
+})

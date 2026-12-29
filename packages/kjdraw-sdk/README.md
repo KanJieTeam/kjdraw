@@ -131,3 +131,10 @@ For text-only clients, `agent-compact-tool-surface` selects relevant tools and `
 - `npm install` uses the `latest` channel by default. Check `npm view @kanjieteam/kjdraw dist-tags` before choosing a prerelease. The `next` tag may be older. See [release status](https://github.com/KanJieTeam/kjdraw/blob/main/docs/status.md) for differences between npm and the source checkout.
 
 [Contribute](https://github.com/KanJieTeam/kjdraw#contributing) · Apache-2.0 · Built by [KanJieTeam](https://github.com/KanJieTeam)
+
+## Working with existing files
+
+- [Open a large DXF in the embedded editor](https://github.com/KanJieTeam/kjdraw/blob/main/docs/large-dxf.md#embedded-editors) with a one-file budget and cancellation.
+- [Edit selected TEXT records on the original bytes](https://github.com/KanJieTeam/kjdraw/blob/main/docs/dxf-preserve.md) and download a separate copy.
+- [Try local drawing recovery](https://kanjieteam.github.io/kjdraw/examples/components/) and reopen the last saved KJD checkpoint.
+- [Set up a single coding agent](https://github.com/KanJieTeam/kjdraw/blob/main/docs/client-setup.md) with `kjdraw setup`.
