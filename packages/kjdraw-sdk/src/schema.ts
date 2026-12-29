@@ -323,7 +323,10 @@ export function createEmptyDocumentState(options: KJDocumentOptions = {}): KJDoc
   }
 }
 
-function* validateObjectGraph(state: KJDocumentState, keys: string[], issues: KJValidationIssue[], previousState?: KJDocumentState, imported = false): Generator<void> {
+function* validateObjectGraph(state: KJDocumentState, keys: string[], issues: KJValidationIssue[], previousState?: KJDocumentState, imported = false): Generator<void, string[]> {
+  // The graph is complete here. A root owner cannot participate in a cycle
+  // and only non-entities can contain space, dictionary and group references.
+  const nestedOwners: string[] = [], spaceKeys: string[] = [], compoundKeys: string[] = []
   const handles = new Map<string, string>()
   let greatestHandle = 0n
   let work = 0
@@ -341,7 +344,10 @@ function* validateObjectGraph(state: KJDocumentState, keys: string[], issues: KJ
     } catch (error) {
       issues.push({ path: `objects.${id}.handle`, message: errorMessage(error) })
     }
+    if (object?.kind !== 'entity') spaceKeys.push(id)
+    if (object?.type === 'INSERT' || object?.type === 'ATTRIB' || object?.type === 'SEQEND') compoundKeys.push(id)
     if (previousState?.objects[id] === object) continue
+    if (object?.ownerId && (object.ownerId === id || state.objects[object.ownerId]?.ownerId)) nestedOwners.push(id)
     if (object?.ownerId != null && !state.objects[object.ownerId]) issues.push({ path: `objects.${id}.ownerId`, message: `Missing owner: ${object.ownerId}` })
     if (object?.ownerId === id) issues.push({ path: `objects.${id}.ownerId`, message: 'Object cannot own itself' })
     if (object?.kind === 'entity' && state.objects[object.ownerId ?? '']?.kind !== 'block-record') issues.push({ path: `objects.${id}.ownerId`, message: 'Entity owner must be a block record' })
@@ -381,10 +387,9 @@ function* validateObjectGraph(state: KJDocumentState, keys: string[], issues: KJ
   // Compound links must be checked even when either endpoint is unchanged in
   // the structural-sharing snapshot. Native ATTRIB ownership is represented
   // explicitly; its KJD space owner remains a block record.
-  for (const key of keys) {
+  for (const key of compoundKeys) {
     if (++work % 1024 === 0) yield
     const object = state.objects[key]!
-    if (object.type !== 'INSERT' && object.type !== 'ATTRIB' && object.type !== 'SEQEND') continue
     const path = `objects.${object.id}.payload`
     if (object.kind === 'entity' && object.type === 'INSERT') {
       const ids = object.payload.attributeIds ?? []
@@ -415,11 +420,9 @@ function* validateObjectGraph(state: KJDocumentState, keys: string[], issues: KJ
     }
   }
 
-  for (const id of keys) {
+  for (const id of nestedOwners) {
     if (++work % 1024 === 0) yield
-    if (previousState?.objects[id] === state.objects[id]) continue
     let ownerId = state.objects[id]?.ownerId
-    if (!ownerId || (ownerId !== id && !state.objects[ownerId]?.ownerId)) continue
     const visited = new Set([id])
     while (ownerId) {
       if (visited.has(ownerId)) { issues.push({ path: `objects.${id}.ownerId`, message: 'Ownership cycle detected' }); break }
@@ -439,6 +442,7 @@ function* validateObjectGraph(state: KJDocumentState, keys: string[], issues: KJ
   if (typeof pointDisplayMode !== 'number' || !Number.isInteger(pointDisplayMode) || pointDisplayMode < 0 || pointDisplayMode > 100 || (pointDisplayMode & 31) > 4 || ![0, 32, 64, 96].includes(pointDisplayMode & ~31)) issues.push({ path: 'header.systemVariables.PDMODE', message: 'PDMODE must be a legal point-display mode' })
   const pointDisplaySize = state.header.systemVariables?.PDSIZE ?? 0
   if (typeof pointDisplaySize !== 'number' || !Number.isFinite(pointDisplaySize) || pointDisplaySize < -100 || pointDisplaySize > 1_000_000) issues.push({ path: 'header.systemVariables.PDSIZE', message: 'PDSIZE must be finite from -100 to 1000000' })
+  return spaceKeys
 }
 
 function validateTables(state: KJDocumentState, issues: KJValidationIssue[]): void {
@@ -531,9 +535,9 @@ function* validationSteps(input: unknown, throwOnError: boolean, previousState?:
   }
   if (!issues.length) {
     const keys = Object.keys(state.objects)
-    yield* validateObjectGraph(state, keys, issues, previousState, imported)
+    const spaceKeys = yield* validateObjectGraph(state, keys, issues, previousState, imported)
     validateTables(state, issues)
-    yield* validateSpaces(state, keys, issues, previousState)
+    yield* validateSpaces(state, spaceKeys, issues, previousState)
   }
   if (issues.length && throwOnError) throw new KJValidationError(`KJDocument has ${issues.length} validation issue(s)`, issues)
   return { valid: !issues.length, issues }

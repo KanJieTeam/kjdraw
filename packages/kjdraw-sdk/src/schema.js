@@ -279,6 +279,7 @@ export function createEmptyDocumentState(options = {}) {
     };
 }
 function* validateObjectGraph(state, keys, issues, previousState, imported = false) {
+    const nestedOwners = [], spaceKeys = [], compoundKeys = [];
     const handles = new Map();
     let greatestHandle = 0n;
     let work = 0;
@@ -311,7 +312,10 @@ function* validateObjectGraph(state, keys, issues, previousState, imported = fal
                 message: errorMessage(error)
             });
         }
+        if (object?.kind !== 'entity') spaceKeys.push(id);
+        if (object?.type === 'INSERT' || object?.type === 'ATTRIB' || object?.type === 'SEQEND') compoundKeys.push(id);
         if (previousState?.objects[id] === object) continue;
+        if (object?.ownerId && (object.ownerId === id || state.objects[object.ownerId]?.ownerId)) nestedOwners.push(id);
         if (object?.ownerId != null && !state.objects[object.ownerId]) issues.push({
             path: `objects.${id}.ownerId`,
             message: `Missing owner: ${object.ownerId}`
@@ -403,10 +407,9 @@ function* validateObjectGraph(state, keys, issues, previousState, imported = fal
             });
         }
     }
-    for (const key of keys){
+    for (const key of compoundKeys){
         if (++work % 1024 === 0) yield;
         const object = state.objects[key];
-        if (object.type !== 'INSERT' && object.type !== 'ATTRIB' && object.type !== 'SEQEND') continue;
         const path = `objects.${object.id}.payload`;
         if (object.kind === 'entity' && object.type === 'INSERT') {
             const ids = object.payload.attributeIds ?? [];
@@ -463,11 +466,9 @@ function* validateObjectGraph(state, keys, issues, previousState, imported = fal
             });
         }
     }
-    for (const id of keys){
+    for (const id of nestedOwners){
         if (++work % 1024 === 0) yield;
-        if (previousState?.objects[id] === state.objects[id]) continue;
         let ownerId = state.objects[id]?.ownerId;
-        if (!ownerId || ownerId !== id && !state.objects[ownerId]?.ownerId) continue;
         const visited = new Set([
             id
         ]);
@@ -514,6 +515,7 @@ function* validateObjectGraph(state, keys, issues, previousState, imported = fal
         path: 'header.systemVariables.PDSIZE',
         message: 'PDSIZE must be finite from -100 to 1000000'
     });
+    return spaceKeys;
 }
 function validateTables(state, issues) {
     for (const tableName of KJ_TABLE_NAMES){
@@ -678,9 +680,9 @@ function* validationSteps(input, throwOnError, previousState, imported = false) 
     }
     if (!issues.length) {
         const keys = Object.keys(state.objects);
-        yield* validateObjectGraph(state, keys, issues, previousState, imported);
+        const spaceKeys = yield* validateObjectGraph(state, keys, issues, previousState, imported);
         validateTables(state, issues);
-        yield* validateSpaces(state, keys, issues, previousState);
+        yield* validateSpaces(state, spaceKeys, issues, previousState);
     }
     if (issues.length && throwOnError) throw new KJValidationError(`KJDocument has ${issues.length} validation issue(s)`, issues);
     return {

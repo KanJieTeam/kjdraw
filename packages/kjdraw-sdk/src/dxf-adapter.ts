@@ -1,6 +1,7 @@
 import { planArcExports } from './geometry/arc-degree-plan.js'
 import { arcDegrees, arcRadians, resolveArcDegrees } from './geometry/arc-angle-units.js'
 import { KJDocument } from './document.js'
+import { dxfImportTransaction } from './import-scheduler.js'
 import { readDxfInWorker } from './dxf-worker-client.js'
 import { KJValidationError } from './errors.js'
 import { defineFileAdapter } from './file-adapters.js'
@@ -1580,7 +1581,8 @@ async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<K
         ...(unresolved.length ? { unresolvedDxfReactorHandles: unresolved } : {}) } })
     }
     reportDXF(options, 'import', importCompleted, 'entities', importTotal)
-  }, { source: 'adapter:dxf-ascii' })
+  }, dxfImportTransaction(options.signal))
+  abortDXF(options)
   await document.clearHistory({ expectedRevision: document.revision })
   return document
 }

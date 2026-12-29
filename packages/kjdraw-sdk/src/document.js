@@ -3,7 +3,7 @@ import { KJ_EVENT_NAMES } from './constants.js';
 import { KJEventBus } from './events.js';
 import { KJRevisionConflictError, KJTransactionError, KJValidationError } from './errors.js';
 import { createEmptyDocumentState, migrateDocumentState, validateDocumentState, validateDocumentStateAsync } from './schema.js';
-import { yieldImportTask } from './import-scheduler.js';
+import { isDxfImport, yieldImportTask } from './import-scheduler.js';
 import { syncPlateAssociations } from './engineering.js';
 import { KJTransaction } from './transaction.js';
 import { envelope, forkRegistry, lookupRecord, publishRegistry, registryKeys, replaceRecord, replacementIds } from './object-registry.js';
@@ -157,6 +157,15 @@ function historyState(state) {
     publishRegistry(snapshot);
     return snapshot;
 }
+function freezeParsedTree(value) {
+    if (!value || typeof value !== 'object') return;
+    if (Array.isArray(value)) {
+        for (const item of value)freezeParsedTree(item);
+    } else {
+        for (const key of Object.keys(value))freezeParsedTree(value[key]);
+    }
+    Object.freeze(value);
+}
 export class KJDocument {
     #state;
     #events = new KJEventBus();
@@ -193,6 +202,10 @@ export class KJDocument {
         const state = JSON.parse(metadata);
         if (!state || typeof state !== 'object' || Array.isArray(state) || Object.hasOwn(state, 'objects')) throw new KJValidationError('Invalid object page metadata');
         state.objects = Object.create(null);
+        const document = KJDocument.create();
+        const model = state.spaces?.modelSpaceId;
+        let ordered = objectCount >= 8192 && typeof model === 'string';
+        const entities = [], other = [];
         let loaded = 0;
         signal?.throwIfAborted();
         for await (const page of pages){
@@ -205,14 +218,36 @@ export class KJDocument {
                 const record = records[id];
                 if (!record || record.id !== id || Object.hasOwn(state.objects, id)) throw new KJValidationError('Invalid or duplicate object page ID');
                 state.objects[id] = record;
+                if (!ordered) continue;
+                if (id.length <= 10 && /^\d+$/.test(id)) ordered = false;
+                else if (record.kind !== 'entity') other.push(id);
+                else if (record.ownerId !== model || record.erased || state.objects[model]?.payload?.entityIds?.[entities.length] !== id) ordered = false;
+                else {
+                    freezeParsedTree(record);
+                    document.#frozenRecords.add(record);
+                    entities.push(record);
+                }
             }
         }
         if (loaded !== objectCount) throw new KJValidationError('Incomplete object pages');
         await validateDocumentStateAsync(state, signal);
-        const document = KJDocument.create();
+        signal?.throwIfAborted();
         document.#adoptState(state);
         document.#historyBaselineRevision = state.revision;
-        await document.#prepareLargeDrawing(signal);
+        const members = state.objects[model]?.payload.entityIds;
+        if (ordered && Array.isArray(members) && members.length === entities.length && members.length >= 8192) {
+            document.#ownerEntityIndex = new Map([
+                [
+                    model,
+                    members
+                ]
+            ]);
+            document.#nonEntityIds = other;
+            document.#queryCache.set('entity||' + model + '|0', Object.freeze(entities));
+            document.#queryCache.set('entity|||0', entities);
+        } else {
+            await document.#prepareLargeDrawing(signal);
+        }
         return document;
     }
     static async fromCoreSession(session, metadata, signal) {
@@ -656,7 +691,16 @@ export class KJDocument {
         try {
             const result = await work(transaction);
             syncPlateAssociations(transaction, before);
-            const changes = validateChange(before, draft);
+            let changes;
+            if (isDxfImport(options)) {
+                try {
+                    await validateDocumentStateAsync(draft, options.signal);
+                    options.signal?.throwIfAborted();
+                } catch (error) {
+                    if (options.signal?.aborted) throw new KJValidationError('DXF read aborted');
+                    throw error;
+                }
+            } else changes = validateChange(before, draft);
             const revision = this.#state.revision + 1;
             draft.revision = revision;
             draft.metadata.modifiedAt = options.at ?? nowIso();
