@@ -94,8 +94,30 @@ The larger option uses a local module Worker and JavaScript document storage
 to avoid a second full copy in WASM linear memory. It allows up to 1,000,000
 input entities and 8,000,000 tags for that open only. These are upper bounds,
 not promises of available memory. A dense file can use several GB of RAM.
-Manual drawing, snaps and undo remain available when the Agent's separate
-250,000-entity pattern inspection budget prevents a chat session.
+
+For eligible large model-space LINE drawings, the JS Worker transfers coordinate
+buffers, layer indices and source handles. The receiving document builds the editable
+objects once and validates the complete graph before attachment. Mixed geometry,
+unsupported attributes, complex ownership and native WASM imports retain the
+ordinary page path. Performance on simple lines does not predict loading time for
+blocks, text, hatches or other mixed drawings.
+
+### Agent on a large drawing
+
+Open chat on the imported drawing and query a page with `cad_read_drawing`.
+Use `cad_query_drawing` with the returned revision and a small set of IDs
+for the next step. A filtered query with a distant offset can still scan many
+objects. A stale revision requires another read.
+
+The drawing's total entity count no longer disables chat. Individual tools
+retain their own budgets. Pattern discovery handles up to 250,000 HATCH
+entities and text search up to 100,000 text entities. A move still targets at
+most 64 objects including the expanded selection, and its preview must fit
+the change and byte limits. Approval checks the entire drawing content, even
+when only one line moves. Preparing the first proposal on a revision can take
+longer than opening the file. The canonical UTF-8 input for approval is capped
+at 1 GiB and requires contiguous memory for Web Crypto. Manual editing stays
+available if an Agent operation is declined.
 
 The embedded SDK workbench keeps its usual import limits. It displays
 progress for each phase, labels sampled previews and supports cancellation
@@ -113,6 +135,14 @@ KJDRAW_DESKTOP_MILLION=1 npx playwright test tests/browser/playground-large-dxf.
 ```
 
 This test uses the Playground file input, confirms the expanded budget,
-zooms in, checks pointer feedback, creates a line and undoes it.
+zooms in, checks pointer feedback, creates a line and undoes it. It also
+reads the first and last pages through the actual chat tools, checks revision
+rejection, and opens a replacement drawing. Add `KJDRAW_DESKTOP_EDIT=1` to
+preview a move of the last line, approve it in the UI, check both endpoints,
+undo, and check the original coordinates. These checks use no model provider.
+Use `KJDRAW_DESKTOP_AGENT=1` in place of `KJDRAW_DESKTOP_MILLION=1` to test
+250,001 lines in a file smaller than 20 MiB, including the retry prompt.
+Timing starts on confirmation, after the initial limit check.
+
 [The separate workbench benchmark](interactive-performance.md) measures
 camera movement in a fixed local view after the file has loaded.
