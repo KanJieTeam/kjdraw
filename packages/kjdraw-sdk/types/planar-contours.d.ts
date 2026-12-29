@@ -1,5 +1,5 @@
 import { type KJNetworkRegionRequest, type KJAlgebraicNetworkRegion, type KJNetworkSource, type KJAlgebraicNetwork, type KJAlgebraicBoundary, type KJAlgebraicRegion, type KJAlgebraicRegionRequest, type KJRegionOperation, type KJRegionFillRule, type KJAlgebraicSequence, type KJAlgebraicSequenceRequest } from './geometry/algebraic-boundary.js';
-export type { KJNetworkOperand, KJNetworkRegionRequest, KJAlgebraicNetworkRegion, KJAlgebraicCircle, KJRegionSource, KJNetworkSource, KJNetworkUse, KJNetworkArc, KJArcEndpointBounds, KJAlgebraicNetwork, KJNetworkCurve, KJAlgebraicBoundary, KJAlgebraicEdge, KJAlgebraicPoint, KJRegionFillRule, KJRegionOperation, KJRegionOperand, KJAlgebraicRegion, KJAlgebraicRegionRequest, KJRegionStep, KJAlgebraicSequence, KJAlgebraicSequenceRequest, } from './geometry/algebraic-boundary.js';
+export type { KJNetworkOperand, KJNetworkRegionRequest, KJAlgebraicNetworkRegion, KJAlgebraicCircle, KJRegionSource, KJNetworkSource, KJNetworkUse, KJNetworkContactAudit, KJNetworkArc, KJArcEndpointBounds, KJAlgebraicNetwork, KJNetworkCurve, KJAlgebraicBoundary, KJAlgebraicEdge, KJAlgebraicPoint, KJRegionFillRule, KJRegionOperation, KJRegionOperand, KJAlgebraicRegion, KJAlgebraicRegionRequest, KJRegionStep, KJAlgebraicSequence, KJAlgebraicSequenceRequest, } from './geometry/algebraic-boundary.js';
 import { type KJPlanarBooleanCertificate } from './geometry/planar-certificate.js';
 export type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js';
 import { type KJContourBackendOptions } from './geometry/contour-wasm.js';
@@ -81,6 +81,40 @@ export interface KJPlanarContourPreview extends KJPlanarContourGeometry {
 export interface KJPlanarContourEditResult extends KJPlanarContourPreview {
     readonly resultIds: readonly string[];
     readonly revisionAfter: number;
+}
+/** Per-call resource budget for an arrangement of directed curves. */
+export interface KJNetworkOptions extends KJContourBackendOptions {
+    /** Initial source spans before splitting. Full circles count twice.
+     * Integer 1 through 1048576. Default 131072. Shared by all blocks.
+     * This does not increase the output or contact search budgets. */
+    readonly maxInputSpans?: number;
+    /** Maximum directed source intervals in the network, counting repeated
+     * and reversed uses separately. Integer 1 through 1048576. Default 131072.
+     * Increasing this can substantially increase memory use. The input
+     * limit, angular precision and contact search budgets are unchanged. */
+    readonly maxSubdivisions?: number;
+    /** Compact mode spends twice the fractional bits internally
+     * to choose a tighter rational within the same output budget. Default dyadic. */
+    readonly angularWitness?: 'dyadic' | 'compact';
+    /** Default support protects even unused ARC extensions. Occupied protects
+     * the input spans and their contacts throughout endpoint motion. */
+    readonly angularContacts?: 'support' | 'occupied';
+    /** Alternative decision paths after batch and local repair in occupied
+     * compact mode. Positive safe integer, or 'all' for a potentially
+     * exponential search. Default scales with input size, at most 64.
+     * Exhausting this budget with a pending branch reports
+     * precision_exhausted with contactSearch set to 'truncated' unless
+     * the optional ranked recovery succeeds. */
+    readonly maxContactBranches?: number | 'all';
+    /** 'ranked' tries joint placement for compact occupied contacts.
+     * 'adjacent' retries neighbouring dyadic sites under support policy.
+     * 'grid' also tries all ordered dyadic sites within the chord budget
+     * at the cap, in a separate audited trial. Disabled by default. */
+    readonly contactRecovery?: 'ranked' | 'adjacent' | 'grid';
+    /** Maximum output fractional bits per non-exact ARC endpoint. Starts at 96,
+     * doubling only for ambiguous comparisons. Default 6144. Exhaustion
+     * refuses the network with precision_exhausted. */
+    readonly maxAngularBits?: 96 | 192 | 384 | 768 | 1536 | 3072 | 6144 | 12288 | 24576;
 }
 export interface KJPlanarContourApplyOptions extends KJContourBackendOptions {
     readonly author?: unknown;
@@ -182,10 +216,72 @@ export declare function computeAlgebraicRegion(input: KJAlgebraicRegionRequest, 
 export declare function computeAlgebraicSequence(input: KJAlgebraicSequenceRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicSequence>;
 /** Split open line or arc segments at contacts. Preserve every use of a
  * coincident edge and walk each side, including both sides of bridges. */
-export declare function computeAlgebraicNetwork(input: readonly KJNetworkSource[], options?: KJContourBackendOptions): Promise<KJAlgebraicNetwork>;
+export declare function computeAlgebraicNetwork(input: readonly KJNetworkSource[], options?: KJNetworkOptions): Promise<KJAlgebraicNetwork>;
+/** Recheck directed subdivisions, vertex rotations and face ownership.
+ * Dense contact products switch to an exact atomic sweep. If transverse
+ * sections exhaust their visit budget, recompute the face witnesses
+ * from ordered slab crossings. Neither switch skips verification. */
+export declare function computeAuditedAlgebraicNetwork(input: readonly KJNetworkSource[], options?: KJNetworkOptions): Promise<Readonly<{
+    network: KJAlgebraicNetwork;
+    audit: Readonly<import("./geometry/algebraic-boundary.js").KJNetworkContactAudit>;
+    embedding: Readonly<{
+        components: number;
+        halfEdges: number;
+        faces: number;
+        sections: number;
+        visits: number;
+        method: 'fan-and-sections';
+    }> | Readonly<{
+        components: number;
+        halfEdges: number;
+        faces: number;
+        sections: number;
+        visits: number;
+        method: 'fan-and-witnesses';
+        witnessColumns: number;
+    }>;
+}>>;
+export type KJNetworkBlock = Awaited<ReturnType<typeof computeAuditedAlgebraicNetwork>> & {
+    readonly sourceIds: readonly number[];
+    readonly pointBase: number;
+    readonly edgeBase: number;
+    readonly walkBase: number;
+    /** Add only to positive face indices. All local faces zero share one exterior. */
+    readonly faceBase: number;
+};
+/** Stream strictly separated blocks with per-block budgets. A rejected promise
+ * invalidates the prefix as a complete result. Callbacks run in sequence. */
+export declare function streamAuditedAlgebraicNetwork(input: readonly KJNetworkSource[], onBlock: (block: KJNetworkBlock) => void | PromiseLike<void>, options?: KJNetworkOptions): Promise<Readonly<{
+    blocks: number;
+    sources: number;
+    points: number;
+    edges: number;
+    walks: number;
+    faces: number;
+    uses: number;
+}>>;
+export interface KJNetworkJoinOptions extends KJNetworkOptions {
+    /** Split along constant X or constant Y. Cuts are strictly increasing. */
+    readonly axis: 'x' | 'y';
+    readonly cuts: readonly number[];
+    /** True adds an exact midpoint to every bounded gap (at least two cuts).
+     * Adaptive adds rational fences only in overflowing slabs, including
+     * exterior slabs. Both modes construct one globally audited network. */
+    readonly refineCuts?: boolean | 'adaptive';
+    /** Extra fences allowed only with adaptive refinement. Default 64,
+     * range 0 through 4096. The result counts only actual blocks. */
+    readonly maxExtraCuts?: number;
+}
+/** Reconstruct one network from audited slabs, removing artificial vertices
+ * and fences. Whole-source overlays handle arcs and algebraic crossings.
+ * Coincident portions on a cut preserve all original occurrences. */
+export declare function computeJoinedAlgebraicNetwork(input: readonly KJNetworkSource[], options: KJNetworkJoinOptions): Promise<Readonly<{
+    network: KJAlgebraicNetwork;
+    blocks: number;
+}>>;
 /** Boolean of two directed, closed curve networks. Retains the network's
  * ARC endpoint bounds. No implicit snapping or gap repair. */
-export declare function computeAlgebraicNetworkRegion(input: KJNetworkRegionRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicNetworkRegion>;
+export declare function computeAlgebraicNetworkRegion(input: KJNetworkRegionRequest, options?: KJNetworkOptions): Promise<KJAlgebraicNetworkRegion>;
 /** Pure native contour computation. It never reads or modifies a document. */
 export declare function computePlanarContours(input: KJPlanarContourRequest, options?: KJContourBackendOptions): Promise<KJPlanarContourGeometry>;
 export interface KJNetworkSelection {
@@ -203,7 +299,7 @@ export interface KJNetworkPreview {
 }
 /** Read an arrangement without modifying its source entities. ARC angles
  * are in SDK radians. Use graph.angleBounds to inspect endpoint witnesses. */
-export declare function previewAlgebraicNetwork(document: KJDocument, input: KJNetworkSelection, options?: KJContourBackendOptions): Promise<KJNetworkPreview>;
+export declare function previewAlgebraicNetwork(document: KJDocument, input: KJNetworkSelection, options?: KJNetworkOptions): Promise<KJNetworkPreview>;
 export interface KJRegionSelection {
     readonly fillRule: KJRegionFillRule;
     /** A drawing CIRCLE is counterclockwise. Polyline winding is retained. */

@@ -1,5 +1,15 @@
 // Generated from algebraic-boundary.ts by scripts/build-typescript.mjs. Do not edit directly.
-import { AngularCuts, RefineAngle } from './angular-cuts.js';
+import { slabLedger, slabGridEvents } from './network-slab-budget.js';
+import { checkSweep, onSweepSource } from './network-sweep.js';
+import { checkEmbedding } from './network-embedding.js';
+import { between as auditBetween, position, covers as auditCovers, compare as auditCompare, radical as auditRadical, sign as auditSign } from './network-order.js';
+import { checkDirectedCover } from './network-directed.js';
+import { checkRepresentatives, checkSourceBinding } from './network-source.js';
+import { bindAtoms } from './network-atoms.js';
+import { recoverContacts } from './contact-recovery.js';
+import { checkSourceMotion } from './network-motion.js';
+import { branchContact } from './network-contact.js';
+import { AngularCuts, contactCapacity, RefineAngle, RetryDyadicOrder } from './angular-cuts.js';
 import { eventRunner } from './contour-wasm.js';
 import { KJValidationError } from '../errors.js';
 import { deepFreeze } from '../utils.js';
@@ -27,7 +37,13 @@ const Y = (p)=>({
         r: p.r,
         w: p.w
     });
-const cmp = (a, b)=>compare(X(a), X(b)) || compare(Y(a), Y(b));
+const cmp = (a, b)=>{
+    if (a.r === 0n && b.r === 0n && a.w === b.w && a.w > 0n) {
+        if (a.x !== b.x) return a.x < b.x ? -1 : 1;
+        return a.y === b.y ? 0 : a.y < b.y ? -1 : 1;
+    }
+    return compare(X(a), X(b)) || compare(Y(a), Y(b));
+};
 function reject(reason, code = 'invalid_input') {
     throw new KJValidationError('Algebraic Boolean refused: ' + reason, {
         status: 'refused',
@@ -177,8 +193,258 @@ function supportStrip(arcs) {
         diameter
     };
 }
-function checkTrimSupports(edges, retry, representatives = edges) {
+const powerUnit = 1n << 320n;
+function supportFrame(a, l, u) {
+    if (l.b || u.b || l.w <= 0n || u.w <= 0n) return;
+    const x = a.a.x + a.b.x, y = 2n * a.a.y, d = abs(a.dx);
+    const left = 2n * l.a - x * l.w, right = 2n * u.a - x * u.w;
+    if (left < 0n && right > 0n) return;
+    const east = left >= 0n, edge = east ? x + d : x - d;
+    const lo = floorQuotient((2n * l.a - edge * l.w) * powerUnit, l.w);
+    const hi = -floorQuotient((edge * u.w - 2n * u.a) * powerUnit, u.w);
+    const z0 = east ? -hi : lo, z1 = east ? -lo : hi, r = d * powerUnit;
+    if (z0 < 0n || z1 > r || z0 > z1) return;
+    const lower = floorRoot(z0 * (2n * r - z0)), upper = floorRoot(z1 * (2n * r - z1)) + 1n;
+    const south = sign(a.m) === sign(a.dx);
+    const dy = south ? {
+        lo: -upper,
+        hi: -lower
+    } : {
+        lo: lower,
+        hi: upper
+    };
+    if (4n * z0 >= r) {
+        const shift = (edge - x) * powerUnit, vertical = south ? -d : d;
+        return {
+            x,
+            y,
+            edge: x,
+            base: y + vertical,
+            dx: {
+                lo: lo + shift,
+                hi: hi + shift
+            },
+            dy: {
+                lo: dy.lo - vertical * powerUnit,
+                hi: dy.hi - vertical * powerUnit
+            }
+        };
+    }
+    return {
+        x,
+        y,
+        edge,
+        base: y,
+        dx: {
+            lo,
+            hi
+        },
+        dy
+    };
+}
+function powerBounds(node, cache) {
+    const known = cache.get(node);
+    if (known) return known;
+    let bounds;
+    if ('leaf' in node) {
+        const { x0: x, y0: y, large: r } = node.disks;
+        const fixed = (v)=>({
+                lo: v,
+                hi: v
+            });
+        bounds = {
+            left: fixed(x - r),
+            right: fixed(x + r),
+            low: fixed(y - r),
+            high: fixed(y + r)
+        };
+    } else {
+        const a = powerBounds(node.children[0], cache), b = powerBounds(node.children[1], cache);
+        const hull = (s, t)=>({
+                lo: min(s.lo, t.lo),
+                hi: max(s.hi, t.hi)
+            });
+        bounds = {
+            left: hull(a.left, b.left),
+            right: hull(a.right, b.right),
+            low: hull(a.low, b.low),
+            high: hull(a.high, b.high)
+        };
+    }
+    cache.set(node, bounds);
+    return bounds;
+}
+function powerProduct(a, b, c, d) {
+    const ac = a * c, ad = a * d, bc = b * c, bd = b * d;
+    return {
+        lo: min(min(ac, ad), min(bc, bd)),
+        hi: max(max(ac, ad), max(bc, bd))
+    };
+}
+function powerSquare(a, b) {
+    const l = a * a, h = b * b;
+    return {
+        lo: a <= 0n && b >= 0n ? 0n : min(l, h),
+        hi: max(l, h)
+    };
+}
+function mayMeetPower(q, d, e) {
+    const { edge: x, base: y, dx, dy } = q;
+    const h = powerProduct(x - e.left.hi, x - e.left.lo, x - e.right.hi, x - e.right.lo);
+    const v = powerProduct(y - e.low.hi, y - e.low.lo, y - e.high.hi, y - e.high.lo);
+    const sx = powerSquare(x - d.x1, x - d.x0), sy = powerSquare(y - d.y1, y - d.y0);
+    const lo = max(h.lo + sy.lo, v.lo + sx.lo), hi = min(h.hi + sy.hi, v.hi + sx.hi);
+    const tx = powerProduct(q.x - d.x1, q.x - d.x0, dx.lo, dx.hi);
+    const ty = powerProduct(q.y - d.y1, q.y - d.y0, dy.lo, dy.hi);
+    return lo * powerUnit + 2n * (tx.lo + ty.lo) <= 0n && hi * powerUnit + 2n * (tx.hi + ty.hi) >= 0n;
+}
+function mergePowerSegments(a, b) {
+    const before = (p, q)=>p.x < q.x || p.x === q.x && (p.y < q.y || p.y === q.y && p.k < q.k);
+    const lo = before(a[0], b[0]) ? a[0] : b[0], hi = before(a[1], b[1]) ? b[1] : a[1];
+    const x = hi.x - lo.x, y = hi.y - lo.y, k = hi.k - lo.k;
+    for (const p of [
+        a[0],
+        a[1],
+        b[0],
+        b[1]
+    ]){
+        if (p === lo || p === hi) continue;
+        const u = p.x - lo.x, v = p.y - lo.y, w = p.k - lo.k;
+        if (x * v !== y * u || x * w !== k * u || y * w !== k * v) return;
+    }
+    return [
+        lo,
+        hi
+    ];
+}
+function powerSegment(node, cache) {
+    const known = cache.get(node);
+    if (known !== undefined) return known;
+    let result = null;
+    if ('leaf' in node) {
+        const { x0: x, y0: y, large: r } = node.disks;
+        const p = {
+            x,
+            y,
+            k: x * x + y * y - r * r
+        };
+        result = [
+            p,
+            p
+        ];
+    } else {
+        const a = powerSegment(node.children[0], cache);
+        const b = a && powerSegment(node.children[1], cache);
+        if (a && b) result = mergePowerSegments(a, b) ?? null;
+    }
+    cache.set(node, result);
+    return result;
+}
+function powerSign(q, b) {
+    const { edge: x, base: y, dx, dy } = q;
+    const base = (x * x + y * y + b.k - 2n * (x * b.x + y * b.y)) * powerUnit;
+    const tx = 2n * (q.x - b.x), ty = 2n * (q.y - b.y);
+    const l = tx * dx.lo, r = tx * dx.hi, d = ty * dy.lo, u = ty * dy.hi;
+    if (base + min(l, r) + min(d, u) > 0n) return 1;
+    if (base + max(l, r) + max(d, u) < 0n) return -1;
+    return 0;
+}
+function mayMeetSegment(q, s) {
+    if (!s) return true;
+    const first = powerSign(q, s[0]);
+    return first === 0 || first !== powerSign(q, s[1]);
+}
+class CoupledRefinement extends RefineAngle {
+    alternate;
+    constructor(primary, alternate){
+        super(primary.group, primary.bits, primary.phase, primary.obstacle);
+        this.alternate = alternate;
+    }
+}
+function exhaustedContact(error) {
+    return error instanceof KJValidationError && error.details?.code === 'precision_exhausted';
+}
+function supportReplayIndex(sources) {
+    const root = tree(sources);
+    const parents = new Map(), leaves = new Map();
+    function index(node) {
+        if ('leaf' in node) {
+            const owner = node.leaf.trim.owner;
+            const list = leaves.get(owner);
+            if (list) list.push(node);
+            else leaves.set(owner, [
+                node
+            ]);
+            return;
+        }
+        for (const child of node.children){
+            parents.set(child, node);
+            index(child);
+        }
+    }
+    index(root);
+    function paths(owners) {
+        const allowed = new Set();
+        for (const owner of owners){
+            const list = leaves.get(owner);
+            if (!list) reject('missing contact owner', 'validation_failed');
+            for (const leaf of list){
+                let node = leaf;
+                while(node && !allowed.has(node)){
+                    allowed.add(node);
+                    node = parents.get(node);
+                }
+            }
+        }
+        return allowed;
+    }
+    return {
+        root,
+        paths
+    };
+}
+function clearedClusters(sources, test) {
+    const cleared = new Set();
+    if (sources.length < 33) return cleared;
+    function split(group, vertical) {
+        const items = group.map((s)=>{
+            const r = abs(s.dx) / 2n, m = vertical ? s.a.y : (s.a.x + s.b.x) / 2n;
+            return {
+                s,
+                lo: m - r,
+                hi: m + r
+            };
+        });
+        items.sort((a, b)=>sign(a.lo - b.lo));
+        for(let i = 0; i < items.length;){
+            const start = i;
+            let top = items[i++].hi;
+            while(i < items.length && items[i].lo <= top)top = max(top, items[i++].hi);
+            if (i - start < 32) continue;
+            const chunk = items.slice(start, i).map((v)=>v.s);
+            if (!vertical) {
+                split(chunk, true);
+                continue;
+            }
+            if (chunk.length === sources.length) continue;
+            const family = circlePencil(chunk, true);
+            if (!family || family.members.size !== chunk.length) continue;
+            for (const q of chunk){
+                try {
+                    for (const { p } of family.contacts)if (covers(q, p)) test(q, p);
+                    cleared.add(q);
+                } catch (error) {
+                    if (!(error instanceof RefineAngle)) throw error;
+                }
+            }
+        }
+    }
+    split(sources, false);
+    return cleared;
+}
+function checkTrimSupports(edges, retry, representatives = edges, pending, plan = retry?.plan) {
     const halves = new Map();
+    const occupied = edges.some((e)=>e.trim?.owner.occupied);
     for (const s of edges){
         const trim = s.trim;
         if (!trim) continue;
@@ -187,9 +453,19 @@ function checkTrimSupports(edges, retry, representatives = edges) {
         if (!h) {
             h = {
                 source: s,
-                tips: []
+                tips: [],
+                ranges: []
             };
             halves.set(id, h);
+        }
+        if (occupied) {
+            const a = trim.index ? trim.end : trim.start, b = trim.index ? trim.start : trim.end;
+            h.ranges.push({
+                a,
+                b,
+                lo: trim.owner.motionBounds(a)?.low ?? X(a),
+                hi: trim.owner.motionBounds(b)?.high ?? X(b)
+            });
         }
         if (trim.owner.proxyBits(trim.start)) h.tips.push(trim.start);
         if (trim.owner.proxyBits(trim.end)) h.tips.push(trim.end);
@@ -197,49 +473,147 @@ function checkTrimSupports(edges, retry, representatives = edges) {
     const rows = [
         ...halves.values()
     ];
-    if (rows.length < 2 && !retry) return;
+    if (rows.length < 2 && !retry && !occupied) return;
     if (!rows.some((h)=>h.tips.length)) return;
+    const decision = plan && !plan.batch && !plan.repair;
+    if (decision) rows.sort(({ source: a }, { source: b })=>sign(a.a.x + a.b.x - b.a.x - b.b.x) || sign(a.a.y - b.a.y) || sign(abs(a.dx) - abs(b.dx)) || Number(sign(a.m) === sign(a.dx)) - Number(sign(b.m) === sign(b.dx)));
     const lookup = new Map();
     for (const h of rows){
         if (h.tips.length > 1) h.tips = [
             ...new Set(h.tips)
         ].sort(cmp);
+        if (h.ranges.length > 1) {
+            h.ranges.sort((a, b)=>compare(a.lo, b.lo));
+            for(let i = 1; i < h.ranges.length; i++){
+                const prev = h.ranges[i - 1], current = h.ranges[i];
+                if (compare(prev.hi, current.hi) > 0) current.hi = prev.hi;
+            }
+        }
         lookup.set(h.source, h);
     }
-    function check(h, p) {
+    function probe(h, p) {
         const owner = h.source.trim.owner;
-        try {
-            let lo = 0, hi = h.tips.length;
-            while(lo < hi){
-                const k = lo + hi >>> 1;
-                if (owner.order(h.tips[k], p) < 0) lo = k + 1;
-                else hi = k;
-            }
-        } catch (error) {
-            if (!retry || !(error instanceof RefineAngle)) throw error;
-            requestPrecision(retry, error);
+        let lo = 0, hi = h.tips.length;
+        while(lo < hi){
+            const k = lo + hi >>> 1;
+            if (owner.order(h.tips[k], p) < 0) lo = k + 1;
+            else hi = k;
         }
     }
-    if (retry) {
-        const ordinary = representatives.filter((e)=>!e.trim);
+    function permanentRanges(h) {
+        const owner = h.source.trim.owner;
+        const sorted = h.ranges.slice().sort((i, j)=>compare(X(i.a), X(j.a)));
+        const ranges = [];
+        function edge(tip, left) {
+            const bounds = owner.motionBounds(tip);
+            if (!bounds) return X(tip);
+            const window = bounds.axisWindow;
+            if (left) return window && compare(window.high, bounds.high) < 0 ? window.high : bounds.high;
+            return window && compare(window.low, bounds.low) > 0 ? window.low : bounds.low;
+        }
+        for(let i = 0; i < sorted.length;){
+            const a = sorted[i].a;
+            let b = sorted[i++].b;
+            while(i < sorted.length && compare(X(sorted[i].a), X(b)) <= 0){
+                const end = sorted[i++].b;
+                if (compare(X(end), X(b)) > 0) b = end;
+            }
+            const lo = edge(a, true), hi = edge(b, false);
+            if (compare(lo, hi) <= 0) ranges.push({
+                lo,
+                hi
+            });
+        }
+        return ranges;
+    }
+    function permanent(h, p) {
+        return containsX(h.required ??= permanentRanges(h), X(p));
+    }
+    function check(h, p, opponent) {
+        try {
+            probe(h, p);
+        } catch (error) {
+            if (!(error instanceof RefineAngle)) throw error;
+            let request = error;
+            if (occupied && opponent) {
+                for (const id of [
+                    2 * opponent.group,
+                    2 * opponent.group + 1
+                ]){
+                    const other = halves.get(id);
+                    if (!other || !possible(other, p)) continue;
+                    try {
+                        probe(other, p);
+                    } catch (alternate) {
+                        if (!(alternate instanceof RefineAngle)) throw alternate;
+                        if (permanent(other, p)) break;
+                        if (permanent(h, p)) {
+                            request = alternate;
+                            break;
+                        }
+                        if (foreign(h, p)) break;
+                        if (!retry) throw new CoupledRefinement(error, alternate);
+                        if (retry.plan) {
+                            const plan = retry.plan;
+                            plan.coupled = true;
+                            if (plan.repair) {
+                                plan.participants.add(error.group);
+                                const first = plan.released.get(error.group), second = plan.released.get(alternate.group);
+                                if (first !== undefined) {
+                                    if (second !== undefined) pending?.defer(error, alternate);
+                                    return;
+                                }
+                            } else if (!plan.batch) return;
+                        }
+                        break;
+                    }
+                }
+            }
+            if (!retry) throw request;
+            if (requestPrecision(retry, request, true)) pending?.changed.add(request.group);
+        }
+    }
+    function possible(h, p) {
+        return covers(h.source, p) && containsX(h.ranges, X(p));
+    }
+    function containsX(ranges, x) {
+        let first = 0, last = ranges.length;
+        while(first < last){
+            const mid = first + last >>> 1;
+            if (compare(ranges[mid].lo, x) <= 0) first = mid + 1;
+            else last = mid;
+        }
+        return first > 0 && compare(x, ranges[first - 1].hi) <= 0;
+    }
+    function reaches(owner, p) {
+        const a = halves.get(2 * owner.group), b = halves.get(2 * owner.group + 1);
+        return a && possible(a, p) || b && possible(b, p);
+    }
+    if (retry || occupied) {
+        const ordinary = (occupied ? edges : representatives).filter((e)=>!e.trim);
         if (ordinary.length) {
+            if (occupied) boundTrims(ordinary);
+            if (decision) ordinary.sort((a, b)=>sign(a.a.x - b.a.x) || sign(a.a.y - b.a.y) || sign(a.b.x - b.b.x) || sign(a.b.y - b.b.y) || sign(a.m * b.n - b.m * a.n));
             const index = tree(ordinary);
             for (const h of rows){
                 const a = h.source, r = abs(a.dx) / 2n;
-                const visited = new Set();
+                const complete = new Set();
                 for (const tip of h.tips){
                     const box = tipBox(tip, r, a.trim.owner);
                     function scan(node) {
                         if (node.right < box.left || node.left > box.right || node.high < box.low || node.low > box.high) return;
+                        if (complete.has(node)) return;
                         if ('leaf' in node) {
                             const b = node.leaf;
-                            if (visited.has(b)) return;
-                            visited.add(b);
+                            complete.add(node);
                             for (const p of intersections(a, b) ?? [
                                 at(b.a),
                                 at(b.b)
                             ])if (covers(a, p) && covers(b, p)) check(h, p);
-                        } else for (const child of node.children)scan(child);
+                        } else {
+                            for (const child of node.children)scan(child);
+                            if (node.children.every((child)=>complete.has(child))) complete.add(node);
+                        }
                     }
                     scan(index);
                 }
@@ -248,11 +622,82 @@ function checkTrimSupports(edges, retry, representatives = edges) {
         if (rows.length < 2) return;
     }
     const sources = rows.map((h)=>h.source), pencil = circlePencil(sources, true);
-    if (pencil) for (const { p, incident } of pencil.contacts)for (const e of incident)check(lookup.get(e), p);
+    const shared = new Map();
+    function findWitness(p) {
+        const owners = new Set();
+        for (const h of rows){
+            const e = h.source, owner = e.trim.owner;
+            if (owners.has(owner)) continue;
+            const x = 2n * p.x - (e.a.x + e.b.x) * p.w, y = 2n * (p.y - e.a.y * p.w);
+            const r = e.dx * p.w;
+            if (radical(x * x + y * y + 4n * (p.u * p.u + p.v * p.v) * p.r - r * r, 4n * (x * p.u + y * p.v), p.r)) continue;
+            if (covers(e, p) && permanent(h, p)) owners.add(owner);
+            if (owners.size === 2) break;
+        }
+        return owners;
+    }
+    let lastHalf;
+    const blockers = [];
+    function foreign(h, p) {
+        if (rows.length < 3) return false;
+        if (pencil) {
+            for (const contact of pencil.contacts)if (!cmp(contact.p, p)) {
+                let owners = shared.get(contact.p);
+                if (!owners) shared.set(contact.p, owners = findWitness(contact.p));
+                return owners.size > Number(owners.has(h.source.trim.owner));
+            }
+        }
+        if (lastHalf !== h) {
+            blockers.length = 0;
+            scanHalf(h, blockers);
+            blockers.sort(cmp);
+            lastHalf = h;
+        }
+        let lo = 0, hi = blockers.length;
+        while(lo < hi){
+            const mid = lo + hi >>> 1;
+            if (cmp(blockers[mid], p) < 0) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo < blockers.length && !cmp(blockers[lo], p);
+    }
+    if (pencil) for (const { p, incident } of pencil.contacts){
+        const owners = occupied ? new Set(incident.filter((e)=>possible(lookup.get(e), p)).map((e)=>e.trim.owner)) : undefined;
+        for (const e of incident){
+            if (owners && owners.size <= Number(owners.has(e.trim.owner))) continue;
+            let opponent;
+            if (owners) for (const candidate of owners){
+                if (candidate !== e.trim.owner) {
+                    opponent = candidate;
+                    break;
+                }
+            }
+            check(lookup.get(e), p, opponent);
+        }
+    }
     if (pencil && !pencil.other) return;
-    const index = tree(sources);
+    const spatial = sources.slice().sort((a, b)=>sign(a.a.y - b.a.y));
+    const index = radialSupportIndex(spatial);
+    let fullReplay;
+    let otherReplay;
     const strip = supportStrip(sources);
-    function visit(node, h, box, visited, band) {
+    let west = sources[0].a.x, east = west;
+    for (const s of sources){
+        west = min(west, min(s.a.x, s.b.x));
+        east = max(east, max(s.a.x, s.b.x));
+    }
+    function nearEnd(box, d, l, u) {
+        if (l.b || u.b || l.w <= 0n || u.w <= 0n) return true;
+        const unit = trimUnit / 2n;
+        const dy = max(0n, max(d.y0 * unit - box.high, box.low - d.y1 * unit));
+        if (!dy) return true;
+        const left = max(2n * west, d.x0 - d.large), right = min(2n * east, d.x1 + d.large);
+        const height = 2n * dy * dy, scale = d.large * trimUnit * trimUnit;
+        return height * l.w <= scale * (right * l.w - 2n * l.a) && height * u.w <= scale * (2n * u.a - left * u.w);
+    }
+    const powers = new Map();
+    const segments = new Map();
+    function visit(node, h, box, visited, band, l, u, complete, collect, frame, pass) {
         const a = h.source;
         if (node.family === a.trim.owner) return;
         if (strip && band && node.disks.large <= strip.diameter) {
@@ -260,25 +705,76 @@ function checkTrimSupports(edges, retry, representatives = edges) {
             if (x * x0 + min(y * y0, y * y1) > band.hi || x * x1 + max(y * y0, y * y1) < band.lo) return;
         }
         if (!mayReachBox(box, node.disks)) return;
+        if (pass?.allowed && !pass.allowed.has(node)) return;
+        if (complete.has(node) || !nearEnd(box, node.disks, l, u)) return;
+        if (frame && !mayMeetPower(frame, node.disks, powerBounds(node, powers))) return;
+        if (!pass?.allowed) {
+            if (frame && 'children' in node && !mayMeetSegment(frame, powerSegment(node, segments))) return;
+        }
         if ('leaf' in node) {
+            complete.add(node);
             const b = node.leaf, owner = b.trim.owner;
             if (visited.has(owner)) return;
             visited.add(owner);
-            for (const p of intersections(a, b) ?? [])if (covers(a, p)) check(h, p);
+            for (const p of intersections(a, b) ?? [])if (covers(a, p) && (!occupied || reaches(owner, p))) {
+                if (pass?.conflicts) {
+                    try {
+                        probe(h, p);
+                    } catch (error) {
+                        if (!(error instanceof RefineAngle)) throw error;
+                        pass.conflicts.add(owner);
+                        break;
+                    }
+                } else if (!collect) check(h, p, owner);
+                else for (const id of [
+                    2 * owner.group,
+                    2 * owner.group + 1
+                ]){
+                    const other = halves.get(id);
+                    if (other && covers(other.source, p) && permanent(other, p)) {
+                        collect.push(p);
+                        break;
+                    }
+                }
+            }
         } else {
-            for (const child of node.children)visit(child, h, box, visited, band);
+            for (const child of node.children)visit(child, h, box, visited, band, l, u, complete, collect, frame, pass);
+            if (node.children.every((child)=>complete.has(child) || pass?.allowed && !pass.allowed.has(child))) complete.add(node);
         }
     }
-    for (const h of rows){
+    function scanHalf(h, collect) {
         const a = h.source, search = pencil?.members.has(a) ? pencil.other : index;
-        if (!search || !h.tips.length) continue;
+        if (!search || !h.tips.length) return;
         const owner = a.trim.owner, r = abs(a.dx) / 2n;
-        const visited = new Set();
-        for (const tip of h.tips){
-            const box = tipBox(tip, r, owner);
-            visit(search, h, box, visited, strip?.band(box));
+        function scan(root, pass) {
+            const visited = new Set(), complete = new Set();
+            for (const tip of h.tips){
+                const box = tipBox(tip, r, owner);
+                const bounds = owner.motionBounds(tip);
+                const frame = rows.length >= 8 ? supportFrame(a, bounds.low, bounds.high) : undefined;
+                visit(root, h, box, visited, strip?.band(box), bounds.low, bounds.high, complete, collect, frame, pass);
+                if (pass?.allowed && visited.size === pass.targets) break;
+            }
+            return visited;
         }
+        if (collect || rows.length < 8) {
+            scan(search);
+            return;
+        }
+        const conflicts = new Set();
+        scan(search, {
+            conflicts
+        });
+        if (!conflicts.size) return;
+        const replay = search === index ? fullReplay ??= supportReplayIndex(spatial) : otherReplay ??= supportReplayIndex(sources.filter((s)=>!pencil.members.has(s)));
+        const seen = scan(replay.root, {
+            allowed: replay.paths(conflicts),
+            targets: conflicts.size
+        });
+        for (const candidate of conflicts)if (!seen.has(candidate)) reject('lost contact owner during replay', 'validation_failed');
     }
+    const cleared = clearedClusters(sources, (s, p)=>probe(lookup.get(s), p));
+    for (const h of rows)if (!cleared.has(h.source)) scanHalf(h);
 }
 function boundTrims(edges) {
     for (const e of edges){
@@ -302,6 +798,8 @@ function boundTrims(edges) {
             if (sign(e.m) === sign(e.dx)) low = (e.a.y - r) * trimUnit;
             else high = (e.a.y + r) * trimUnit;
         }
+        if (sign(e.m) === sign(e.dx)) high = min(high, e.a.y * trimUnit);
+        else low = max(low, e.a.y * trimUnit);
         e.box = {
             left,
             right,
@@ -310,7 +808,44 @@ function boundTrims(edges) {
         };
     }
 }
-function tree(ring) {
+function radialSupportIndex(sources) {
+    if (sources.length < 32) return tree(sources);
+    const disks = sources.map((source)=>{
+        const x = source.a.x + source.b.x, y = 2n * source.a.y, r = source.dx;
+        return {
+            source,
+            x,
+            y,
+            k: x * x + y * y - r * r
+        };
+    });
+    const a = disks[0], b = disks.find((p)=>p.x !== a.x || p.y !== a.y);
+    if (!b) return tree(sources);
+    const u = b.x - a.x, v = b.y - a.y, h = b.k - a.k;
+    const c = disks.find((p)=>u * (p.y - a.y) !== v * (p.x - a.x));
+    if (!c) return tree(sources);
+    const w = c.x - a.x, z = c.y - a.y, j = c.k - a.k;
+    const W = 2n * (u * z - v * w), X = h * z - v * j, Y = u * j - h * w;
+    const level = a.k * W - 2n * (a.x * X + a.y * Y);
+    if (disks.some((p)=>p.k * W - 2n * (p.x * X + p.y * Y) !== level)) return tree(sources);
+    const rays = disks.map(({ source, x, y })=>{
+        const dx = x * W - X, dy = y * W - Y;
+        const flip = dy < 0n || !dy && dx < 0n;
+        return {
+            source,
+            x: flip ? -dx : dx,
+            y: flip ? -dy : dy,
+            flip
+        };
+    });
+    rays.sort((p, q)=>{
+        const a = !p.x && !p.y, b = !q.x && !q.y;
+        if (a || b) return Number(b) - Number(a);
+        return sign(p.y * q.x - p.x * q.y) || Number(p.flip) - Number(q.flip) || sign(p.y - q.y) || sign(p.x - q.x);
+    });
+    return tree(rays.map((p)=>p.source), true);
+}
+function tree(ring, ordered = false) {
     if (ring.length === 1) {
         const leaf = ring[0];
         const node = {
@@ -340,9 +875,9 @@ function tree(ring) {
     const horizontal = box.right - box.left >= box.high - box.low;
     const center = ({ box: b })=>horizontal ? b.left + b.right : b.low + b.high;
     const disksOnly = ring.every((s)=>s.disk);
-    const sorted = ring.slice().sort((a, b)=>sign(center(a) - center(b)) || (disksOnly ? sign(abs(a.dx) - abs(b.dx)) : 0));
+    const sorted = ordered ? ring : ring.slice().sort((a, b)=>sign(center(a) - center(b)) || (disksOnly ? sign(abs(a.dx) - abs(b.dx)) : 0));
     const mid = sorted.length >> 1;
-    const a = tree(sorted.slice(0, mid)), b = tree(sorted.slice(mid));
+    const a = tree(sorted.slice(0, mid), ordered), b = tree(sorted.slice(mid), ordered);
     const l = a.disks, r = b.disks;
     const disks = l && r ? {
         x0: min(l.x0, r.x0),
@@ -584,6 +1119,10 @@ function nativePoint(row, exponent) {
     function read(v) {
         if (!Array.isArray(v) || v.length !== 2 || typeof v[0] !== 'string' || v[0].length > 16384 || !/^-?[0-9a-f]+$/.test(v[0]) || !Number.isInteger(v[1]) || Math.abs(v[1]) > 32768) return reject('native dyadic', 'validation_failed');
         const h = v[0];
+        if (h === '0') return [
+            0n,
+            v[1]
+        ];
         return [
             h.startsWith('-') ? -BigInt('0x' + h.slice(1)) : BigInt('0x' + h),
             v[1]
@@ -614,6 +1153,7 @@ function decodeEvents(e, f, row, exponent) {
     return roots;
 }
 export const arrangementSpanLimit = 131072;
+const networkSubdivisionCeiling = 1048576;
 function lineEvents(e, f, last) {
     const d = e.dx * f.dy - e.dy * f.dx;
     if (d && sharedTip(e, f)) return false;
@@ -695,13 +1235,29 @@ function needsEvents(e, f, last, lines) {
 function sharedTip(e, f) {
     return e.a.x === f.a.x && e.a.y === f.a.y || e.a.x === f.b.x && e.a.y === f.b.y || e.b.x === f.a.x && e.b.y === f.a.y || e.b.x === f.b.x && e.b.y === f.b.y;
 }
-function cutPlanner(edges, spans, simple, ends, active) {
-    const planned = new Map(edges.map((e)=>[
-            e,
-            e.cuts.slice().sort(cmp)
-        ]));
+function cutPlanner(edges, spans, simple, ends, active, spanLimit = arrangementSpanLimit) {
+    const size = 512;
+    const planned = new Map();
+    for (const e of edges){
+        const sorted = e.cuts.slice().sort(cmp);
+        if (sorted.length <= size) planned.set(e, [
+            sorted
+        ]);
+        else {
+            const blocks = [];
+            for(let i = 0; i < sorted.length; i += size)blocks.push(sorted.slice(i, i + size));
+            planned.set(e, blocks);
+        }
+    }
     function reserve(e, p) {
-        const points = planned.get(e);
+        const blocks = planned.get(e);
+        let lo = 0, hi = blocks.length - 1;
+        while(lo < hi){
+            const i = lo + hi >>> 1;
+            if (cmp(blocks[i].at(-1), p) < 0) lo = i + 1;
+            else hi = i;
+        }
+        const points = blocks[lo];
         let l = 0, r = points.length;
         while(l < r){
             const i = l + r >>> 1;
@@ -710,8 +1266,9 @@ function cutPlanner(edges, spans, simple, ends, active) {
             if (order < 0) l = i + 1;
             else r = i;
         }
-        if (++spans > arrangementSpanLimit) reject('subdivision budget', 'unsupported_geometry');
+        if (++spans > spanLimit) reject('subdivision budget', 'unsupported_geometry');
         points.splice(l, 0, p);
+        if (points.length > size) blocks.splice(lo + 1, 0, points.splice(size / 2));
         return true;
     }
     const complete = new Map();
@@ -762,9 +1319,13 @@ function cutPlanner(edges, spans, simple, ends, active) {
         return fresh;
     };
     function verify() {
-        for (const [e, expected] of planned){
+        for (const [e, blocks] of planned){
             const actual = e.cuts.length === 2 ? e.cuts.slice().sort(cmp) : e.cuts;
-            if (actual.length !== expected.length || actual.some((p, i)=>cmp(p, expected[i]))) reject('incomplete reserved cuts', 'validation_failed');
+            let i = 0;
+            for (const block of blocks)for (const p of block){
+                if (i >= actual.length || cmp(actual[i++], p)) return planned;
+            }
+            if (i !== actual.length) return planned;
         }
     }
     return {
@@ -772,19 +1333,20 @@ function cutPlanner(edges, spans, simple, ends, active) {
         verify
     };
 }
-function lineJunction(edges, minimum = 512) {
+function lineJunction(edges, open) {
+    const minimum = open ? bundleSize : 512;
     if (edges.length < minimum) return;
     const lines = edges.filter((e)=>!e.circle);
     if (lines.length < minimum) return;
-    const hub = concurrentLines(lines);
+    const hub = concurrentLines(lines, false, open);
     if (!hub) return;
-    const { members, cuts, required } = hub;
+    const { members, cuts, required, siblings } = hub;
     const other = edges.filter((e)=>!members.has(e));
     return {
         members,
         cuts,
         required,
-        siblings: undefined,
+        siblings,
         other: other.length ? tree(other) : undefined
     };
 }
@@ -804,7 +1366,7 @@ function directionKey(e) {
     const d = directionDivisor(e.dx, e.dy);
     return e.dx / d + ',' + e.dy / d;
 }
-function concurrentLines(lines, mixed = false) {
+function concurrentLines(lines, mixed = false, retainOverlaps = mixed) {
     const on = (e, p)=>lineThrough(e, p) && covers(e, p);
     let extended = false;
     function* proposals() {
@@ -827,6 +1389,10 @@ function concurrentLines(lines, mixed = false) {
             votes += cmp(candidate, p) ? -1 : 1;
         }
         if (candidate && votes) yield candidate;
+        if (retainOverlaps && !votes) {
+            const a = lines[0], b = lines.find((e)=>e.dx * a.dy !== e.dy * a.dx);
+            if (b) yield intersections(a, b)[0];
+        }
         if (!mixed) return;
         extended = true;
         const probes = Array.from({
@@ -852,17 +1418,30 @@ function concurrentLines(lines, mixed = false) {
     }
     for (const p of proposals()){
         const members = new Set(), directions = new Map();
+        const siblings = new Map(), extras = [];
         const cuts = [];
         for (const e of lines){
             if (!on(e, p)) continue;
             const key = directionKey(e);
-            if (directions.has(key)) continue;
+            const first = directions.get(key);
+            if (first) {
+                if (retainOverlaps) {
+                    const row = siblings.get(first) ?? [
+                        first
+                    ];
+                    row.push(e);
+                    siblings.set(first, row);
+                    siblings.set(e, row);
+                    extras.push(e);
+                }
+                continue;
+            }
             directions.set(key, e);
             members.add(e);
             if (!endpoint(e, p)) cuts.push(e);
         }
-        if (members.size < (mixed ? Math.max(16, lines.length / 16) : lines.length / 4)) continue;
-        const required = cuts.length;
+        if (directions.size < 2 || members.size + extras.length < (mixed ? Math.max(16, lines.length / 16) : lines.length / 4)) continue;
+        let required = cuts.length;
         if (required && (extended || members.size < lines.length / 4)) {
             const [first, second] = members;
             if (cuts[0] === first && endpoint(second, p)) cuts.unshift(second);
@@ -873,12 +1452,20 @@ function concurrentLines(lines, mixed = false) {
                 break;
             }
         }
+        const [first, second] = members;
+        for (const e of extras){
+            members.add(e);
+            if (endpoint(e, p)) continue;
+            cuts.push(e, siblings.get(e) === siblings.get(first) ? second : first);
+            required++;
+        }
         return {
             members,
             cuts,
             required,
             p,
-            directions
+            directions,
+            siblings
         };
     }
 }
@@ -2184,7 +2771,8 @@ function parallelArcs(edges) {
         junctions.push({
             lines,
             p: hub.p,
-            directions: hub.directions
+            directions: hub.directions,
+            siblings: hub.siblings
         });
         for (const e of hub.cuts)junctionCuts.push(e);
         required += hub.required;
@@ -2221,8 +2809,7 @@ function parallelArcs(edges) {
     if (!allOrdered) for (const [i, family] of families.entries()){
         for(let j = 0; j < i; j++)if (!transversePairs(families[j], family, add)) return;
     }
-    const empty = new Map();
-    for (const { lines, p, directions } of junctions.reverse()){
+    for (const { lines, p, directions, siblings } of junctions.reverse()){
         const queries = [];
         for (const e of owners.keys()){
             if (!lineThrough(e, p)) {
@@ -2230,7 +2817,11 @@ function parallelArcs(edges) {
                 continue;
             }
             const same = directions.get(directionKey(e));
-            if (same && !add(e, same)) return;
+            if (same) {
+                for (const f of siblings.get(same) ?? [
+                    same
+                ])if (!add(e, f)) return;
+            }
             if (covers(e, p) && !endpoint(e, p) && !add(e, lines[0] === same ? lines[1] : lines[0])) return;
         }
         if (queries.length) {
@@ -2239,7 +2830,7 @@ function parallelArcs(edges) {
             ], lineBudget, true);
             if (!pending || !record(pending)) return;
         }
-        for (const e of lines)owners.set(e, empty);
+        for (const e of lines)owners.set(e, siblings);
     }
     const primary = supports[0], members = primary.members;
     for (const group of supports.slice(1))for (const e of group.members)owners.set(e, group.siblings);
@@ -2438,9 +3029,10 @@ function orderedLines(edges, lines, x) {
     };
 }
 function circlePencil(edges, supportOrder = false) {
-    if (edges.length < 512) return;
+    const minimum = supportOrder ? 32 : 512;
+    if (edges.length < minimum) return;
     const arcs = edges.filter((e)=>e.circle);
-    if (arcs.length < 512) return;
+    if (arcs.length < minimum) return;
     const sample = Array.from({
         length: 16
     }, (_, i)=>arcs[Math.floor(i * arcs.length / 16)]);
@@ -2467,7 +3059,7 @@ function circlePencil(edges, supportOrder = false) {
             ];
             const key = n / u + '/' + d.w / u;
             const group = groups.get(key) ?? [];
-            if (group.length >= 8) continue;
+            if (supportOrder && group.length >= 8) continue;
             group.push(e);
             groups.set(key, group);
             siblings.set(e, group);
@@ -2488,8 +3080,9 @@ function circlePencil(edges, supportOrder = false) {
         return {
             members,
             siblings,
+            groups,
             contacts,
-            other: rest.length ? tree(rest) : undefined
+            other: rest.length ? supportOrder ? radialSupportIndex(rest) : tree(rest) : undefined
         };
     }
 }
@@ -2505,11 +3098,14 @@ function circleJunction(edges, active, tip) {
         if (!second) continue;
         for (const e of live)if (!tip(e, p)) cuts.push(e, siblings.get(e) === siblings.get(first) ? second : first);
     }
+    const local = supportIndex([
+        ...family.groups.values()
+    ], true);
     return {
         members,
         cuts,
         required: 0,
-        siblings,
+        siblings: local.siblings,
         other
     };
 }
@@ -2815,6 +3411,130 @@ function orderBundle(edges, dx, dy) {
     }
     return group(siblings);
 }
+function endpointFan(edges) {
+    if (edges.length < bundleSize || !edges.some((e)=>!e.trim && e.circle)) return;
+    const same = (p, q)=>p.x === q.x && p.y === q.y;
+    const sample = [
+        edges[0],
+        edges[edges.length >> 1],
+        edges.at(-1)
+    ];
+    const tips = sample.flatMap((e)=>e.trim ? [] : [
+            e.a,
+            e.b
+        ]);
+    const origin = tips.find((p)=>sample.filter((e)=>!e.trim && (same(p, e.a) || same(p, e.b))).length >= 2);
+    if (!origin) return;
+    const cross = (a, b)=>a.u * b.v - a.v * b.u;
+    const rays = [];
+    let misses = 0;
+    for (const e of edges){
+        const forward = same(origin, e.a);
+        if (e.trim || !forward && !same(origin, e.b)) {
+            if (++misses > 16) return;
+            continue;
+        }
+        const x = forward ? e.dx : -e.dx, y = forward ? e.dy : -e.dy;
+        const m = forward ? e.m : -e.m, n = e.n, a = n * n - m * m, b = 2n * m * n;
+        rays.push({
+            e,
+            x,
+            y,
+            w: x * x + y * y,
+            u: a * x + b * y,
+            v: a * y - b * x,
+            pos: 0
+        });
+    }
+    if (rays.length < bundleSize || !rays.some((r)=>r.e.circle)) return;
+    let lo = rays[0], hi = lo;
+    for (const r of rays){
+        if (cross(lo, r) < 0n) lo = r;
+        if (cross(hi, r) > 0n) hi = r;
+    }
+    const dx = lo === hi ? lo.u : hi.v - lo.v, dy = lo === hi ? lo.v : lo.u - hi.u;
+    const start = (r)=>dx * r.x + dy * r.y;
+    if (rays.some((r)=>dx * r.u + dy * r.v <= 0n)) return;
+    const side = (a, b)=>b.u * (a.y * b.w - b.y * a.w) - b.v * (a.x * b.w - b.x * a.w);
+    const order = (a, b)=>sign(start(a) * b.w - start(b) * a.w);
+    rays.sort((a, b)=>sign(cross(b, a)) || sign(side(a, b)));
+    rays.forEach((r, i)=>{
+        r.pos = i;
+    });
+    const events = rays.slice().sort((a, b)=>order(b, a));
+    const members = new Set(rays.map((r)=>r.e));
+    const before = new Int32Array(rays.length), after = new Int32Array(rays.length);
+    function conflict() {
+        let prev = -1;
+        for (const r of rays)if (members.has(r.e)) {
+            before[r.pos] = prev;
+            if (prev >= 0) after[prev] = r.pos;
+            prev = r.pos;
+        }
+        after[prev] = -1;
+        function separates(a, b, direction) {
+            const h = sign(side(a, b));
+            return h === direction || !h && !order(a, b) && cross(a, b) !== 0n;
+        }
+        for (const a of events)if (members.has(a.e)) {
+            const l = before[a.pos], h = after[a.pos];
+            if (l >= 0 && !separates(a, rays[l], 1)) return a.e;
+            if (h >= 0 && !separates(a, rays[h], -1)) return a.e;
+            if (l >= 0) after[l] = h;
+            if (h >= 0) before[h] = l;
+        }
+    }
+    for(;;){
+        const hit = conflict();
+        if (!hit) break;
+        if (++misses > 16 || members.size <= bundleSize) return;
+        members.delete(hit);
+    }
+    const rest = edges.filter((e)=>!members.has(e));
+    return {
+        members,
+        siblings: new Map(),
+        cuts: [],
+        required: 0,
+        other: rest.length ? tree(rest) : undefined
+    };
+}
+function orderedTrimSupports(edges) {
+    if (edges.length < bundleSize || edges.some((e)=>!e.trim || !e.disk)) return;
+    const rows = edges.map((e)=>({
+            e,
+            x: (e.a.x + e.b.x) / 2n,
+            y: e.a.y,
+            r: abs(e.dx) / 2n
+        }));
+    let left = 0n, right = 0n, low = 0n, high = 0n;
+    for (const [i, { e, x, y }] of rows.entries()){
+        const a = e.box.left - x * trimUnit, b = e.box.right - x * trimUnit;
+        const c = e.box.low - y * trimUnit, d = e.box.high - y * trimUnit;
+        left = i ? min(left, a) : a;
+        right = i ? max(right, b) : b;
+        low = i ? min(low, c) : c;
+        high = i ? max(high, d) : d;
+    }
+    rows.sort((a, b)=>sign(a.x - b.x) || sign(a.y - b.y) || sign(a.r - b.r));
+    let forward = true, backward = true;
+    for(let i = 1; i < rows.length; i++){
+        const a = rows[i - 1], b = rows[i], u = b.x - a.x, v = b.y - a.y;
+        const delta = (b.r - a.r) * (b.r + a.r) * trimUnit;
+        if (!u && !v && !delta && a.e.trim.owner !== b.e.trim.owner) return;
+        const x0 = u * left, x1 = u * right, y0 = v * low, y1 = v * high;
+        if (delta + 2n * (min(x0, x1) + min(y0, y1)) < 0n) forward = false;
+        if (delta + 2n * (max(x0, x1) + max(y0, y1)) > 0n) backward = false;
+        if (!forward && !backward) return;
+    }
+    return {
+        members: new Set(edges),
+        siblings: new Map(),
+        cuts: [],
+        required: 0,
+        other: undefined
+    };
+}
 function networkBlocks(edges, bridges) {
     function split(block, axis) {
         if (block.length < bundleSize) return [];
@@ -2867,6 +3587,11 @@ function networkBlocks(edges, bridges) {
     }
     const ordered = [], blocks = [];
     function classify(block, allowProjection) {
+        const separate = orderedTrimSupports(block) ?? endpointFan(block);
+        if (separate) {
+            ordered.push(separate);
+            return;
+        }
         const mixed = parallelArcs(block);
         if (mixed && (!mixed.required || !allowProjection)) {
             ordered.push(mixed);
@@ -2904,11 +3629,50 @@ function active(e, p) {
     if (!covers(e, p)) return false;
     if (!e.trim) return true;
     const { start, end, index, owner } = e.trim;
+    if (owner.occupied) return compare(X(index ? end : start), X(p)) <= 0 && compare(X(p), X(index ? start : end)) <= 0;
     const left = owner.order(index ? end : start, p);
     const right = owner.order(p, index ? start : end);
     return left <= 0 && right <= 0;
 }
-function partition(edges, index, exponent, run, simple, open = false, copies) {
+function checkReservations(edges, planned, after) {
+    if (planned.size !== edges.length) reject('incomplete reservation sources', 'validation_failed');
+    let deficit = false;
+    for (const e of edges){
+        const blocks = planned.get(e);
+        if (!blocks) reject('incomplete reservation sources', 'validation_failed');
+        const actual = e.cuts.length === 2 ? e.cuts.slice().sort(auditCmp) : e.cuts;
+        let i = 0, previous;
+        for (const block of blocks)for (const p of block){
+            if (previous && auditCmp(previous, p) >= 0) reject('unordered reserved cuts', 'validation_failed');
+            previous = p;
+            if (after) while(i < actual.length && auditCmp(actual[i], p) < 0)i++;
+            const order = i < actual.length ? auditCmp(actual[i], p) : 1;
+            if (order === 0) i++;
+            else if (after || order < 0) reject('incomplete reserved cuts', 'validation_failed');
+            else deficit = true;
+        }
+        if (!after && i !== actual.length) reject('incomplete reserved cuts', 'validation_failed');
+    }
+    if (!after && !deficit) reject('unconfirmed reservation deficit', 'validation_failed');
+}
+function completePartition(edges, emit) {
+    const rows = edges.map((e, id)=>({
+            ...bounds(e),
+            size: 1,
+            id
+        }));
+    if (rows.length < 2) return;
+    const root = buildAuditTree(rows.slice());
+    function visit(a, b) {
+        if (a.left > b.right || b.left > a.right || a.low > b.high || b.low > a.high) return;
+        if ('children' in b) {
+            visit(a, b.children[0]);
+            visit(a, b.children[1]);
+        } else if (a.id > b.id) emit(edges[a.id], edges[b.id]);
+    }
+    for (const row of rows)visit(row, root);
+}
+function partition(edges, index, exponent, run, simple, open = false, copies, spanLimit = arrangementSpanLimit, recount, complete = false, attempt) {
     const ends = (e)=>e.trim ? [
             e.trim.start,
             e.trim.end
@@ -2916,7 +3680,6 @@ function partition(edges, index, exponent, run, simple, open = false, copies) {
             at(e.a),
             at(e.b)
         ];
-    const spanLimit = arrangementSpanLimit;
     let spans = edges.reduce((n, e)=>n + e.cuts.length - 1, 0), pairs = 0;
     if (spans > spanLimit) reject('subdivision budget', 'unsupported_geometry');
     function compact() {
@@ -2931,14 +3694,17 @@ function partition(edges, index, exponent, run, simple, open = false, copies) {
     }
     let plan;
     const bridges = [];
-    const { blocks, ordered } = open && !simple ? networkBlocks(edges, bridges) : {
+    const { blocks, ordered } = complete ? {
+        blocks: [],
+        ordered: []
+    } : open && !simple ? networkBlocks(edges, bridges) : {
         blocks: simple ? [] : [
             edges
         ],
         ordered: []
     };
     const hubs = [
-        ...blocks.map((block)=>lineJunction(block, open ? bundleSize : 512) ?? circleJunction(block, active, tip) ?? (open ? obliqueStrips(block) : undefined) ?? separatedSupports(block) ?? (open ? monotoneBundle(block) : undefined)).filter((h)=>h !== undefined),
+        ...blocks.map((block)=>lineJunction(block, open) ?? circleJunction(block, active, tip) ?? (open ? obliqueStrips(block) : undefined) ?? separatedSupports(block) ?? (open ? monotoneBundle(block) : undefined)).filter((h)=>h !== undefined),
         ...ordered
     ];
     const local = new Map();
@@ -3016,7 +3782,15 @@ function partition(edges, index, exponent, run, simple, open = false, copies) {
     }
     const lastTangent = new Map();
     const lastCrossing = new Map();
-    for (const e of edges){
+    if (complete) {
+        completePartition(edges, (e, f)=>{
+            batch.push([
+                e,
+                f
+            ]);
+            if (batch.length === 256) consume();
+        });
+    } else for (const e of edges){
         const hub = hubs.length > 1 ? local.get(e) : hubs[0];
         const member = hub?.members.has(e) ? hub : undefined;
         const search = member ? member.other : index;
@@ -3039,14 +3813,28 @@ function partition(edges, index, exponent, run, simple, open = false, copies) {
                 if (!plan && pairs >= 8192 && !(pairs & pairs - 1)) compact();
                 if (!plan && pairs >= spans + 4096) {
                     compact();
-                    plan = cutPlanner(edges, spans, simple, ends, active);
+                    plan = cutPlanner(edges, spans, simple, ends, active, spanLimit);
                 }
             }
         }
     }
     if (batch.length) consume();
-    if (plan || spans > 16384 || copies?.size) compact();
-    plan?.verify();
+    if (complete || plan || spans > Math.min(16384, spanLimit) || copies?.size || recount) compact();
+    const missing = plan?.verify();
+    if (missing) {
+        if (!attempt || complete || !open || simple) reject('incomplete reserved cuts', 'validation_failed');
+        checkReservations(edges, missing, false);
+        attempt.reserved = missing;
+        attempt.uses = spans;
+        if (copies) for (const [source, list] of copies)attempt.uses += (source.cuts.length - 1) * list.length;
+        const failure = new KJValidationError('Algebraic Boolean refused: incomplete reserved cuts', {
+            status: 'refused',
+            code: 'validation_failed',
+            reason: 'incomplete reserved cuts'
+        });
+        attempt.failure = failure;
+        throw failure;
+    }
     if (copies?.size) {
         let expanded = spans;
         for (const [source, list] of copies){
@@ -3054,6 +3842,7 @@ function partition(edges, index, exponent, run, simple, open = false, copies) {
             if (expanded > spanLimit) reject('subdivision budget', 'unsupported_geometry');
         }
     }
+    recount?.();
     const ids = new Map();
     const points = [];
     let previous, next = -1;
@@ -3470,7 +4259,7 @@ function networkWalks(atoms, points) {
             j = next[j];
         }
         if (j !== i) reject('broken network orbit', 'validation_failed');
-        walks.push(walk);
+        walks.push(walk.length < 16 ? walk.slice() : walk);
     }
     return {
         walks,
@@ -3580,6 +4369,7 @@ function networkFaces(atoms, points, walks, owner) {
         }
         if (!rightmost.size) return;
         xs.sort(compare);
+        for(let i = 1; i < xs.length; i++)if (auditCompare(xs[i - 1], xs[i]) > 0) reject('unordered section events', 'validation_failed');
         function crossingsAt(begin, q, out) {
             const e = curves.get(begin), hits = [];
             slice(e, q.x, q.d, hits);
@@ -3612,7 +4402,7 @@ function networkFaces(atoms, points, walks, owner) {
             ].sort((a, b)=>compare(a[1], b[1]))){
                 if (!pending.has(root)) continue;
                 let q = queries.at(-1)?.q;
-                if (!last || compare(last, left)) {
+                if (!last || auditCompare(last, left)) {
                     let lo = 0, hi = xs.length;
                     while(lo < hi){
                         const mid = lo + hi >>> 1;
@@ -3620,7 +4410,8 @@ function networkFaces(atoms, points, walks, owner) {
                         else hi = mid;
                     }
                     if (lo === xs.length) reject('missing left slab', 'validation_failed');
-                    q = between(left, xs[lo]);
+                    if (!lo || auditCompare(xs[lo - 1], left)) reject('nonadjacent left slab', 'validation_failed');
+                    q = auditBetween(left, xs[lo]);
                     if (!q) reject('network section isolation budget', 'precision_exhausted');
                     last = left;
                 }
@@ -3751,8 +4542,9 @@ function networkFaces(atoms, points, walks, owner) {
                 else hi = m;
             }
             if (!lo) reject('missing network slab', 'validation_failed');
+            if (lo === xs.length || auditCompare(xs[lo], right)) reject('nonadjacent right slab', 'validation_failed');
             const x = xs[lo - 1];
-            const q = between(x, right);
+            const q = auditBetween(x, right);
             if (!q) reject('network section isolation budget', 'precision_exhausted');
             const crossings = [];
             while(start < starts.length && compare(starts[start].lo, x) <= 0)active.add(starts[start++].id);
@@ -3871,13 +4663,14 @@ function orderedHalf(angles, half, upper, requested) {
         if (!x || !y) return x ? -1 : 1;
         return x < y === upper ? 1 : -1;
     });
+    angles.resolveJoint(points, upper);
     let retry = false;
     for(let i = 1; i < points.length; i++){
         try {
             if (angles.order(points[i - 1], points[i]) >= 0) reject('non-increasing angular cuts', 'validation_failed');
         } catch (error) {
             if (!(error instanceof RefineAngle)) throw error;
-            requestPrecision(requested, error);
+            requestPrecision(requested, error, retry);
             retry = true;
         }
     }
@@ -3909,11 +4702,82 @@ function materializeCuts(edges) {
         e.cuts = points.slice(Math.min(a, b), Math.max(a, b) + 1);
     }
 }
+function reachesGridCircle(f, x, y, rr) {
+    const u = f.a.x - x, v = f.a.y - y, s = f.b.x - x, t = f.b.y - y;
+    const F = u * u + v * v - rr, G = s * s + t * t - rr;
+    if (!F || !G || F < 0n !== G < 0n) return true;
+    const { m, n } = f;
+    const M = m * m, N = n * n, W = M + N;
+    const B = (N - M) * (u * s + v * t - rr) + 2n * m * n * (u * t - v * s);
+    return B < 0n !== F < 0n && B * B >= W * W * F * G;
+}
+function gridEventIndex(inputs) {
+    const disks = [], spans = [];
+    const seen = new Set();
+    for (const list of inputs)for (const f of list){
+        if (!f.disk) {
+            spans.push({
+                ...f,
+                box: bounds(f)
+            });
+            continue;
+        }
+        if (f.index !== 0) continue;
+        const { a, b } = f, key = [
+            a.x,
+            b.x,
+            a.y
+        ].join(',');
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const radius = f.dx / 2n;
+        disks.push({
+            ...f,
+            box: {
+                left: a.x,
+                right: b.x,
+                low: a.y - radius,
+                high: a.y + radius
+            }
+        });
+    }
+    const roots = [
+        disks,
+        spans
+    ].filter((rows)=>rows.length).map((rows)=>tree(rows));
+    return (host)=>{
+        const x = (host.a.x + host.b.x) / 2n, y = host.a.y, r = host.dx / 2n, rr = r * r;
+        const events = [];
+        function visit(node) {
+            const dx = max(0n, max(node.left - x, x - node.right)), dy = max(0n, max(node.low - y, y - node.high));
+            if (dx * dx + dy * dy > rr) return;
+            const ux = max(x - node.left, node.right - x), uy = max(y - node.low, node.high - y);
+            if (ux * ux + uy * uy < rr) return;
+            if ('children' in node) {
+                if (node.disks && strictlyNested(host, node.disks)) return;
+                for (const child of node.children)visit(child);
+                return;
+            }
+            const f = node.leaf;
+            if (f.disk) {
+                const s = f.dx / 2n, dx = f.a.x + s - x, dy = f.a.y - y, d = dx * dx + dy * dy;
+                if (!d || d < (r - s) * (r - s) || d > (r + s) * (r + s)) return;
+            } else if (!reachesGridCircle(f, x, y, rr)) return;
+            const hits = intersections(host, f);
+            if (!hits) {
+                if (!f.disk) events.push(at(f.a), at(f.b));
+            } else for (const p of hits)if (f.disk || covers(f, p)) events.push(p);
+        }
+        for (const root of roots)visit(root);
+        return events;
+    };
+}
 function angularFamily(ids, curves, inputs, rows, requested) {
     const id = ids[0], diameter = inputs[id][0];
     const { a, b } = diameter;
+    let ranks;
     for(;;){
-        const angles = new AngularCuts(id, 96, (a.x + b.x) / 2n, a.y, (b.x - a.x) / 2n, requested.get(id));
+        const angles = new AngularCuts(id, 96, (a.x + b.x) / 2n, a.y, (b.x - a.x) / 2n, requested.get(id), requested.limit, requested.compact, ranks, requested.obstacles?.get(id), requested.occupied, requested.limit === 96 && !requested.compact && requested.plan !== undefined && !requested.plan.narrowDyadic, requested.plan?.adjacent, requested.plan?.grid);
         const lower = [], upper = [];
         try {
             for (const source of ids){
@@ -3933,6 +4797,16 @@ function angularFamily(ids, curves, inputs, rows, requested) {
                     return s;
                 });
             }
+            if (angles.grid) {
+                const events = requested.gridEvents ??= gridEventIndex(inputs);
+                angles.schedule(events(diameter));
+            }
+            const plan = angles.axisRanks();
+            if (plan) {
+                if (ranks) reject('repeated angular rank plan', 'validation_failed');
+                ranks = plan;
+                if (!angles.applyAxisRanks(plan)) continue;
+            }
             const lo = orderedHalf(angles, lower, false, requested);
             const hi = orderedHalf(angles, upper, true, requested);
             if (!lo || !hi) continue;
@@ -3946,15 +4820,1222 @@ function angularFamily(ids, curves, inputs, rows, requested) {
         }
     }
 }
-function requestPrecision(requested, error) {
-    if (error.bits >= 6144) reject('angular endpoint isolation budget', 'precision_exhausted');
+function requestPrecision(requested, error, replay = false) {
+    const plan = requested.plan;
+    if (plan && error instanceof CoupledRefinement) {
+        plan.coupled = true;
+        if (plan.repair) {
+            plan.participants.add(error.group);
+            plan.participants.add(error.alternate.group);
+            const first = plan.released.get(error.group), second = plan.released.get(error.alternate.group);
+            if (first !== undefined && (second === undefined || second < first)) error = error.alternate;
+        } else if (!plan.batch) {
+            const i = plan.depth++;
+            plan.choices[i] ??= false;
+            const primary = requested.obstacles?.get(error.group)?.size ?? 0;
+            const alternate = requested.obstacles?.get(error.alternate.group)?.size ?? 0;
+            const preferAlternate = primary > alternate;
+            if (plan.choices[i] !== preferAlternate) error = error.alternate;
+        }
+    }
+    if (!Number.isSafeInteger(error.bits) || error.bits <= 0 || error.bits > requested.limit) reject('invalid angular precision', 'validation_failed');
+    if (error.bits >= requested.limit) {
+        if (error.obstacle && error.phase !== undefined && (requested.compact || plan?.adjacent)) {
+            const groups = requested.obstacles ??= new Map();
+            let events = groups.get(error.group);
+            if (!events) groups.set(error.group, events = new Map());
+            const key = error.phase.toString(16);
+            const old = events.get(key);
+            const extra = error.obstacle.extra?.length ?? 0;
+            if (extra >= contactCapacity(requested.limit)) reject('angular obstacle count', 'validation_failed');
+            if (old && extra <= (old.extra?.length ?? 0)) {
+                if (replay) return;
+                reject('stalled angular obstacle', 'validation_failed');
+            }
+            events.set(key, error.obstacle);
+            return true;
+        }
+        reject('angular endpoint isolation budget', 'precision_exhausted');
+    }
     if (error.phase === undefined) reject('missing angular phase', 'validation_failed');
     let phases = requested.get(error.group);
     if (!phases) requested.set(error.group, phases = new Map());
     const key = error.phase.toString(16);
-    phases.set(key, Math.max(phases.get(key) ?? 0, error.bits * 2));
+    const next = error.bits * 2;
+    if (next > requested.limit) reject('invalid angular precision step', 'validation_failed');
+    if (next <= (phases.get(key) ?? 0)) {
+        if (replay) return;
+        reject('stalled angular precision', 'validation_failed');
+    }
+    phases.set(key, next);
+    return true;
+}
+function repairContacts(all, unique, requested, primary, groups, curves, inputs) {
+    const taken = new Set(), changed = new Set(), pairs = [];
+    function defer(a, b) {
+        if (taken.has(a.group) || taken.has(b.group)) return;
+        taken.add(a.group);
+        taken.add(b.group);
+        pairs.push(new CoupledRefinement(a, b));
+    }
+    defer(primary, primary.alternate);
+    checkTrimSupports(all, requested, unique, {
+        defer,
+        changed
+    });
+    const byId = new Map();
+    for (const ids of groups.values())byId.set(ids[0], ids);
+    const scratch = [];
+    for (const pair of pairs){
+        if (changed.has(pair.group) || changed.has(pair.alternate.group)) continue;
+        const a = new RefineAngle(pair.group, pair.bits, pair.phase, pair.obstacle), b = pair.alternate;
+        const ranks = requested.plan.released;
+        const [candidate, other] = ranks.get(a.group) < ranks.get(b.group) ? [
+            a,
+            b
+        ] : [
+            b,
+            a
+        ];
+        const id = candidate.group;
+        const probe = Object.assign(new Map(), {
+            limit: requested.limit,
+            compact: requested.compact,
+            occupied: true
+        });
+        probe.set(id, new Map(requested.get(id)));
+        probe.obstacles = new Map([
+            [
+                id,
+                new Map(requested.obstacles?.get(id))
+            ]
+        ]);
+        try {
+            requestPrecision(probe, candidate);
+            angularFamily(byId.get(id), curves, inputs, scratch, probe);
+        } catch (error) {
+            if (!exhaustedContact(error)) throw error;
+            requestPrecision(requested, other);
+            continue;
+        }
+        requestPrecision(requested, candidate);
+    }
+}
+const directAuditLimit = 128;
+const contactPairBudget = 1_048_576;
+const auditCmp = (a, b)=>{
+    if (a.r === 0n && b.r === 0n && a.w > 0n && b.w > 0n) return auditSign(a.x * b.w - b.x * a.w) || auditSign(a.y * b.w - b.y * a.w);
+    return auditCompare(X(a), X(b)) || auditCompare(Y(a), Y(b));
+};
+function auditActive(e, p) {
+    if (!auditCovers(e, p)) return false;
+    if (!e.trim) return true;
+    const { owner, start, end, index } = e.trim;
+    if (owner.occupied) return auditCompare(X(index ? end : start), X(p)) <= 0 && auditCompare(X(p), X(index ? start : end)) <= 0;
+    const left = owner.order(index ? end : start, p, auditCompare);
+    const right = owner.order(p, index ? start : end, auditCompare);
+    return left <= 0 && right <= 0;
+}
+function auditBox(e) {
+    const { a, b, m, n, circle } = e;
+    const left = min(a.x, b.x), right = max(a.x, b.x), low = min(a.y, b.y), high = max(a.y, b.y);
+    if (!circle) return {
+        left,
+        right,
+        low,
+        high
+    };
+    if (abs(m) < n) {
+        const q = n * n - m * m, d = 2n * q;
+        const x = (a.x + b.x) * q + 2n * m * n * e.dy, y = (a.y + b.y) * q - 2n * m * n * e.dx;
+        const sx = m * e.dy, sy = -m * e.dx, h = 2n * n;
+        return {
+            left: max(min(left, floorQuotient(x, d)), left + floorQuotient(min(0n, sx), h)),
+            right: min(max(right, -floorQuotient(-x, d)), right - floorQuotient(min(0n, -sx), h)),
+            low: max(min(low, floorQuotient(y, d)), low + floorQuotient(min(0n, sy), h)),
+            high: min(max(high, -floorQuotient(-y, d)), high - floorQuotient(min(0n, -sy), h))
+        };
+    }
+    const { x, y, w, rr } = circle, r = floorRoot(rr) + 1n;
+    return {
+        left: floorQuotient(x - r, w),
+        right: -floorQuotient(-x - r, w),
+        low: floorQuotient(y - r, w),
+        high: -floorQuotient(-y - r, w)
+    };
+}
+function buildAuditTree(rows) {
+    if (rows.length === 1) return rows[0];
+    let { left, right, low, high } = rows[0], size = 0;
+    for (const r of rows){
+        left = min(left, r.left);
+        right = max(right, r.right);
+        low = min(low, r.low);
+        high = max(high, r.high);
+        size += r.size;
+    }
+    const x = right - left >= high - low;
+    rows.sort((a, b)=>sign(x ? a.left + a.right - b.left - b.right : a.low + a.high - b.low - b.high));
+    const k = rows.length >>> 1;
+    return {
+        left,
+        right,
+        low,
+        high,
+        size,
+        children: [
+            buildAuditTree(rows.slice(0, k)),
+            buildAuditTree(rows.slice(k))
+        ]
+    };
+}
+function indexedAudit(all, cuts, visit, locate, junction) {
+    const groups = new Map(), copyOf = new Map();
+    let equivalentPairs = 0, separatedPairs = 0;
+    for (const [id, e] of all.entries()){
+        const { a, b, m, n, trim } = e;
+        const flip = a.x > b.x || a.x === b.x && a.y > b.y;
+        const [p, q] = flip ? [
+            b,
+            a
+        ] : [
+            a,
+            b
+        ];
+        const data = [
+            p.x,
+            p.y,
+            q.x,
+            q.y,
+            flip ? -m : m,
+            n
+        ];
+        if (trim) data.push(flip ? trim.toPhase : trim.fromPhase, flip ? trim.fromPhase : trim.toPhase);
+        const key = data.join('/');
+        const group = groups.get(key);
+        if (group) {
+            const set = cuts[group.id];
+            if (set.size !== 2 || [
+                ...cuts[id]
+            ].some((point)=>!set.has(point))) reject('inconsistent duplicate endpoints', 'validation_failed');
+            equivalentPairs += group.size++;
+            copyOf.set(id, group.id);
+        } else groups.set(key, {
+            ...auditBox(e),
+            id,
+            size: 1
+        });
+    }
+    function cross(a, b) {
+        if (a.right < b.left || b.right < a.left || a.high < b.low || b.high < a.low) {
+            separatedPairs += a.size * b.size;
+            return;
+        }
+        if ('children' in a && (!('children' in b) || a.size >= b.size)) {
+            cross(a.children[0], b);
+            cross(a.children[1], b);
+        } else if ('children' in b) {
+            cross(a, b.children[0]);
+            cross(a, b.children[1]);
+        } else if ('id' in a) {
+            visit(a.id, b.id);
+            equivalentPairs += a.size * b.size - 1;
+        } else reject('invalid audit partition', 'validation_failed');
+    }
+    function diagonal(a) {
+        if ('children' in a) {
+            const [l, r] = a.children;
+            diagonal(l);
+            diagonal(r);
+            cross(l, r);
+        }
+    }
+    function classes(rows, order) {
+        rows.sort(order);
+        let previous = 0, crossPairs = 0;
+        for(let i = 0; i < rows.length;){
+            let j = i + 1;
+            while(j < rows.length && !order(rows[i], rows[j]))j++;
+            const bucket = rows.slice(i, j);
+            let group;
+            if (bucket.length > directAuditLimit && bucket.every((r)=>all[r.id].trim)) {
+                const tips = bucket.flatMap((r)=>{
+                    const t = all[r.id].trim;
+                    return [
+                        t.start,
+                        t.end
+                    ];
+                }).sort((a, b)=>auditCompare(X(a), X(b)));
+                const rank = new Map();
+                let value = 0n;
+                for (const [k, p] of tips.entries()){
+                    if (k && auditCompare(X(tips[k - 1]), X(p))) value++;
+                    rank.set(p, value);
+                }
+                group = buildAuditTree(bucket.map(({ id, size })=>{
+                    const t = all[id].trim, a = rank.get(t.start), b = rank.get(t.end);
+                    return {
+                        id,
+                        size,
+                        left: min(a, b),
+                        right: max(a, b),
+                        low: 0n,
+                        high: 0n
+                    };
+                }));
+            } else group = buildAuditTree(bucket);
+            crossPairs += previous * group.size;
+            previous += group.size;
+            diagonal(group);
+            i = j;
+        }
+        return crossPairs;
+    }
+    function split(rows, y) {
+        const lo = y ? 'low' : 'left', hi = y ? 'high' : 'right';
+        rows.sort((a, b)=>auditSign(a[lo] - b[lo]));
+        const chunks = [];
+        let end, previous = 0, weight = 0;
+        for (const r of rows){
+            if (end === undefined || end < r[lo]) {
+                chunks.push([]);
+                previous += weight;
+                weight = 0;
+                end = r[hi];
+            }
+            if (end < r[hi]) end = r[hi];
+            separatedPairs += previous * r.size;
+            weight += r.size;
+            chunks.at(-1).push(r);
+        }
+        return chunks;
+    }
+    const rows = [
+        ...groups.values()
+    ];
+    const chunks = rows.length > directAuditLimit ? split(rows, false).flatMap((chunk)=>chunk.length > directAuditLimit ? split(chunk, true) : [
+            chunk
+        ]) : [
+        rows
+    ];
+    for (const leaves of chunks){
+        if (leaves.length < 2) continue;
+        const disks = leaves.filter((r)=>all[r.id].circle);
+        const lines = leaves.filter((r)=>!all[r.id].circle);
+        function radiusOrder(a, b) {
+            const p = all[a.id].circle, q = all[b.id].circle;
+            return auditSign(p.rr * q.w * q.w - q.rr * p.w * p.w);
+        }
+        function nestedSupports() {
+            disks.sort(radiusOrder);
+            for(let i = 1; i < disks.length; i++){
+                const p = all[disks[i - 1].id].circle, q = all[disks[i].id].circle;
+                const x = p.x * q.w - q.x * p.w, y = p.y * q.w - q.y * p.w;
+                const a = p.rr * q.w * q.w, b = q.rr * p.w * p.w;
+                if (!x && !y && a === b) continue;
+                const d = x * x + y * y, t = b - a - d;
+                if (t <= 0n || t * t <= 4n * a * d) return false;
+            }
+            return true;
+        }
+        function pencil() {
+            if (disks.length <= directAuditLimit) return;
+            const support = (r)=>all[r.id].circle;
+            function difference(a, b) {
+                const p = support(a), q = support(b);
+                return [
+                    p.x * q.w - q.x * p.w,
+                    p.y * q.w - q.y * p.w,
+                    p.c * q.w - q.c * p.w
+                ];
+            }
+            for (const pos of [
+                0,
+                disks.length >> 1,
+                disks.length - 1
+            ]){
+                const a = disks[pos];
+                let b;
+                for(let j = 1; j < disks.length; j++){
+                    const candidate = disks[(pos + j) % disks.length];
+                    const [x, y] = difference(a, candidate);
+                    if (x || y) {
+                        b = candidate;
+                        break;
+                    }
+                }
+                if (!b) return;
+                const [x, y, z] = difference(a, b);
+                const members = [], rest = [];
+                for (const row of disks){
+                    const [u, v, t] = difference(a, row);
+                    if (x * v === y * u && x * t === z * u && y * t === z * v) members.push(row);
+                    else rest.push(row);
+                }
+                if (members.length <= directAuditLimit || members.length * 2 < disks.length) continue;
+                const roots = visit(a.id, b.id);
+                if (!roots) reject('coincident pencil seeds', 'validation_failed');
+                function order(l, r) {
+                    const [u, v] = difference(l, r);
+                    return auditSign(x ? u : v);
+                }
+                const firstOwner = members.find((r)=>all[r.id].trim);
+                const fullOrder = firstOwner && members.some((r)=>all[r.id].trim && order(r, firstOwner));
+                for (const p of roots){
+                    const base = members.filter((r)=>auditCovers(all[r.id], p));
+                    if (!base.some((r)=>order(r, base[0]))) {
+                        if (fullOrder) {
+                            for (const r of base)if (all[r.id].trim) auditActive(all[r.id], p);
+                        }
+                        continue;
+                    }
+                    const incident = base.filter((r)=>auditActive(all[r.id], p));
+                    if (!incident.some((r)=>order(r, incident[0]))) continue;
+                    const id = locate(p);
+                    for (const r of incident)cuts[r.id].add(id);
+                }
+                const between = classes(members, order);
+                equivalentPairs += between - 1;
+                if (rest.length) {
+                    const other = buildAuditTree(rest);
+                    diagonal(other);
+                    cross(buildAuditTree(members), other);
+                }
+                return {
+                    members,
+                    rest,
+                    pole: roots.length === 1 ? roots[0] : undefined
+                };
+            }
+        }
+        const nested = disks.length > 0 && nestedSupports();
+        const family = disks.length && !nested ? pencil() : undefined;
+        if (disks.length && !family) {
+            if (nested) {
+                const between = classes(disks, radiusOrder);
+                separatedPairs += between;
+            } else diagonal(buildAuditTree(disks));
+        }
+        if (lines.length) {
+            const { dx, dy } = all[lines[0].id];
+            if (lines.every((r)=>dx * all[r.id].dy === dy * all[r.id].dx)) {
+                const between = classes(lines, (a, b)=>{
+                    const p = all[a.id].a, q = all[b.id].a;
+                    return auditSign(dx * (p.y - q.y) - dy * (p.x - q.x));
+                });
+                separatedPairs += between;
+            } else if (lines.length > directAuditLimit) {
+                const p = junction(lines);
+                const fan = [], other = [];
+                for (const r of lines){
+                    const s = all[r.id];
+                    const on = p && !auditRadical((p.x - p.w * s.a.x) * s.dy - (p.y - p.w * s.a.y) * s.dx, p.u * s.dy - p.v * s.dx, p.r) && auditCovers(s, p);
+                    (on ? fan : other).push(r);
+                }
+                const first = fan.length > directAuditLimit ? all[fan[0].id] : undefined;
+                const second = first && fan.find((r)=>first.dx * all[r.id].dy !== first.dy * all[r.id].dx);
+                if (p && second) {
+                    visit(fan[0].id, second.id);
+                    const point = locate(p);
+                    for (const r of fan)cuts[r.id].add(point);
+                    const reduced = classes(fan, (a, b)=>{
+                        const u = all[a.id], v = all[b.id];
+                        const forward = (s)=>s.dx > 0n || !s.dx && s.dy > 0n;
+                        return auditSign((u.dx * v.dy - u.dy * v.dx) * (forward(u) === forward(v) ? 1n : -1n));
+                    });
+                    equivalentPairs += reduced - 1;
+                    if (other.length) {
+                        const rest = buildAuditTree(other);
+                        diagonal(rest);
+                        cross(buildAuditTree(fan), rest);
+                    }
+                } else {
+                    const oriented = lines.map(({ id, size })=>{
+                        const { a, b } = all[id];
+                        const u = dx * a.x + dy * a.y, v = dx * b.x + dy * b.y;
+                        const l = dx * a.y - dy * a.x, h = dx * b.y - dy * b.x;
+                        return {
+                            id,
+                            size,
+                            left: min(u, v),
+                            right: max(u, v),
+                            low: min(l, h),
+                            high: max(l, h)
+                        };
+                    });
+                    diagonal(buildAuditTree(oriented));
+                }
+            } else diagonal(buildAuditTree(lines));
+            const pole = family?.pole;
+            if (family && pole && !pole.r && lines.length > directAuditLimit) {
+                if (family.rest.length) cross(buildAuditTree(lines), buildAuditTree(family.rest));
+                const normal = (r)=>{
+                    const c = all[r.id].circle;
+                    return {
+                        x: c.x * pole.w - pole.x * c.w,
+                        y: c.y * pole.w - pole.y * c.w
+                    };
+                };
+                const ref = normal(family.members[0]);
+                for (const side of [
+                    1n,
+                    -1n
+                ]){
+                    const rings = family.members.filter((r)=>{
+                        const { x, y } = normal(r);
+                        return (x * ref.x + y * ref.y) * side > 0n;
+                    });
+                    if (!rings.length) continue;
+                    const rest = [];
+                    let reduced = 0;
+                    for (const r of lines){
+                        const { a, b, dx, dy } = all[r.id];
+                        const atPole = (p)=>p.x * pole.w === pole.x && p.y * pole.w === pole.y;
+                        const dot = (dx * ref.x + dy * ref.y) * side;
+                        if (atPole(a) && dot <= 0n || atPole(b) && dot >= 0n) reduced += r.size;
+                        else rest.push(r);
+                    }
+                    if (reduced) {
+                        const id = locate(pole);
+                        for (const r of rings){
+                            equivalentPairs += reduced * r.size;
+                            if (auditActive(all[r.id], pole)) cuts[r.id].add(id);
+                        }
+                    }
+                    if (rest.length) cross(buildAuditTree(rest), buildAuditTree(rings));
+                }
+            } else if (disks.length) cross(buildAuditTree(lines), buildAuditTree(disks));
+        }
+    }
+    for (const [i, j] of copyOf)cuts[i] = cuts[j];
+    return {
+        method: 'indexed-pairs',
+        separatedPairs,
+        equivalentPairs
+    };
+}
+function motionRange(p, r, bits) {
+    if (p.w <= 0n || p.u || p.v || p.r) reject('invalid moving proxy', 'validation_failed');
+    const scale = 1n << BigInt(bits - 3), den = p.w * scale, pad = r * p.w;
+    const x = p.x * scale, y = p.y * scale;
+    const down = (n)=>n >= 0n ? n / den : (n - den + 1n) / den;
+    return {
+        left: -down(pad - x),
+        right: down(x + pad),
+        low: -down(pad - y),
+        high: down(y + pad)
+    };
+}
+const motionUnit = 1n << 192n;
+function motionDiameters(index, all) {
+    const table = new Map();
+    function combine(l, r) {
+        return {
+            a0: min(l.a0, r.a0),
+            a1: max(l.a1, r.a1),
+            b0: min(l.b0, r.b0),
+            b1: max(l.b1, r.b1),
+            c0: min(l.c0, r.c0),
+            c1: max(l.c1, r.c1)
+        };
+    }
+    function collect(node) {
+        let bounds;
+        if ('children' in node) {
+            const a = collect(node.children[0]), b = collect(node.children[1]);
+            if (!a || !b) return;
+            bounds = {
+                x: combine(a.x, b.x),
+                y: combine(a.y, b.y)
+            };
+        } else {
+            const circle = all[node.id].circle;
+            if (!circle) return;
+            const { x, y, w, rr } = circle;
+            const squared = rr * motionUnit * motionUnit;
+            const lo = floorRoot(squared), hi = lo * lo === squared ? lo : lo + 1n;
+            const floor = (v)=>floorQuotient(v, w);
+            const ceil = (v)=>-floor(-v);
+            const axis = (u, v)=>({
+                    a0: floor(u - hi),
+                    a1: ceil(u - lo),
+                    b0: floor(u + lo),
+                    b1: ceil(u + hi),
+                    c0: floor(v),
+                    c1: ceil(v)
+                });
+            const X = x * motionUnit, Y = y * motionUnit;
+            bounds = {
+                x: axis(X, Y),
+                y: axis(Y, X)
+            };
+        }
+        table.set(node, bounds);
+        return bounds;
+    }
+    collect(index);
+    return table;
+}
+function motionCap(p, s, bits) {
+    const R = abs(s.dx) / 2n, S = 1n << BigInt(bits - 3);
+    const x = p.x - (s.a.x + s.b.x) / 2n * p.w, y = p.y - s.a.y * p.w;
+    const den = 2n * S * S * p.w;
+    const dx = 2n * S * abs(y) + R * p.w, dy = 2n * S * abs(x) + R * p.w;
+    const u = 2n * S * S * p.x, v = 2n * S * S * p.y;
+    const down = (n)=>floorQuotient(n * motionUnit, den);
+    return {
+        left: down(u - dx),
+        right: -down(-u - dx),
+        low: down(v - dy),
+        high: -down(-v - dy)
+    };
+}
+function meetsDiameter(d, l, h, u, v) {
+    if (h < d.a0 || l > d.b1) return false;
+    const far = max(v - d.c0, d.c1 - u), near = max(0n, max(u - d.c1, d.c0 - v));
+    return (h - d.a0) * (d.b1 - l) >= near * near && max(0n, l - d.a1) * max(0n, d.b0 - h) <= far * far;
+}
+function auditPole(s) {
+    return {
+        x: (s.a.x + s.b.x) / 2n,
+        y: s.a.y,
+        r: abs(s.dx) / 2n,
+        mask: 15
+    };
+}
+function sharedPoles(a, b) {
+    let mask = a.mask & b.mask;
+    if (a.y !== b.y) mask &= 12;
+    if (a.x !== b.x) mask &= 3;
+    if (mask & 1 && a.x - a.r !== b.x - b.r) mask &= 14;
+    if (mask & 2 && a.x + a.r !== b.x + b.r) mask &= 13;
+    if (mask & 4 && a.y - a.r !== b.y - b.r) mask &= 11;
+    if (mask & 8 && a.y + a.r !== b.y + b.r) mask &= 7;
+    return mask;
+}
+function sweepPoles(index, all) {
+    const table = new Map();
+    const owners = new Map();
+    let occupied;
+    for (const s of all)if (s.trim) {
+        const { owner } = s.trim;
+        if (occupied !== undefined && occupied !== owner.occupied) return table;
+        occupied = owner.occupied;
+        const { x, y, r } = auditPole(s);
+        const key = x.toString(16) + ',' + y.toString(16) + ',' + r.toString(16);
+        const prior = owners.get(key);
+        if (prior && prior !== owner) return table;
+        owners.set(key, owner);
+    }
+    function collect(node) {
+        let pole;
+        if ('children' in node) {
+            const a = collect(node.children[0]), b = collect(node.children[1]);
+            if (!a || !b) return;
+            const mask = sharedPoles(a, b);
+            if (!mask) return;
+            pole = {
+                ...a,
+                mask
+            };
+        } else {
+            const s = all[node.id];
+            if (!s.trim) return;
+            pole = auditPole(s);
+        }
+        table.set(node, pole);
+        return pole;
+    }
+    collect(index);
+    return table;
+}
+function safePoles(s, list) {
+    const pole = auditPole(s), { x, r } = pole;
+    const value = (a)=>({
+            a,
+            b: 0n,
+            r: 0n,
+            w: 1n
+        });
+    const west = value(x - r), east = value(x + r), middle = value(x);
+    for (const tip of list){
+        const bound = s.trim.owner.motionBounds(tip);
+        if (!bound) continue;
+        const contains = (v)=>auditCompare(bound.low, v) <= 0 && auditCompare(bound.high, v) >= 0;
+        if (pole.mask & 1 && contains(west)) pole.mask &= 14;
+        if (pole.mask & 2 && contains(east)) pole.mask &= 13;
+        if (pole.mask & 12 && contains(middle)) pole.mask &= 3;
+        if (!pole.mask) break;
+    }
+    return pole;
+}
+function checkSweepTips(all) {
+    const halves = new Map(), rows = [];
+    const windows = new Map();
+    for (const [id, s] of all.entries()){
+        const t = s.trim;
+        if (t) {
+            const key = 2 * t.owner.group + Number(auditSign(s.dx) === auditSign(s.m));
+            let h = halves.get(key);
+            if (!h) {
+                h = {
+                    s,
+                    tips: new Map()
+                };
+                halves.set(key, h);
+                rows.push({
+                    ...auditBox(s),
+                    id,
+                    size: 1
+                });
+            }
+            h.tips.set(t.start, t.fromPhase);
+            h.tips.set(t.end, t.toPhase);
+            if (t.owner.occupied) {
+                let w = windows.get(h.s);
+                if (!w) {
+                    w = {
+                        starts: [],
+                        ends: []
+                    };
+                    windows.set(h.s, w);
+                }
+                const forward = auditCmp(t.start, t.end) < 0;
+                const a = forward ? t.start : t.end, b = forward ? t.end : t.start;
+                w.starts.push(t.owner.motionBounds(a)?.low ?? X(a));
+                w.ends.push(t.owner.motionBounds(b)?.high ?? X(b));
+            }
+        }
+    }
+    let tipTests = 0;
+    if (!halves.size) return tipTests;
+    const fixed = new Set();
+    for (const [id, s] of all.entries())if (!s.trim) {
+        const { a, b, m, n } = s;
+        const reverse = a.x > b.x || a.x === b.x && a.y > b.y;
+        const key = (reverse ? [
+            b.x,
+            b.y,
+            a.x,
+            a.y,
+            -m,
+            n
+        ] : [
+            a.x,
+            a.y,
+            b.x,
+            b.y,
+            m,
+            n
+        ]).join(':');
+        if (fixed.has(key)) continue;
+        fixed.add(key);
+        rows.push({
+            ...auditBox(s),
+            id,
+            size: 1
+        });
+    }
+    rows.sort((a, b)=>auditSign(a.low + a.high - b.low - b.high) || auditSign(a.left + a.right - b.left - b.right));
+    const rounds = rows.filter((row)=>all[row.id].circle);
+    const lines = rows.filter((row)=>!all[row.id].circle);
+    const index = buildAuditTree(rounds);
+    const segments = lines.length ? buildAuditTree(lines) : undefined;
+    const bands = new Map();
+    function collect(node) {
+        let band;
+        if ('children' in node) {
+            const a = collect(node.children[0]), b = collect(node.children[1]);
+            if (!a || !b || a.x !== b.x || a.y !== b.y) return;
+            band = {
+                x: a.x,
+                y: a.y,
+                lo: min(a.lo, b.lo),
+                hi: max(a.hi, b.hi)
+            };
+        } else {
+            const { a, b, dx, dy, m, n, trim } = all[node.id];
+            if (trim) return;
+            const d = directionDivisor(dx, dy), x = -dy / d, y = dx / d;
+            const h = (x * a.x + y * a.y) * motionUnit;
+            if (h !== (x * b.x + y * b.y) * motionUnit) return;
+            const offset = m * (x * dy - y * dx) * motionUnit;
+            band = {
+                x,
+                y,
+                lo: h + floorQuotient(min(0n, offset), 2n * n),
+                hi: h - floorQuotient(min(0n, -offset), 2n * n)
+            };
+        }
+        bands.set(node, band);
+        return band;
+    }
+    if (segments) collect(segments);
+    if (rounds.length > halves.size) collect(index);
+    const diameters = motionDiameters(index, all);
+    const poles = sweepPoles(index, all);
+    for (const { starts, ends } of windows.values()){
+        starts.sort(auditCompare);
+        ends.sort(auditCompare);
+    }
+    function countBefore(values, x, inclusive) {
+        let a = 0, b = values.length;
+        while(a < b){
+            const k = a + b >>> 1;
+            const d = auditCompare(values[k], x);
+            if (d < 0 || inclusive && !d) a = k + 1;
+            else b = k;
+        }
+        return a;
+    }
+    for (const { s, tips } of halves.values()){
+        const owner = s.trim.owner, list = [
+            ...tips.keys()
+        ].sort(auditCmp);
+        const west = 884279719003555n * 36n << 1074n;
+        const rank = (p)=>abs(tips.get(p) - west);
+        for(let i = 1; i < list.length; i++){
+            const a = list[i - 1], b = list[i];
+            if (owner.order(a, b, auditCompare) >= 0 || rank(a) >= rank(b) || auditCompare(X(a), X(b)) >= 0) reject('unordered sweep tips', 'validation_failed');
+        }
+        const safe = safePoles(s, list);
+        const checked = new Set();
+        function search(node, box, cap) {
+            if (node.left > box.right || node.right < box.left || node.low > box.high || node.high < box.low) return;
+            if (checked.has(node)) return;
+            const pole = poles.get(node);
+            if (pole && sharedPoles(safe, pole)) return;
+            const band = bands.get(node);
+            if (band) {
+                const { x, y, lo, hi } = band;
+                const u = x * cap.left, v = x * cap.right, w = y * cap.low, z = y * cap.high;
+                if (max(u, v) + max(w, z) < lo || min(u, v) + min(w, z) > hi) return;
+            }
+            const d = diameters.get(node);
+            if (d && (!meetsDiameter(d.x, cap.left, cap.right, cap.low, cap.high) || !meetsDiameter(d.y, cap.low, cap.high, cap.left, cap.right))) return;
+            if ('children' in node) {
+                const [a, b] = node.children;
+                search(a, box, cap);
+                search(b, box, cap);
+                if (checked.has(a) && checked.has(b)) checked.add(node);
+                return;
+            }
+            const other = all[node.id];
+            checked.add(node);
+            if (other.trim?.owner === owner) return;
+            tipTests++;
+            for (const p of branchContact(s, other) ?? [
+                at(other.a),
+                at(other.b)
+            ]){
+                if (!auditCovers(s, p) || !other.trim && !auditCovers(other, p)) continue;
+                if (owner.occupied && other.trim) {
+                    const w = windows.get(other);
+                    if (!w) reject('missing angular window', 'validation_failed');
+                    if (!auditCovers(other, p)) continue;
+                    const x = X(p);
+                    const depth = countBefore(w.starts, x, true) - countBefore(w.ends, x, false);
+                    if (depth < 0) reject('negative angular coverage', 'validation_failed');
+                    if (!depth) continue;
+                }
+                let l = 0, r = list.length;
+                while(l < r){
+                    const m = l + r >>> 1;
+                    if (owner.order(list[m], p, auditCompare) < 0) l = m + 1;
+                    else r = m;
+                }
+                const a = list[l - 1], b = list[l], x = X(p);
+                if (a && auditCompare(owner.motionBounds(a)?.high ?? X(a), x) >= 0) reject('angular predecessor crossed contact', 'validation_failed');
+                if (b) {
+                    const bound = owner.motionBounds(b);
+                    if (bound ? auditCompare(bound.low, x) <= 0 : auditCompare(X(b), x) < 0) reject('angular successor crossed contact', 'validation_failed');
+                }
+            }
+        }
+        for (const p of list){
+            const bits = owner.motionBounds(p)?.bits;
+            if (bits !== owner.proxyBits(p)) reject('angular motion precision mismatch', 'validation_failed');
+            if (bits) {
+                const box = motionRange(p, abs(s.dx) / 2n, bits), cap = motionCap(p, s, bits);
+                search(index, box, cap);
+                if (segments) search(segments, box, cap);
+            }
+        }
+    }
+    return tipTests;
+}
+function recoverSweepCuts(all, points, edges, cuts) {
+    const bySource = new Map();
+    for (const [i, s] of all.entries()){
+        const list = bySource.get(s.ring);
+        if (list) list.push(i);
+        else bySource.set(s.ring, [
+            i
+        ]);
+    }
+    for (const { from, to, uses } of edges)for (const use of uses){
+        const [a, b] = use.reverse ? [
+            to,
+            from
+        ] : [
+            from,
+            to
+        ];
+        const p = points[a], q = points[b];
+        if (!p || !q) reject('unknown sweep vertex', 'validation_failed');
+        let selected;
+        for (const i of bySource.get(use.source) ?? []){
+            const s = all[i];
+            if ((s.disk ? s.index : undefined) !== use.half || !onSweepSource(s, p) || !onSweepSource(s, q)) continue;
+            const t = position(s, p), u = position(s, q);
+            if (auditCompare(t, u) >= 0) continue;
+            if (s.trim && (auditCompare(t, position(s, s.trim.start)) < 0 || auditCompare(u, position(s, s.trim.end)) > 0)) continue;
+            if (selected !== undefined) reject('ambiguous sweep use', 'validation_failed');
+            selected = i;
+        }
+        if (selected === undefined) reject('off-source sweep use', 'validation_failed');
+        cuts[selected].add(a).add(b);
+    }
+}
+function checkCutWitnesses(state, atoms, sweep) {
+    function visit(id, i) {
+        const prior = state[id];
+        if (prior < 0) return;
+        if (!prior) {
+            state[id] = i + 1;
+            return;
+        }
+        const s = atoms[i].source, t = atoms[prior - 1].source;
+        const a = s.circle, b = t.circle;
+        if (a && b ? a.x * b.w !== b.x * a.w || a.y * b.w !== b.y * a.w : a || b || s.dx * t.dy !== s.dy * t.dx) state[id] = -1;
+    }
+    for (const [i, atom] of atoms.entries()){
+        visit(atom.a, i);
+        visit(atom.b, i);
+    }
+    for (const mark of state)if (mark !== -1) reject(sweep ? 'unjustified sweep vertex' : 'unjustified contact vertex', 'validation_failed');
+}
+function auditAttempt(all, points, edges, unique, attempt, uses) {
+    try {
+        return auditContacts(all, points, edges, unique, attempt.replay);
+    } catch (error) {
+        const d = error instanceof KJValidationError ? error.details : null;
+        if (!attempt.replay && d && typeof d === 'object' && 'code' in d && d.code === 'validation_failed' && 'reason' in d && typeof d.reason === 'string' && [
+            'missing network contact',
+            'unexpected network interval',
+            'unresolved contact in open slab',
+            'unsplit vertical crossing',
+            'unsplit endpoint contact',
+            'unsplit interior contact',
+            'unsplit vertical interval',
+            'unrepresented extremum contact',
+            'duplicate vertical interval',
+            'overlapping atomic branches'
+        ].includes(d.reason)) {
+            attempt.failure = error;
+            attempt.uses = uses;
+        }
+        throw error;
+    }
+}
+function auditContacts(all, points, edges, unique, replay = false) {
+    for(let i = 1; i < points.length; i++)if (auditCmp(points[i - 1], points[i]) >= 0) reject('unordered network vertices', 'validation_failed');
+    function locate(p) {
+        let lo = 0, hi = points.length;
+        while(lo < hi){
+            const mid = lo + hi >>> 1;
+            if (auditCmp(points[mid], p) < 0) lo = mid + 1;
+            else hi = mid;
+        }
+        if (lo === points.length || auditCmp(points[lo], p)) reject('missing network contact', 'validation_failed');
+        return lo;
+    }
+    const tips = all.map((e)=>e.trim ? [
+            e.trim.start,
+            e.trim.end
+        ] : [
+            at(e.a),
+            at(e.b)
+        ]);
+    const fresh = ()=>tips.map((pair)=>new Set(pair.map(locate)));
+    let cuts = fresh();
+    const witnesses = new Int32Array(points.length);
+    for (const endpoints of cuts)for (const id of endpoints)witnesses[id] = -1;
+    let pairs = 0;
+    const switchToSweep = Symbol('dense contact product');
+    const switchAt = Math.min(contactPairBudget, Math.max(8192, all.length * 32));
+    function visit(i, j) {
+        const e = all[i], f = all[j];
+        if (pairs >= switchAt) throw switchToSweep;
+        pairs++;
+        const roots = intersections(e, f);
+        for (const p of roots ?? [
+            ...tips[i],
+            ...tips[j]
+        ]){
+            const onE = auditCovers(e, p), onF = auditCovers(f, p);
+            if (!onE || !onF) {
+                if (roots && e.trim && f.trim) {
+                    if (onE) auditActive(e, p);
+                    if (onF) auditActive(f, p);
+                }
+                continue;
+            }
+            const onFirst = auditActive(e, p), onSecond = auditActive(f, p);
+            if (!onFirst || !onSecond) continue;
+            const id = locate(p);
+            cuts[i].add(id);
+            cuts[j].add(id);
+        }
+        return roots;
+    }
+    let hints;
+    function junction(lines) {
+        if (!hints) {
+            const degree = new Uint32Array(points.length), vertices = new Map();
+            for (const { from, to } of edges){
+                degree[from] = degree[from] + 1;
+                degree[to] = degree[to] + 1;
+            }
+            for (const { from, to, uses } of edges){
+                const id = degree[from] >= degree[to] ? from : to;
+                for (const { source } of uses){
+                    const old = vertices.get(source);
+                    if (old === undefined || degree[id] > degree[old]) vertices.set(source, id);
+                }
+            }
+            hints = {
+                degree,
+                vertices
+            };
+        }
+        const { degree, vertices } = hints;
+        let best;
+        for (const row of lines){
+            const id = vertices.get(all[row.id].ring);
+            if (id !== undefined && (best === undefined || degree[id] > degree[best])) best = id;
+        }
+        return best === undefined ? undefined : points[best];
+    }
+    let indexed;
+    let sweepTips;
+    try {
+        if (replay) throw switchToSweep;
+        if (all.length > directAuditLimit) indexed = indexedAudit(all, cuts, visit, locate, junction);
+        else for(let i = 1; i < all.length; i++)for(let j = 0; j < i; j++)visit(i, j);
+        if (pairs + (indexed?.equivalentPairs ?? 0) + (indexed?.separatedPairs ?? 0) !== all.length * (all.length - 1) / 2) reject('incomplete contact partition', 'validation_failed');
+    } catch (error) {
+        if (error !== switchToSweep) throw error;
+        cuts = fresh();
+        sweepTips = checkSweepTips(all);
+        recoverSweepCuts(all, points, edges, cuts);
+    }
+    const size = points.length;
+    const expected = new Map();
+    function key(ring, half, a, b) {
+        if (!Number.isSafeInteger(ring) || ring < 0 || half !== undefined && half !== 0 && half !== 1 || !Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0 || a >= size || b >= size) reject('unexpected network interval', 'validation_failed');
+        const id = ((ring * 3 + (half === undefined ? 0 : half + 1)) * size + a) * size + b;
+        return Number.isSafeInteger(id) ? id : [
+            ring,
+            half,
+            a,
+            b
+        ].join(':');
+    }
+    for (const [i, e] of all.entries()){
+        const ordered = Array.from(cuts[i], (id)=>({
+                id,
+                t: position(e, points[id])
+            })).sort((a, b)=>auditCompare(a.t, b.t));
+        for(let j = 1; j < ordered.length; j++){
+            const a = ordered[j - 1], b = ordered[j];
+            const token = key(e.ring, e.disk ? e.index : undefined, a.id, b.id);
+            if (auditCompare(a.t, b.t) >= 0 || expected.has(token)) reject('ambiguous network interval', 'validation_failed');
+            expected.set(token, chordKey({
+                source: e,
+                a: a.id,
+                b: b.id
+            }));
+        }
+    }
+    const uses = expected.size;
+    const seen = new Set();
+    for (const { from, to, uses: list } of edges){
+        let support;
+        for (const { source, reverse, half } of list){
+            const token = key(source, half, reverse ? to : from, reverse ? from : to);
+            const found = expected.get(token);
+            if (found === undefined || support !== undefined && support !== found) reject('unexpected network interval', 'validation_failed');
+            support = found;
+            expected.delete(token);
+        }
+        const lo = Math.min(from, to), hi = Math.max(from, to);
+        const span = support === 'line' && size <= 2 ** 26 ? lo * size + hi : [
+            lo,
+            hi,
+            support
+        ].join(':');
+        if (support === undefined || seen.has(span)) reject('unmerged network interval', 'validation_failed');
+        seen.add(span);
+    }
+    if (expected.size) reject('missing network interval', 'validation_failed');
+    checkEdgeBinding(unique, edges);
+    checkCutWitnesses(witnesses, unique, sweepTips !== undefined);
+    if (sweepTips !== undefined) return {
+        method: 'atom-sweep',
+        spans: all.length,
+        pairs,
+        uses,
+        tipTests: sweepTips,
+        ...checkSweep(points, unique, position)
+    };
+    checkSweepTips(all);
+    checkSweep(points, unique, position);
+    return {
+        ...indexed ?? {
+            method: 'all-pairs'
+        },
+        spans: all.length,
+        pairs,
+        uses
+    };
+}
+function checkEdgeBinding(unique, edges) {
+    if (unique.length !== edges.length) reject('edge binding count', 'validation_failed');
+    for (const [i, e] of unique.entries()){
+        const { from, to, uses: list } = edges[i], s = e.source;
+        if (from !== e.a || to !== e.b || !list.some((u)=>!u.reverse && u.source === s.ring && u.half === (s.disk ? s.index : undefined))) reject('edge binding mismatch', 'validation_failed');
+    }
 }
 export async function constructNetwork(curves, options) {
+    return (await buildNetwork(curves, options, false)).network;
+}
+export async function constructAuditedNetwork(curves, options) {
+    deepFreeze(curves);
+    const { network, audit, embedding } = await buildNetwork(curves, options, true);
+    if (!audit || !embedding) reject('missing network contact audit', 'validation_failed');
+    return Object.freeze({
+        network,
+        audit: Object.freeze(audit),
+        embedding
+    });
+}
+export async function constructSlabNetwork(curves, options, slabs) {
+    deepFreeze(curves);
+    const { network, audit, embedding } = await buildNetwork(curves, options, true, slabs);
+    if (!audit || !embedding) reject('missing joined contact audit', 'validation_failed');
+    return network;
+}
+async function buildNetwork(curves, options, audited, slabs) {
+    if (!options || typeof options !== 'object' || Array.isArray(options)) reject('invalid network options');
+    const { maxContactBranches, contactRecovery, ...policy } = options;
+    if (contactRecovery === 'grid') {
+        try {
+            return await buildNetwork(curves, {
+                ...policy,
+                maxContactBranches,
+                contactRecovery: 'adjacent'
+            }, audited, slabs);
+        } catch (error) {
+            if (!exhaustedContact(error)) throw error;
+        }
+        return await buildTrial(curves, policy, true, {
+            grid: true,
+            narrowDyadic: true,
+            batch: true,
+            repair: false,
+            choices: [],
+            depth: 0,
+            coupled: false,
+            participants: new Set(),
+            released: new Map()
+        }, slabs);
+    }
+    const adjacent = contactRecovery === 'adjacent';
+    if (adjacent ? (policy.angularContacts ?? 'support') !== 'support' || (policy.angularWitness ?? 'dyadic') !== 'dyadic' : contactRecovery !== undefined && (contactRecovery !== 'ranked' || policy.angularContacts !== 'occupied' || policy.angularWitness !== 'compact')) reject('invalid contactRecovery');
+    if (maxContactBranches !== undefined && maxContactBranches !== 'all' && (!Number.isSafeInteger(maxContactBranches) || maxContactBranches < 1)) reject('invalid maxContactBranches');
+    const plan = {
+        adjacent,
+        batch: true,
+        repair: false,
+        choices: [],
+        depth: 0,
+        coupled: false,
+        participants: new Set(),
+        released: new Map()
+    };
+    const budget = maxContactBranches ?? Math.min(64, Math.max(1, Math.floor(arrangementSpanLimit / Math.max(1, curves.length))));
+    let remaining = budget;
+    for(;;){
+        plan.depth = 0;
+        try {
+            return await buildTrial(curves, policy, audited, plan, slabs);
+        } catch (error) {
+            if (error instanceof RetryDyadicOrder && policy.maxAngularBits === 96 && (policy.angularWitness ?? 'dyadic') === 'dyadic') return await buildTrial(curves, policy, audited, {
+                ...plan,
+                narrowDyadic: true
+            }, slabs);
+            if (!exhaustedContact(error) || !plan.coupled || policy.angularContacts !== 'occupied' || policy.angularWitness !== 'compact') throw error;
+            if (plan.batch) {
+                plan.batch = false;
+                plan.repair = true;
+                continue;
+            }
+            if (plan.repair) {
+                plan.repair = false;
+                continue;
+            }
+            plan.choices.length = plan.depth;
+            while(plan.choices.length && plan.choices[plan.choices.length - 1])plan.choices.pop();
+            if (!plan.choices.length) throw error;
+            if (remaining !== 'all' && --remaining === 0) {
+                if (contactRecovery === 'ranked') {
+                    try {
+                        return await buildTrial(curves, policy, true, {
+                            ranked: true,
+                            batch: true,
+                            repair: false,
+                            choices: [],
+                            depth: 0,
+                            coupled: false,
+                            participants: new Set(),
+                            released: new Map()
+                        }, slabs);
+                    } catch (candidate) {
+                        if (!(candidate instanceof RefineAngle) && !exhaustedContact(candidate)) throw candidate;
+                    }
+                }
+                const reason = 'unvisited angular contact branches';
+                throw new KJValidationError('Algebraic Boolean refused: ' + reason, {
+                    status: 'refused',
+                    code: 'precision_exhausted',
+                    reason,
+                    contactSearch: 'truncated',
+                    branchesTried: budget,
+                    pendingDepth: plan.choices.length
+                });
+            }
+            plan.choices[plan.choices.length - 1] = true;
+        }
+    }
+}
+async function buildTrial(curves, options, audited, plan, slabs) {
+    if (!options || typeof options !== 'object' || Array.isArray(options)) reject('invalid network options');
+    const { maxAngularBits: limit = 6144, angularWitness = 'dyadic', angularContacts = 'support', maxSubdivisions = arrangementSpanLimit, maxInputSpans: _initial, ...backend } = options;
+    if (!Number.isSafeInteger(maxSubdivisions) || maxSubdivisions < 1 || maxSubdivisions > networkSubdivisionCeiling) reject('invalid maxSubdivisions');
+    if (angularContacts !== 'support' && angularContacts !== 'occupied') reject('invalid angularContacts');
+    if (angularWitness !== 'dyadic' && angularWitness !== 'compact') reject('invalid angularWitness');
+    if (![
+        96,
+        192,
+        384,
+        768,
+        1536,
+        3072,
+        6144,
+        12288,
+        24576
+    ].includes(limit)) reject('invalid maxAngularBits');
     const paths = curves.map((c)=>'center' in c ? c : {
             closed: true,
             vertices: [
@@ -3968,9 +6049,10 @@ export async function constructNetwork(curves, options) {
             ]
         });
     const { inputs, exponent } = sources(paths, false, true);
-    const run = await eventRunner(options);
+    const run = await eventRunner(backend);
     const groups = new Map();
-    let angularBudget = arrangementSpanLimit;
+    const capacity = slabs ? Math.min(2 ** 25, maxSubdivisions * (slabs.cuts.length + 1 + (slabs.adaptive?.maxExtraCuts ?? 0))) : maxSubdivisions;
+    let angularBudget = capacity;
     for (const [i, curve] of curves.entries()){
         if (!('startAngle' in curve)) {
             angularBudget -= inputs[i].length;
@@ -3988,35 +6070,109 @@ export async function constructNetwork(curves, options) {
             i
         ]);
     }
-    const requested = new Map();
+    const requested = Object.assign(new Map(), {
+        limit,
+        compact: angularWitness === 'compact',
+        occupied: angularContacts === 'occupied',
+        plan
+    });
+    if (plan.grid && slabs && groups.size) {
+        const fixed = gridEventIndex(inputs), append = slabGridEvents(slabs, exponent);
+        requested.gridEvents = (host)=>{
+            const events = fixed(host);
+            append(host, events);
+            return events;
+        };
+    }
     for(;;){
         const rows = inputs.slice(), circles = [];
         let budget = angularBudget;
         for (const ids of groups.values()){
-            const { angles, count } = angularFamily(ids, curves, inputs, rows, requested);
-            budget -= count;
-            circles.push(angles);
+            const id = ids[0];
+            let family;
+            try {
+                family = angularFamily(ids, curves, inputs, rows, requested);
+            } catch (error) {
+                if (!plan.repair || !plan.participants.has(id) || plan.released.has(id) || !exhaustedContact(error) || !requested.obstacles?.delete(id)) throw error;
+                plan.released.set(id, plan.released.size);
+                family = angularFamily(ids, curves, inputs, rows, requested);
+            }
+            budget -= family.count;
+            circles.push(family.angles);
         }
         if (budget < 0) reject('subdivision budget', 'unsupported_geometry');
         const all = rows.flat();
-        if (all.length > arrangementSpanLimit) reject('network exceeds ' + arrangementSpanLimit + ' spans', 'unsupported_geometry');
+        if (all.length > capacity) reject('network exceeds ' + capacity + ' spans', 'unsupported_geometry');
+        const checkPolicies = ()=>{
+            const inspect = (owner)=>{
+                if (owner.occupied !== (angularContacts === 'occupied') || owner.compact !== (angularWitness === 'compact') || owner.grid !== !!plan.grid || owner.adjacent !== !!plan.adjacent) reject('changed angular owner policy', 'validation_failed');
+            };
+            for (const owner of circles)inspect(owner);
+            for (const e of all)if (e.trim) inspect(e.trim.owner);
+        };
+        if (audited) checkPolicies();
+        if (plan.ranked && !recoverContacts(all, limit)) reject('no ranked proposal', 'precision_exhausted');
+        if (audited) checkSourceBinding(curves, exponent, all);
+        const confirmMotion = audited && checkSourceMotion(curves, exponent, all);
         const { unique, copies } = uniqueSources(all);
         try {
             if (circles.length) {
-                checkTrimSupports(all);
+                checkTrimSupports(all, undefined, all, undefined, plan);
                 boundTrims(unique);
                 materializeCuts(unique);
             }
-            const { atoms, points } = unique.length ? partition(unique, tree(unique), exponent, run, false, true, copies) : {
-                atoms: [],
-                points: []
+            const recount = slabs ? slabLedger(slabs, exponent, maxSubdivisions, unique, copies) : undefined;
+            const attempt = {
+                uses: 0,
+                replay: false
             };
-            return finishNetwork(curves, exponent, circles, atoms, points, copies);
+            let result;
+            try {
+                const { atoms, points } = unique.length ? partition(unique, tree(unique), exponent, run, false, true, copies, capacity, recount, false, audited ? attempt : undefined) : {
+                    atoms: [],
+                    points: []
+                };
+                if (audited) checkRepresentatives(curves, exponent, all, unique, copies);
+                result = finishNetwork(curves, exponent, circles, atoms, points, copies, audited ? all : undefined, unique, capacity, attempt);
+            } catch (error) {
+                if (!audited || !attempt.failure || error !== attempt.failure) throw error;
+                for (const e of unique)e.cuts = e.trim ? [
+                    e.trim.start,
+                    e.trim.end
+                ] : [
+                    at(e.a),
+                    at(e.b)
+                ];
+                const ledger = slabs ? slabLedger(slabs, exponent, maxSubdivisions, unique, copies) : undefined;
+                const fresh = partition(unique, tree(unique), exponent, run, false, true, copies, capacity, ledger, true);
+                let expanded = fresh.capacity;
+                for (const [source, list] of copies)expanded += (source.cuts.length - 1) * list.length;
+                if (expanded <= attempt.uses) throw error;
+                if (attempt.reserved) checkReservations(unique, attempt.reserved, true);
+                checkRepresentatives(curves, exponent, all, unique, copies);
+                result = finishNetwork(curves, exponent, circles, fresh.atoms, fresh.points, copies, all, unique, capacity, {
+                    uses: 0,
+                    replay: true
+                });
+                if (result.audit?.method !== 'atom-sweep' || result.audit.uses !== expanded) throw error;
+            }
+            if (audited) {
+                checkPolicies();
+                const expected = angularContacts === 'occupied' && groups.size ? 'occupied' : undefined;
+                if (result.network.angularContacts !== expected || result.network.angleBounds?.some((b)=>b.bits > limit || (b.startBits ?? 0) > limit || (b.endBits ?? 0) > limit)) reject('changed angular policy', 'validation_failed');
+            }
+            if (confirmMotion) confirmMotion(result.network.angleBounds);
+            return result;
         } catch (error) {
-            if (!(error instanceof RefineAngle)) throw error;
-            requestPrecision(requested, error);
-            boundTrims(unique);
-            checkTrimSupports(all, requested, unique);
+            if (plan.ranked || !(error instanceof RefineAngle)) throw error;
+            if (plan.repair && error instanceof CoupledRefinement && plan.released.has(error.group) && plan.released.has(error.alternate.group)) {
+                boundTrims(unique);
+                repairContacts(all, unique, requested, error, groups, curves, inputs);
+            } else {
+                requestPrecision(requested, error);
+                boundTrims(unique);
+                checkTrimSupports(all, requested, unique);
+            }
             for (const list of inputs)for (const e of list)e.cuts = [
                 at(e.a),
                 at(e.b)
@@ -4024,7 +6180,34 @@ export async function constructNetwork(curves, options) {
         }
     }
 }
-function finishNetwork(curves, exponent, circles, atoms, points, copies) {
+export function freezeNetwork(g) {
+    deepFreeze(g.sources);
+    for (const p of g.points)Object.freeze(p);
+    for (const e of g.edges){
+        for (const u of e.uses)Object.freeze(u);
+        Object.freeze(e.uses);
+        Object.freeze(e);
+    }
+    for (const w of g.walks)Object.freeze(w);
+    for (const f of g.faces){
+        Object.freeze(f.holes);
+        Object.freeze(f);
+    }
+    if (g.angleBounds) {
+        for (const b of g.angleBounds)Object.freeze(b);
+        Object.freeze(g.angleBounds);
+    }
+    Object.freeze(g.points);
+    Object.freeze(g.edges);
+    Object.freeze(g.walks);
+    Object.freeze(g.faces);
+    return Object.freeze(g);
+}
+function finishNetwork(curves, exponent, circles, atoms, points, copies, auditSources, elected, spanLimit = arrangementSpanLimit, attempt = {
+    uses: 0,
+    replay: false
+}) {
+    const binding = auditSources ? bindAtoms(curves, exponent, auditSources, elected, points) : undefined;
     let uses = 0;
     const unique = [], edges = [];
     const candidates = new Map();
@@ -4058,23 +6241,30 @@ function finishNetwork(curves, exponent, circles, atoms, points, copies) {
             if (group === undefined) candidates.set(key, i);
             else group.set(support, i);
         }
+        binding?.add(s, i);
         const edge = edges[i];
         const append = (curve, flipped)=>{
-            if (++uses > arrangementSpanLimit) reject('subdivision budget', 'unsupported_geometry');
+            if (++uses > spanLimit) reject('subdivision budget', 'unsupported_geometry');
             const use = {
                 source: curve.ring,
                 reverse: s.a !== edge.from !== flipped
             };
-            edge.uses.push(curve.disk ? {
+            const row = curve.disk ? {
                 ...use,
                 half: curve.index
-            } : use);
+            } : use;
+            if (edge.uses.length) edge.uses.push(row);
+            else edge.uses = [
+                row
+            ];
         };
         append(s.source, false);
         for (const copy of copies.get(s.source) ?? [])append(copy.curve, copy.flipped);
     }
     candidates.clear();
     if (copies.size) for (const e of edges)e.uses.sort((a, b)=>a.source - b.source);
+    const checkedPoints = auditSources ? points.map((p)=>Object.freeze(p)) : undefined;
+    const audit = auditSources ? auditAttempt(auditSources, points, edges, unique, attempt, uses) : undefined;
     const { walks, owner } = networkWalks(unique, points);
     const faces = networkFaces(unique, points, walks, owner);
     const angleBounds = circles.flatMap((angles)=>angles.evidence((p)=>{
@@ -4087,18 +6277,34 @@ function finishNetwork(curves, exponent, circles, atoms, points, copies) {
             if (low === points.length || cmp(points[low], p)) reject('missing ARC endpoint', 'validation_failed');
             return low;
         })).sort((a, b)=>a.source - b.source);
-    return deepFreeze({
+    const network = freezeNetwork({
         schema: 'kjdraw.algebraic-network.v1',
         sources: curves,
         exponent,
         ...angleBounds.length ? {
             angleBounds
         } : {},
+        ...circles[0]?.occupied ? {
+            angularContacts: 'occupied'
+        } : {},
         points: points.map(encode),
         edges,
         walks,
         faces
     });
+    if (audit && (network.edges !== edges || network.walks !== walks || network.faces !== faces || network.exponent !== exponent)) reject('changed network topology', 'validation_failed');
+    if (audit && checkedPoints) {
+        if (network.schema !== 'kjdraw.algebraic-network.v1' || points.length !== checkedPoints.length || checkedPoints.some((p, i)=>p !== points[i])) reject('changed network geometry', 'validation_failed');
+        checkEdgeBinding(unique, network.edges);
+    }
+    const embedding = audit ? checkEmbedding(points, unique, walks, faces, position) : undefined;
+    binding?.finish(unique);
+    if (audit) checkDirectedCover(network, curves, points);
+    return {
+        network,
+        audit,
+        embedding
+    };
 }
 export function fillNetwork(network, operation, operands) {
     const { edges, faces, walks, points } = network;

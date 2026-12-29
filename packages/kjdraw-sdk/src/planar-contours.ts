@@ -1,5 +1,7 @@
+import { slabTipOrder } from './geometry/network-slab-tips.js'
+import { joinAuditedSlabs } from './geometry/network-join.js'
 import {
-  arrangementSpanLimit, constructBoundary, constructRegion, constructSequence, constructNetwork, fillNetwork,
+  arrangementSpanLimit, constructBoundary, constructRegion, constructSequence, constructNetwork, constructAuditedNetwork, constructSlabNetwork, fillNetwork,
   type KJNetworkOperand, type KJNetworkRegionRequest, type KJAlgebraicNetworkRegion,
   type KJAlgebraicCircle, type KJNetworkSource, type KJAlgebraicNetwork, type KJAlgebraicBoundary,
   type KJAlgebraicRegion, type KJAlgebraicRegionRequest, type KJRegionOperand, type KJRegionOperation, type KJRegionFillRule,
@@ -7,13 +9,13 @@ import {
 } from './geometry/algebraic-boundary.js'
 export type {
   KJNetworkOperand, KJNetworkRegionRequest, KJAlgebraicNetworkRegion,
-  KJAlgebraicCircle, KJRegionSource, KJNetworkSource, KJNetworkUse, KJNetworkArc, KJArcEndpointBounds,
+  KJAlgebraicCircle, KJRegionSource, KJNetworkSource, KJNetworkUse, KJNetworkContactAudit, KJNetworkArc, KJArcEndpointBounds,
   KJAlgebraicNetwork, KJNetworkCurve, KJAlgebraicBoundary, KJAlgebraicEdge, KJAlgebraicPoint, KJRegionFillRule, KJRegionOperation,
   KJRegionOperand, KJAlgebraicRegion, KJAlgebraicRegionRequest, KJRegionStep,
   KJAlgebraicSequence, KJAlgebraicSequenceRequest,
 } from './geometry/algebraic-boundary.js'
 import { arcRadians, resolveArcDegrees } from './geometry/arc-angle-units.js'
-import { checkExactBoolean, type KJPlanarBooleanCertificate } from './geometry/planar-certificate.js'
+import { dyadic, checkExactBoolean, type KJPlanarBooleanCertificate } from './geometry/planar-certificate.js'
 export type { KJPlanarBooleanCertificate } from './geometry/planar-certificate.js'
 import { KJRevisionConflictError, KJValidationError } from './errors.js'
 import { createCommandEditScope } from './edit-policy.js'
@@ -115,6 +117,41 @@ export interface KJPlanarContourEditResult extends KJPlanarContourPreview {
   readonly revisionAfter: number
 }
 
+/** Per-call resource budget for an arrangement of directed curves. */
+export interface KJNetworkOptions extends KJContourBackendOptions {
+  /** Initial source spans before splitting. Full circles count twice.
+   * Integer 1 through 1048576. Default 131072. Shared by all blocks.
+   * This does not increase the output or contact search budgets. */
+  readonly maxInputSpans?: number
+  /** Maximum directed source intervals in the network, counting repeated
+   * and reversed uses separately. Integer 1 through 1048576. Default 131072.
+   * Increasing this can substantially increase memory use. The input
+   * limit, angular precision and contact search budgets are unchanged. */
+  readonly maxSubdivisions?: number
+  /** Compact mode spends twice the fractional bits internally
+   * to choose a tighter rational within the same output budget. Default dyadic. */
+  readonly angularWitness?: 'dyadic' | 'compact'
+  /** Default support protects even unused ARC extensions. Occupied protects
+   * the input spans and their contacts throughout endpoint motion. */
+  readonly angularContacts?: 'support' | 'occupied'
+  /** Alternative decision paths after batch and local repair in occupied
+   * compact mode. Positive safe integer, or 'all' for a potentially
+   * exponential search. Default scales with input size, at most 64.
+   * Exhausting this budget with a pending branch reports
+   * precision_exhausted with contactSearch set to 'truncated' unless
+   * the optional ranked recovery succeeds. */
+  readonly maxContactBranches?: number | 'all'
+  /** 'ranked' tries joint placement for compact occupied contacts.
+   * 'adjacent' retries neighbouring dyadic sites under support policy.
+   * 'grid' also tries all ordered dyadic sites within the chord budget
+   * at the cap, in a separate audited trial. Disabled by default. */
+  readonly contactRecovery?: 'ranked' | 'adjacent' | 'grid'
+  /** Maximum output fractional bits per non-exact ARC endpoint. Starts at 96,
+   * doubling only for ambiguous comparisons. Default 6144. Exhaustion
+   * refuses the network with precision_exhausted. */
+  readonly maxAngularBits?: 96 | 192 | 384 | 768 | 1536 | 3072 | 6144 | 12288 | 24576
+}
+
 export interface KJPlanarContourApplyOptions extends KJContourBackendOptions {
   readonly author?: unknown
   /** Host-supplied provenance only; it cannot replace the operation or geometry receipt. */
@@ -136,7 +173,7 @@ const STYLE_KEYS = ['layerId', 'color', 'trueColor', 'linetypeId', 'linetypeName
 function plainData(value: unknown, nodeLimit = 100000): void {
   let nodes = 0
   const visit = (entry: unknown, depth: number): void => {
-    if (++nodes > nodeLimit && nodeLimit===ARRANGEMENT_NODES) algebraicLimit('Arrangement data traversal budget')
+    if (++nodes > nodeLimit && nodeLimit>=ARRANGEMENT_NODES) algebraicLimit('Arrangement data traversal budget')
     if (nodes > nodeLimit || depth > 12) throw new KJValidationError('Contour input exceeds the data traversal budget')
     if (entry === null || typeof entry === 'string' || typeof entry === 'boolean' || (typeof entry === 'number' && Number.isFinite(entry))) return
     if (!entry || typeof entry !== 'object') throw new KJValidationError('Contours require finite JSON data')
@@ -736,9 +773,26 @@ export async function computeAlgebraicSequence(input: KJAlgebraicSequenceRequest
   })
 }
 
-function networkCurves(input: readonly KJNetworkSource[],closed: boolean): KJNetworkSource[] {
+function networkInputLimit(options:KJNetworkOptions):number {
+  const limit=options?.maxInputSpans
+  if (limit===undefined) return arrangementSpanLimit
+  if (!Number.isSafeInteger(limit) || limit<1 || limit>1048576)
+    throw new KJValidationError('invalid maxInputSpans')
+  return limit
+}
+
+// Per source: a record, up to two XYZ arrays, and primitive fields.
+// Keep the normal traversal budget for small caps so over-budget inputs
+// are still diagnosed by the span counter.
+function networkData(input:unknown,options:KJNetworkOptions) {
+  const limit=networkInputLimit(options)
+  plainData(input,Math.max(ARRANGEMENT_NODES,12*limit+8192))
+  return limit
+}
+
+function networkCurves(input: readonly KJNetworkSource[],closed: boolean,limit=arrangementSpanLimit): KJNetworkSource[] {
   if (!Array.isArray(input)) throw new KJValidationError('A network requires an array of curves')
-  if (input.length>arrangementSpanLimit) algebraicLimit('A network accepts at most '+arrangementSpanLimit+' curves')
+  if (input.length>limit) algebraicLimit('A network accepts at most '+limit+' curves')
   let count=input.length
   return input.map(entry=>{
     if (isCircle(entry)) {
@@ -755,7 +809,7 @@ function networkCurves(input: readonly KJNetworkSource[],closed: boolean): KJNet
         }
         return {...circle,startAngle,endAngle,...degree('startAngleDegrees',startAngle),...degree('endAngleDegrees',endAngle)}
       }
-      if (++count>arrangementSpanLimit) algebraicLimit('A network accepts at most '+arrangementSpanLimit+' spans')
+      if (++count>limit) algebraicLimit('A network accepts at most '+limit+' spans')
       return normalizeCircle(entry)
     }
     keys(entry,['start','end','bulge'],'Network curve')
@@ -771,19 +825,193 @@ function networkCurves(input: readonly KJNetworkSource[],closed: boolean): KJNet
 
 /** Split open line or arc segments at contacts. Preserve every use of a
  * coincident edge and walk each side, including both sides of bridges. */
-export async function computeAlgebraicNetwork(input: readonly KJNetworkSource[], options: KJContourBackendOptions = {}): Promise<KJAlgebraicNetwork> {
+export async function computeAlgebraicNetwork(input: readonly KJNetworkSource[], options: KJNetworkOptions = {}): Promise<KJAlgebraicNetwork> {
   return algebraicInput(() => {
-    plainData(input,ARRANGEMENT_NODES)
-    const curves=networkCurves(input,false)
+    const limit=networkData(input,options)
+    const curves=networkCurves(input,false,limit)
     return constructNetwork(curves,options)
   })
 }
 
+/** Recheck directed subdivisions, vertex rotations and face ownership.
+ * Dense contact products switch to an exact atomic sweep. If transverse
+ * sections exhaust their visit budget, recompute the face witnesses
+ * from ordered slab crossings. Neither switch skips verification. */
+export async function computeAuditedAlgebraicNetwork(input: readonly KJNetworkSource[], options: KJNetworkOptions = {}) {
+  return algebraicInput(() => {
+    const limit=networkData(input,options)
+    const curves=networkCurves(input,false,limit)
+    return constructAuditedNetwork(curves,options)
+  })
+}
+
+type StreamBox = { source:number; low:[bigint,bigint]; high:[bigint,bigint] }
+
+function streamBox(curve:KJNetworkSource,source:number,lift:(value:number)=>bigint):StreamBox {
+  if ('center' in curve) {
+    const x=lift(curve.center[0]),y=lift(curve.center[1]),r=lift(curve.radius)
+    // Keep the entire support even when a tip moves on its circle.
+    return {source,low:[x-r,y-r],high:[x+r,y+r]}
+  }
+  const x=lift(curve.start[0]),y=lift(curve.start[1])
+  const u=lift(curve.end[0]),v=lift(curve.end[1])
+  const left=x<u?x:u,right=x<u?u:x,bottom=y<v?y:v,top=y<v?v:y
+  // Chord-box expansion by an upper bound on sagitta, also for major arcs.
+  const [m,p]=dyadic(Math.abs(curve.bulge))
+  const numerator=(m<<BigInt(Math.max(0,p)))*(right-left+top-bottom)
+  const denominator=2n<<BigInt(Math.max(0,-p))
+  const pad=(numerator+denominator-1n)/denominator
+  return {source,low:[left-pad,bottom-pad],high:[right+pad,top+pad]}
+}
+
+function splitStreamAxis(boxes:StreamBox[],axis:0|1):StreamBox[][] {
+  boxes.sort((a,b)=>a.low[axis]<b.low[axis]?-1:a.low[axis]>b.low[axis]?1:a.source-b.source)
+  const runs:StreamBox[][]=[]
+  let high:bigint|undefined
+  for (const box of boxes) {
+    if (high===undefined || box.low[axis]>high) runs.push([])
+    runs[runs.length-1]!.push(box)
+    if (high===undefined || high<box.high[axis]) high=box.high[axis]
+  }
+  return runs
+}
+
+function streamBlocks(curves:readonly KJNetworkSource[]):number[][] {
+  let exponent=0
+  for (const curve of curves) {
+    const values='center' in curve ? [...curve.center,curve.radius] : [...curve.start,...curve.end]
+    for (const value of values) exponent=Math.min(exponent,dyadic(value)[1])
+  }
+  const lift=(value:number)=>{
+    const [m,p]=dyadic(value)
+    return m<<BigInt(p-exponent)
+  }
+  const boxes=curves.map((curve,i)=>streamBox(curve,i,lift))
+  return splitStreamAxis(boxes,0).flatMap(strip=>
+    splitStreamAxis(strip,1).map(run=>run.map(box=>box.source).sort((a,b)=>a-b)))
+}
+
+export type KJNetworkBlock = Awaited<ReturnType<typeof computeAuditedAlgebraicNetwork>> & {
+  readonly sourceIds: readonly number[]
+  readonly pointBase: number
+  readonly edgeBase: number
+  readonly walkBase: number
+  /** Add only to positive face indices. All local faces zero share one exterior. */
+  readonly faceBase: number
+}
+
+/** Stream strictly separated blocks with per-block budgets. A rejected promise
+ * invalidates the prefix as a complete result. Callbacks run in sequence. */
+export async function streamAuditedAlgebraicNetwork(
+  input: readonly KJNetworkSource[], onBlock:(block:KJNetworkBlock)=>void|PromiseLike<void>,
+  options:KJNetworkOptions={}
+) {
+  const curves=algebraicInput(()=>{
+    if (typeof onBlock!=='function' || !options || typeof options!=='object' || Array.isArray(options))
+      throw new KJValidationError('Expected a network block callback and options')
+    const limit=networkData(input,options)
+    return networkCurves(input,false,limit)
+  })
+  const policy={...options}
+  if (policy.wasmBytes instanceof Uint8Array) policy.wasmBytes=new Uint8Array(policy.wasmBytes)
+  else if (policy.wasmBytes instanceof ArrayBuffer) policy.wasmBytes=policy.wasmBytes.slice(0)
+  if (policy.wasmUrl instanceof URL) policy.wasmUrl=new URL(policy.wasmUrl.href)
+  const groups=streamBlocks(curves)
+  if (!groups.length) await constructAuditedNetwork([],policy)
+  let points=0,edges=0,walks=0,faces=1,uses=0
+  for (const sourceIds of groups) {
+    const result=await constructAuditedNetwork(sourceIds.map(i=>curves[i]!),policy)
+    await onBlock(Object.freeze({...result,sourceIds:Object.freeze(sourceIds),
+      pointBase:points,edgeBase:edges,walkBase:walks,faceBase:faces-1}))
+    const {network}=result
+    points+=network.points.length
+    edges+=network.edges.length
+    walks+=network.walks.length
+    faces+=network.faces.length-1
+    for (const edge of network.edges) uses+=edge.uses.length
+  }
+  return Object.freeze({blocks:groups.length,sources:curves.length,points,edges,walks,faces,uses})
+}
+
+export interface KJNetworkJoinOptions extends KJNetworkOptions {
+  /** Split along constant X or constant Y. Cuts are strictly increasing. */
+  readonly axis: 'x'|'y'
+  readonly cuts: readonly number[]
+  /** True adds an exact midpoint to every bounded gap (at least two cuts).
+   * Adaptive adds rational fences only in overflowing slabs, including
+   * exterior slabs. Both modes construct one globally audited network. */
+  readonly refineCuts?: boolean|'adaptive'
+  /** Extra fences allowed only with adaptive refinement. Default 64,
+   * range 0 through 4096. The result counts only actual blocks. */
+  readonly maxExtraCuts?: number
+}
+
+/** Reconstruct one network from audited slabs, removing artificial vertices
+ * and fences. Whole-source overlays handle arcs and algebraic crossings.
+ * Coincident portions on a cut preserve all original occurrences. */
+export async function computeJoinedAlgebraicNetwork(
+  input:readonly KJNetworkSource[], options:KJNetworkJoinOptions
+) {
+  const {curves,axis,cuts,refineCuts,maxExtraCuts,policy}=algebraicInput(()=>{
+    if (!options || typeof options!=='object' || Array.isArray(options))
+      throw new KJValidationError('Expected network join options')
+    const {axis,cuts:raw,refineCuts=false,maxExtraCuts,...policy}=options
+    if ((axis!=='x' && axis!=='y') || !Array.isArray(raw) || !raw.length)
+      throw new KJValidationError('Expected an axis and nonempty list of cuts')
+    if (refineCuts!=='adaptive' && (typeof refineCuts!=='boolean' || (refineCuts && raw.length<2)))
+      throw new KJValidationError('Expected boolean refineCuts or adaptive and at least two cuts for midpoint refinement')
+    if (maxExtraCuts!==undefined && (refineCuts!=='adaptive' || !Number.isSafeInteger(maxExtraCuts) ||
+        maxExtraCuts<0 || maxExtraCuts>4096))
+      throw new KJValidationError('Expected maxExtraCuts from 0 to 4096 with adaptive refinement')
+    plainData(raw,ARRANGEMENT_NODES)
+    const cuts=raw.map(x=>finite(x,'Network cut'))
+    if (cuts.some((x,i)=>i>0 && x<=cuts[i-1]!))
+      throw new KJValidationError('Expected strictly increasing network cuts')
+    if (policy.wasmBytes instanceof Uint8Array) policy.wasmBytes=new Uint8Array(policy.wasmBytes)
+    else if (policy.wasmBytes instanceof ArrayBuffer) policy.wasmBytes=policy.wasmBytes.slice(0)
+    if (policy.wasmUrl instanceof URL) policy.wasmUrl=new URL(policy.wasmUrl.href)
+    const limit=networkData(input,policy)
+    return {curves:networkCurves(input,false,limit),axis,cuts,refineCuts,maxExtraCuts,policy}
+  })
+  const confirm=slabTipOrder(curves,axis,cuts,refineCuts===true)
+  if (refineCuts==='adaptive') {
+    const adaptive={maxExtraCuts:maxExtraCuts??64,blocks:cuts.length+1}
+    const network=await constructSlabNetwork(curves,policy,{axis:axis==='x'?0:1,cuts,adaptive})
+    confirm?.(network)
+    return Object.freeze({network,blocks:adaptive.blocks})
+  }
+  if (refineCuts) {
+    const levels:(number|readonly [number,number])[]=[]
+    for (const [i,x] of cuts.entries()) {
+      if (i) levels.push([cuts[i-1]!,x])
+      levels.push(x)
+    }
+    const network=await constructSlabNetwork(curves,policy,{axis:axis==='x'?0:1,cuts:levels})
+    confirm?.(network)
+    return Object.freeze({network,blocks:levels.length+1})
+  }
+  // Physical clipping adds synthetic seam edges and overlay adds fences.
+  // Above the legacy admission bound use the existing global audit with
+  // exact per-slab recounts. No synthetic curve consumes user input slots.
+  if (curves.length>arrangementSpanLimit/2) {
+    let spans=curves.length
+    for (const c of curves) if ('center' in c && !('startAngle' in c)) spans++
+    if (spans>arrangementSpanLimit) {
+      const network=await constructSlabNetwork(curves,policy,{axis:axis==='x'?0:1,cuts})
+      confirm?.(network)
+      return Object.freeze({network,blocks:cuts.length+1})
+    }
+  }
+  const result=await joinAuditedSlabs(curves,axis==='x'?0:1,cuts,policy,streamBox)
+  confirm?.(result.network)
+  return result
+}
+
 /** Boolean of two directed, closed curve networks. Retains the network's
  * ARC endpoint bounds. No implicit snapping or gap repair. */
-export async function computeAlgebraicNetworkRegion(input: KJNetworkRegionRequest, options: KJContourBackendOptions = {}): Promise<KJAlgebraicNetworkRegion> {
+export async function computeAlgebraicNetworkRegion(input: KJNetworkRegionRequest, options: KJNetworkOptions = {}): Promise<KJAlgebraicNetworkRegion> {
   const {operation,operands,curves}=algebraicInput(()=>{
-    plainData(input,ARRANGEMENT_NODES)
+    const limit=networkData(input,options)
     keys(input,['operation','operands'],'Network region')
     if (!regionOperation(input.operation) || !Array.isArray(input.operands) || input.operands.length!==2)
       throw new KJValidationError('Expected a network operation and two operands')
@@ -793,11 +1021,11 @@ export async function computeAlgebraicNetworkRegion(input: KJNetworkRegionReques
       const {fillRule,curves:list}=operand
       if ((fillRule!=='nonzero' && fillRule!=='evenodd') || !Array.isArray(list))
         throw new KJValidationError('Expected a fill rule and an array of curves')
-      if (curves.length+list.length>arrangementSpanLimit) algebraicLimit('A network accepts at most '+arrangementSpanLimit+' curves')
+      if (curves.length+list.length>limit) algebraicLimit('A network accepts at most '+limit+' curves')
       for (const curve of list) curves.push(curve)
       return {fillRule,count:list.length}
     })
-    return {operation:input.operation,operands,curves:networkCurves(curves,true)}
+    return {operation:input.operation,operands,curves:networkCurves(curves,true,limit)}
   })
   const network=await constructNetwork(curves,options)
   return fillNetwork(network,operation,operands)
@@ -932,16 +1160,16 @@ export interface KJNetworkPreview {
 /** Read an arrangement without modifying its source entities. ARC angles
  * are in SDK radians. Use graph.angleBounds to inspect endpoint witnesses. */
 export async function previewAlgebraicNetwork(document: KJDocument, input: KJNetworkSelection,
-    options: KJContourBackendOptions = {}): Promise<KJNetworkPreview> {
+    options: KJNetworkOptions = {}): Promise<KJNetworkPreview> {
   const {revision,sourceIds,segmentIndices,curves}=algebraicInput(()=>{
-    plainData(input,ARRANGEMENT_NODES)
+    const limit=networkData(input,options)
     keys(input,['expectedRevision','ids'],'Network preview')
     const {expectedRevision:revision,ids}=input
     if (!Number.isSafeInteger(revision) || revision<0) throw new KJValidationError('Expected a nonnegative revision')
     assertRevision(document,revision)
     if (!Array.isArray(ids) || !ids.length || new Set(ids).size!==ids.length)
       throw new KJValidationError('Expected distinct curve IDs')
-    if (ids.length>arrangementSpanLimit) algebraicLimit('A network accepts at most '+arrangementSpanLimit+' curves')
+    if (ids.length>limit) algebraicLimit('A network accepts at most '+limit+' curves')
     const sourceIds: string[]=[], segmentIndices: number[]=[], curves: KJNetworkSource[]=[]
     const owners=new Set()
     for (const id of ids) {
@@ -954,7 +1182,7 @@ export async function previewAlgebraicNetwork(document: KJDocument, input: KJNet
       validatePlanarAttributes(entity.payload,entity.type==='POLYLINE' || entity.type==='LWPOLYLINE')
       const p=entity.payload
       const append=(curve: KJNetworkSource,i=0)=>{
-        if (curves.length>=arrangementSpanLimit) algebraicLimit('A network accepts at most '+arrangementSpanLimit+' spans')
+        if (curves.length>=limit) algebraicLimit('A network accepts at most '+limit+' spans')
         sourceIds.push(id)
         segmentIndices.push(i)
         curves.push(curve)
@@ -990,7 +1218,7 @@ export async function previewAlgebraicNetwork(document: KJDocument, input: KJNet
             }
           }
           if (p.closed!==undefined && typeof p.closed!=='boolean') throw new KJValidationError('Invalid closure flag')
-          const vertices=polylineVertices(p,arrangementSpanLimit+(p.closed ? 0 : 1))
+          const vertices=polylineVertices(p,limit+(p.closed ? 0 : 1))
           for (let i=0;i<vertices.length-(p.closed ? 0 : 1);i++) {
             const {point:start,bulge}=vertices[i]!
             append({start,end:vertices[(i+1)%vertices.length]!.point,bulge:bulge??0},i)
@@ -1002,7 +1230,9 @@ export async function previewAlgebraicNetwork(document: KJDocument, input: KJNet
     }
     return {revision,sourceIds,segmentIndices,curves}
   })
-  const graph=await computeAlgebraicNetwork(curves,options)
+  // Inspection reports regions from these walks. Audit the graph before
+  // handing it to the document consumer, even for a small selection.
+  const {network:graph}=await computeAuditedAlgebraicNetwork(curves,options)
   assertRevision(document,revision)
   return deepFreeze({revision,units:document.header.units,sourceIds,segmentIndices,graph}) as KJNetworkPreview
 }

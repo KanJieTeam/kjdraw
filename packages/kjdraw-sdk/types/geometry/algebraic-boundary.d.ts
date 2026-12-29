@@ -1,5 +1,6 @@
+import { type SlabCuts } from './network-slab-budget.js';
 import { type KJContourBackendOptions } from './contour-wasm.js';
-import type { KJPlanarContour, KJPlanarContourRequest } from '../planar-contours.js';
+import type { KJPlanarContour, KJPlanarContourRequest, KJNetworkOptions } from '../planar-contours.js';
 /** JSON-safe common-radical point, in units of 2^exponent.
  * Coordinates are (x + u sqrt(r))/w and (y + v sqrt(r))/w. */
 export interface KJAlgebraicPoint {
@@ -113,6 +114,8 @@ export interface KJAlgebraicNetwork {
     readonly sources: readonly KJNetworkSource[];
     /** One entry per angle-based ARC, omitted if none are present. */
     readonly angleBounds?: readonly KJArcEndpointBounds[];
+    /** Explicitly opt in to incidence on occupied arcs. Absent for full support order. */
+    readonly angularContacts?: 'occupied';
     readonly exponent: number;
     readonly points: readonly KJAlgebraicPoint[];
     readonly edges: readonly {
@@ -133,7 +136,50 @@ export declare const arrangementSpanLimit = 131072;
 export declare function constructBoundary(request: KJPlanarContourRequest, options: KJContourBackendOptions): Promise<KJAlgebraicBoundary>;
 export declare function constructRegion(request: KJAlgebraicRegionRequest, options: KJContourBackendOptions): Promise<KJAlgebraicRegion>;
 export declare function constructSequence(request: KJAlgebraicSequenceRequest, options: KJContourBackendOptions): Promise<KJAlgebraicSequence>;
-export declare function constructNetwork(curves: readonly KJNetworkSource[], options: KJContourBackendOptions): Promise<KJAlgebraicNetwork>;
+/** Exhaustive contact replay on the original directed spans, before copy
+ * elimination. This checks the subdivision, not the face embedding. */
+export type KJNetworkContactAudit = {
+    readonly spans: number;
+    /** Support pairs explicitly solved after any exact reductions. */
+    readonly pairs: number;
+    readonly uses: number;
+} & ({
+    readonly method: 'all-pairs';
+} | {
+    readonly method: 'indexed-pairs';
+    readonly separatedPairs: number;
+    readonly equivalentPairs: number;
+} | {
+    readonly method: 'atom-sweep';
+    readonly branchPairs: number;
+    readonly branches: number;
+    readonly verticals: number;
+    readonly columns: number;
+    readonly tipTests: number;
+});
+export declare function constructNetwork(curves: readonly KJNetworkSource[], options: KJNetworkOptions): Promise<KJAlgebraicNetwork>;
+export declare function constructAuditedNetwork(curves: readonly KJNetworkSource[], options: KJNetworkOptions): Promise<Readonly<{
+    network: KJAlgebraicNetwork;
+    audit: Readonly<KJNetworkContactAudit>;
+    embedding: Readonly<{
+        components: number;
+        halfEdges: number;
+        faces: number;
+        sections: number;
+        visits: number;
+        method: 'fan-and-sections';
+    }> | Readonly<{
+        components: number;
+        halfEdges: number;
+        faces: number;
+        sections: number;
+        visits: number;
+        method: 'fan-and-witnesses';
+        witnessColumns: number;
+    }>;
+}>>;
+export declare function constructSlabNetwork(curves: readonly KJNetworkSource[], options: KJNetworkOptions, slabs: SlabCuts): Promise<KJAlgebraicNetwork>;
+export declare function freezeNetwork(g: KJAlgebraicNetwork): KJAlgebraicNetwork;
 export interface KJNetworkOperand {
     readonly fillRule: KJRegionFillRule;
     /** Directed curves may be unordered. Their signed endpoint counts must balance. */
