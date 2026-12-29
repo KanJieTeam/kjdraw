@@ -1,4 +1,5 @@
 import { auditRadians } from './algebraic-audit-degrees.mjs'
+import { fixedAbscissa } from './algebraic-audit-sector.mjs'
 // Independent endpoint audit. Coordinates are (x + u sqrt(r), y + v sqrt(r)) / w.
 // Only the input angle and the convention for one turn use binary64.
 const sign = a => a < 0n ? -1 : a > 0n ? 1 : 0
@@ -35,6 +36,22 @@ function rationalXY({x, y, u, v, r}) {
   while (a * a > r) a = (a + r / a) >> 1n
   if (a * a !== r) throw new Error('irrational angular proxy')
   return [x + u * a, y + v * a]
+}
+
+// A displacement certificate alone permits arbitrarily large parameter
+// denominators. A published network tip must satisfy the representation
+// contract as well. Reduce the inverse projection after removing any
+// redundant square radicals and the exact quadrant rotation. The wire
+// weight itself can change when another incidence supplies the vertex.
+export function checkAngleGrid(p, cx, cy, radius, evidence) {
+  const [n,d]=evidence.turn.map(BigInt)
+  const [x,y]=rationalXY(p),R=radius*p.w
+  const [X,Y]=rotate(x-cx*p.w,y-cy*p.w,4n-4n*n/d)
+  if (X<=0n || Y<=0n || X*X+Y*Y!==R*R)
+    throw new Error('invalid angular proxy quadrant')
+  let u=R+X,v=Y
+  while (v) [u,v]=[v,u%v]
+  if (R+X>u<<BigInt(evidence.bits)) throw new Error('angular proxy denominator exceeds declared precision')
 }
 
 // Sign of a + b sqrt(r), then of c sqrt(d) - (a + b sqrt(r)), d > 0.
@@ -102,7 +119,7 @@ function describe({cos, sin, precision}) {
 
 export function certifyAngle(angle, centerX, centerY, radius, p, bits, exact, degrees, degreeMode) {
   if (!Number.isFinite(angle) || [centerX, centerY, radius].some(v => typeof v !== 'bigint') ||
-      radius <= 0n || ![96, 192, 384, 768, 1536, 3072, 6144].includes(bits))
+      radius <= 0n || ![96, 192, 384, 768, 1536, 3072, 6144, 12288, 24576].includes(bits))
     throw new Error('invalid angle or circle bound')
   validatePoint(p)
   if (degrees!==undefined && (!Number.isFinite(degrees) || auditRadians(degrees,degreeMode)!==angle))
@@ -163,7 +180,7 @@ export function certifyAngle(angle, centerX, centerY, radius, p, bits, exact, de
   }
   evidence.disk = describe(disk)
 
-  function compareX(q) {
+  function compare(q, fixed) {
     validatePoint(q)
     const a = q.x - centerX * q.w, b = radius * q.w
     // A reduced fifth or tenth has cosine (+/-1 +/- sqrt(5))/4.
@@ -177,9 +194,17 @@ export function certifyAngle(angle, centerX, centerY, radius, p, bits, exact, de
       const mid = b * cos - a * S, gap = b * diskRadius
       if (rootSign(mid - gap, -q.u * S, q.r) > 0) return 1
       if (rootSign(mid + gap, -q.u * S, q.r) < 0) return -1
+      // Only a verified on-circle event has a second ordering proof.
+      // A bare x query retains its original precision limit.
+      if (disk.precision>=24576 && fixed!==undefined) return fixed
       disk = refine(n, d, disk.precision)
       evidence.orderDisk = describe(disk)
     }
   }
-  return {compareX, evidence}
+  function compareCut(q) {
+    const side=fixedAbscissa({n,d},centerX,centerY,radius,q)
+    if (!side || compare(q,side)!==side) throw new Error('inconsistent fixed contact order')
+    return side
+  }
+  return {compareX:q=>compare(q), compareCut, evidence}
 }

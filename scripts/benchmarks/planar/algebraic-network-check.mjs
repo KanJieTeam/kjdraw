@@ -1,6 +1,7 @@
 // Exact offline oracle for an arrangement of open line and circular spans.
 // No dependency on SDK events, fan ordering, graph tracing or face ownership.
 import { algebraicMath as math } from './algebraic-graph-check.mjs'
+import { orderPolynomial } from './algebraic-audit-sector.mjs'
 const {requireThat:check,dyadic,integer,sign,sign1,compare,order,support,sameSupport,
   onSpan,validateVertex,index,scalar,cmp,roots,contacts,interior,circleRows,circleMatches}=math
 
@@ -48,7 +49,7 @@ function trig({n,d},clockwise,unit) {
   const xx=times(x,x,unit)
   function series(odd) {
     let term=odd?x:[unit,unit], total=term
-    for (let i=1n;i<=1024n;i++) {
+    for (let i=1n;i<=2048n;i++) {
       const k=2n*i+BigInt(odd)
       term=times(term,xx,unit*k*(k-1n))
       if (term[1]<=1n) return plus(total,[-1n,1n])
@@ -61,17 +62,68 @@ function trig({n,d},clockwise,unit) {
   return [u,clockwise?flip(v):v]
 }
 
-function rational(p) {
-  if ((!p.u && !p.v) || !p.r) return true
+function rationalRoot(p) {
+  if ((!p.u && !p.v) || !p.r) return 0n
   let x=1n<<BigInt(Math.ceil(p.r.toString(2).length/2))
   for (;;) {
     const y=(x+p.r/x)/2n
-    if (y>=x) return x*x===p.r
+    if (y>=x) {
+      check(x*x===p.r,'expected rational angular proxy')
+      return x
+    }
     x=y
   }
 }
 
-function endpointAngle(p,angle,clockwise,s,bits,exact) {
+// Recover the denominator from the reduced local cosine, independently
+// of the stored homogeneous scale. In traversal coordinates clockwise
+// angles increase in the opposite direction, so first undo that sign.
+// For reduced t=m/q, cos=(q²-m²)/(q²+m²). The gcd is 1 for opposite
+// parities and 2 for two odd integers. In the latter case the reduced
+// numerator is even (odd squares are 1 modulo 8). Thus the sum of the
+// reduced numerator and denominator is respectively 2q² or q².
+function proxyBudget(p,root,{n,d},clockwise,cx,cy,r,bits) {
+  const world=clockwise?(d-n)%d:n
+  const quadrant=Number(4n*world/d)
+  const x=p.x+p.u*root-cx*p.w,y=p.y+p.v*root-cy*p.w
+  const [X,Y]=[[x,y],[y,-x],[-x,-y],[-y,x]][quadrant]
+  const R=r*p.w
+  check(X>0n && Y>0n && X*X+Y*Y===R*R,'angular proxy quadrant or support')
+  let a=X,b=R
+  while (b) [a,b]=[b,a%b]
+  const numerator=X/a,denominator=R/a
+  const limit=(1n<<BigInt(2*bits))*(1n+(numerator&1n))
+  check(numerator+denominator<=limit,'angular proxy denominator')
+}
+
+// Bound the squared distance to the whole certified direction rectangle.
+// A far corner outside the disk is inconclusive unless the nearest point
+// also fails. Scale the actual rational proxy before subtracting endpoints.
+function chordBox(x,y,X,Y,R,unit,bits) {
+  function range(bounds,z) {
+    const a=bounds[0]*R-z*unit, b=bounds[1]*R-z*unit
+    const aa=a*a,bb=b*b
+    return [a>0n ? aa : b<0n ? bb : 0n,aa>bb ? aa : bb]
+  }
+  const [lx,hx]=range(x,X),[ly,hy]=range(y,Y)
+  const limit=(R*(unit>>BigInt(bits-3)))**2n
+  return hx+hy<limit ? -1 : lx+ly>=limit ? 1 : 0
+}
+
+// In the true quadrant t=tan(theta/2), multiply squared distance minus
+// the promised squared radius by the positive factor D^2 (1+t^2).
+// This identity does not assume the proxy passed its on-circle check.
+function exactChord({n,d},clockwise,X,Y,R,bits) {
+  const f=4n*(clockwise ? (d-n)%d : n)
+  const [x,y]=[[X,Y],[Y,-X],[-X,-Y],[-Y,X]][Number(f/d)]
+  const scale=1n<<BigInt(2*bits),limit=64n*R*R
+  const A=scale*((x+R)**2n+y*y)-limit
+  const B=-4n*scale*R*y
+  const C=scale*((x-R)**2n+y*y)-limit
+  return orderPolynomial(A,B,C,f%d,d).valueSign
+}
+
+function endpointAngle(p,angle,clockwise,s,bits,exact,published) {
   const r=(s.b.x-s.a.x)/2n, cx=s.a.x+r, cy=s.a.y
   const {n,d}=angle
   const twelfth=(12n*n)%d===0n
@@ -94,27 +146,27 @@ function endpointAngle(p,angle,clockwise,s,bits,exact) {
       vertex({x:cx+a,y:cy+b})
     check(compare(p,expected)===0,'incorrect exact octant endpoint')
   } else {
-    check(rational(p),'expected rational angular proxy')
-    const unit=1n<<BigInt(bits+48)
-    const [x,y]=trig(angle,clockwise,unit), limit=unit>>BigInt(bits-3)
-    // The promised displacement is Euclidean. A componentwise test
-    // alone accepts the corners of a square outside the allowed disk.
-    // The squared distance is convex, so the four corners suffice.
-    const scale=p.w*r, bound=(limit*scale)**2n
-    const u=p.u*unit, v=p.v*unit
-    for (const a of x) for (const b of y) {
-      const dx=(p.x-cx*p.w)*unit-a*scale, dy=(p.y-cy*p.w)*unit-b*scale
-      check(sign1(dx*dx+dy*dy+(u*u+v*v)*p.r-bound,2n*(dx*u+dy*v),p.r)<0,
-        'angular proxy error')
+    const root=rationalRoot(p)
+    const X=p.x+p.u*root-cx*p.w,Y=p.y+p.v*root-cy*p.w,R=r*p.w
+    let unit=1n<<BigInt(bits+48)
+    let [x,y]=trig(angle,clockwise,unit)
+    let verdict=chordBox(x,y,X,Y,R,unit,bits)
+    if (!verdict) {
+      unit=1n<<BigInt(bits+128)
+      ;[x,y]=trig(angle,clockwise,unit)
+      verdict=chordBox(x,y,X,Y,R,unit,bits)
+      if (!verdict) verdict=exactChord(angle,clockwise,X,Y,R,bits)
     }
+    check(verdict<0,'angular proxy error')
+    if (published) proxyBudget(p,root,angle,clockwise,cx,cy,r,bits)
     return {p,angle,unit,x,bits,cx,r}
   }
 }
 
 // Net directed degree of the original source is +1 at its start, -1 at
 // its end and 0 at every internal contact, independent of edge numbering.
-function trimArc(g,nodes,sources,ids,source,arc,bound) {
-  check(bound?.source===source && [96,192,384,768,1536,3072,6144].includes(bound.bits),
+function trimArc(g,nodes,sources,ids,source,arc,bound,published) {
+  check(bound?.source===source && [96,192,384,768,1536,3072,6144,12288,24576].includes(bound.bits),
     'invalid angle bound')
   const balance=new Map()
   function add(id,n) {
@@ -141,13 +193,13 @@ function trimArc(g,nodes,sources,ids,source,arc,bound) {
   const ordinary=sources[ids[0]]
   check(index(bound.start,nodes)===start && index(bound.end,nodes)===end,'incorrect endpoint ids')
   if ('startBits' in bound || 'endBits' in bound) {
-    const valid=n=>[96,192,384,768,1536,3072,6144].includes(n)
+    const valid=n=>[96,192,384,768,1536,3072,6144,12288,24576].includes(n)
     check(!bound.startExact && !bound.endExact && valid(bound.startBits) && valid(bound.endBits)
       && bound.startBits!==bound.endBits && Math.min(bound.startBits,bound.endBits)===bound.bits,
       'invalid endpoint precisions')
   }
-  const A=endpointAngle(start,a,arc.clockwise,ordinary,bound.startBits??bound.bits,bound.startExact)
-  const B=endpointAngle(end,b,arc.clockwise,ordinary,bound.endBits??bound.bits,bound.endExact)
+  const A=endpointAngle(start,a,arc.clockwise,ordinary,bound.startBits??bound.bits,bound.startExact,published)
+  const B=endpointAngle(end,b,arc.clockwise,ordinary,bound.endBits??bound.bits,bound.endExact,published)
   for (const i of ids) sources[i].ranges=[]
   // A long sweep can occupy two separated ranges of the same half.
   for (let k=2n*l/d;k*d<2n*h;k++) {
@@ -173,8 +225,8 @@ const contains=(p,s)=>onSpan(p,s) && (!s.ranges || s.ranges.some(r=>inRange(p,s,
 // exact contact x with an enclosure for true endpoint x, refining only
 // in case of ties. For two angular endpoints on the same support we
 // instead compare their exact folded phases (cosine decreases on [0,pi]).
-function checkOrder(s,p,other) {
-  if (!s.proxies || !onSpan(p,s)) return
+function checkOrder(s,p,other,probe=false) {
+  if (!s.proxies || !onSpan(p,s)) return true
   const folded=({n,d})=>2n*n>d ? d-n : n
   for (const q of s.proxies) {
     const measured=cmp(scalar(p.x,p.u,p.r,p.w),scalar(q.p.x,q.p.u,q.p.r,q.p.w))
@@ -188,15 +240,17 @@ function checkOrder(s,p,other) {
       const above=z=>sign1((p.x-q.cx*p.w)*q.unit-z*p.w*q.r,p.u*q.unit,p.r)
       const actual=above(h)>0 ? 1 : above(l)<0 ? -1 : 0
       if (actual) {
+        if (probe && measured!==actual) return false
         check(measured===actual,'angular proxy crossed contact')
         break
       }
-      check(q.bits<12288,'angular contact isolation budget')
+      check(q.bits<24576,'angular contact isolation budget')
       q.bits*=2
       q.unit=1n<<BigInt(q.bits+48)
       q.x=trig(q.angle,false,q.unit)[0]
     }
   }
+  return true
 }
 function checkShared(s,t) {
   if (!s.proxies) return
@@ -215,7 +269,7 @@ function validateTrimmedVertex(p,sources) {
   throw new Error('unexpected vertex')
 }
 
-function read(raw,g,closed) {
+function read(raw,g,closed,published) {
   check(g.schema==='kjdraw.algebraic-network.v1','invalid network schema')
   check(Array.isArray(raw) && raw.length<=512 && Array.isArray(g.sources) &&
     g.sources.length===raw.length,'invalid network sources')
@@ -277,7 +331,7 @@ function read(raw,g,closed) {
   })
   check((!arcs.length && g.angleBounds===undefined) ||
     (Array.isArray(g.angleBounds) && g.angleBounds.length===arcs.length),'missing angle bounds')
-  for (const [j,i] of arcs.entries()) trimArc(g,nodes,sources,parents[i],i,raw[i],g.angleBounds[j])
+  for (const [j,i] of arcs.entries()) trimArc(g,nodes,sources,parents[i],i,raw[i],g.angleBounds[j],published)
   for (const p of nodes) {
     if (arcs.length) validateTrimmedVertex(p,sources)
     else validateVertex(p,sources)
@@ -287,7 +341,7 @@ function read(raw,g,closed) {
 
 // Every isolated contact must exist as a graph vertex. Coincident supports
 // are split at all incident endpoints by the global incidence pass below.
-function checkContacts(nodes,sources) {
+function checkContacts(nodes,sources,occupied) {
   const sorted=nodes.slice().sort(compare)
   for (let i=1;i<sorted.length;i++) check(compare(sorted[i-1],sorted[i]),'duplicate vertex')
   function present(p) {
@@ -311,8 +365,15 @@ function checkContacts(nodes,sources) {
       }
       for (const p of contacts(s,t)) {
         if (!onSpan(p,s) || !onSpan(p,t)) continue
-        checkOrder(s,p)
-        checkOrder(t,p)
+        if (occupied && s.ranges && t.ranges) {
+          // An unstable cut is harmless only if the opposite trim
+          // stays absent. Check this independently for every pair.
+          const a=checkOrder(s,p,undefined,true),b=checkOrder(t,p,undefined,true)
+          check(a && b || a && !contains(p,s) || b && !contains(p,t),'occupied angular cut crossed')
+        } else {
+          checkOrder(s,p)
+          checkOrder(t,p)
+        }
         if (contains(p,s) && contains(p,t)) check(present(p),'missing contact')
       }
     }
@@ -502,9 +563,23 @@ function sweep(g,nodes,sources,{partitions,spans},top) {
   return slabs
 }
 
-export function checkNetwork(raw,graph,{closed=false}={}) {
-  const {sources,nodes,parents}=read(raw,graph,closed)
-  checkContacts(nodes,sources)
+// The geometric checker intentionally admits rational proxy points of any
+// denominator for tolerance and contact experiments. For public SDK outputs
+// also require the original angle's quadrant and reduced half-angle budget.
+export function checkNetwork(raw,graph,options={}) {
+  return verifyNetwork(raw,graph,options,false)
+}
+
+export function checkPublishedNetwork(raw,graph,options={}) {
+  return verifyNetwork(raw,graph,options,true)
+}
+
+function verifyNetwork(raw,graph,{closed=false,angularContacts='support'},published) {
+  const {sources,nodes,parents}=read(raw,graph,closed,published)
+  check(angularContacts==='support' || angularContacts==='occupied','invalid angularContacts')
+  check(graph.angularContacts===(angularContacts==='occupied' && graph.angleBounds ? 'occupied' : undefined),
+    'angular contact policy mismatch')
+  checkContacts(nodes,sources,angularContacts==='occupied')
   const atoms=split(nodes,sources,graph.edges,parents)
   const top=topology(graph,nodes,atoms.spans)
   const x=sweep(graph,nodes,sources,atoms,top)

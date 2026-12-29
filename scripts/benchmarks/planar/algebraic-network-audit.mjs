@@ -4,11 +4,11 @@ import { auditRadians } from './algebraic-audit-degrees.mjs'
 // Production code and the frozen verifier are not dependencies.
 import {axis,binary,chord,circle,covers,ensure,intersections,latitude,lex,
   onCircle,order,point,sign} from './algebraic-audit-geometry.mjs'
-import {certifyAngle} from './algebraic-audit-angle.mjs'
+import {certifyAngle,checkAngleGrid} from './algebraic-audit-angle.mjs'
 import {auditTopology} from './algebraic-audit-topology.mjs'
 import {auditFaces} from './algebraic-audit-faces.mjs'
 
-const precision=n=>[96,192,384,768,1536,3072,6144].includes(n)
+const precision=n=>[96,192,384,768,1536,3072,6144,12288,24576].includes(n)
 const array=(a,n)=>Array.isArray(a) && a.length<=n
 const validId=(i,a)=>Number.isSafeInteger(i) && i>=0 && i<a.length
 function integer(s) {
@@ -108,11 +108,11 @@ function lookup(points) {
 
 // The phase order must agree with the proxy order on each horizontal
 // half, including against cuts which the proxy could have excluded.
+function stableCut(s,p) {
+  return s.tips.every(t=>latitude(s,p)!==latitude(s,t.p) || axis(t.p,p)===t.proof.compareCut(p))
+}
 function checkCut(s,p) {
-  for (const t of s.tips) {
-    if (latitude(s,p)!==latitude(s,t.p)) continue
-    ensure(axis(t.p,p)===t.proof.compareX(p),'angular endpoint crossed a cut')
-  }
+  ensure(stableCut(s,p),'angular endpoint crossed a cut')
 }
 
 // Only the source data determines these intervals. For a line the
@@ -177,7 +177,7 @@ function sparsePairs(supports) {
   return {peers,stats:{axis:y?'y':'x',overlaps:count,candidates}}
 }
 
-function rebuild(raw,g,points,base,closed,degreeMode,sparse) {
+function rebuild(raw,g,points,base,closed,degreeMode,sparse,occupied,published) {
   const find=lookup(points), lift=x=>scaled(x,base)
   const groups=new Map(), sources=[], angles=[]
   const register=(source,s)=>{
@@ -237,7 +237,7 @@ function rebuild(raw,g,points,base,closed,degreeMode,sparse) {
       ensure(n*f.d===d*f.n,'inconsistent angle phase')
       angles.push({source:i,endpoint:name,id,evidence:proof.evidence})
       if (exact) s.fixed.push(p)
-      else s.tips.push({p,f,proof})
+      else s.tips.push({p,f,proof,radius:r})
       return p
     }
     const a=endpoint('start',start), b=endpoint('end',end)
@@ -271,8 +271,16 @@ function rebuild(raw,g,points,base,closed,degreeMode,sparse) {
       const t=supports[peers?peers[k]:k], roots=intersections(s,t)
       for (const p of roots) {
         const insideS=s.parts.some(a=>covers(s,a,p)), insideT=t.parts.some(a=>covers(t,a,p))
-        if (insideT || t.angular) checkCut(s,p)
-        if (insideS || s.angular) checkCut(t,p)
+        if (occupied && s.angular && t.angular) {
+          // Aggregate all originals by support, including fixed copies.
+          // A root swept by either set of tips requires a permanently
+          // empty opposing support at that location.
+          const movingS=!stableCut(s,p),movingT=!stableCut(t,p)
+          ensure(!(movingS && (insideT || movingT) || movingT && insideS),'occupied cut changed sides')
+        } else {
+          if (insideT || t.angular) checkCut(s,p)
+          if (insideS || s.angular) checkCut(t,p)
+        }
         if (!insideS || !insideT) continue
         const id=find(p,'missing cross-support contact')
         s.ids.add(id)
@@ -282,6 +290,8 @@ function rebuild(raw,g,points,base,closed,degreeMode,sparse) {
       }
     }
   }
+  if (published) for (const s of supports) for (const tip of s.tips)
+    checkAngleGrid(tip.p,s.cx,s.cy,tip.radius,tip.proof.evidence)
   return {supports,sources,angles,pairs,contacts,tangencies,sweep:sweep?.stats}
 }
 
@@ -417,10 +427,24 @@ function correspondence(raw,g,{angles,sources},refs,routes) {
 
 // Opt-in sparse mode admits more source spans without raising the
 // incidence, output, face-section or pair-comparison budgets.
-export function auditNetwork(raw,g,{closed=false,degreeMode,sparse=false}={}) {
+// Synthetic disk and contact fixtures can intentionally use finer
+// rational points than the output grid. Keep that geometric claim
+// separate from the stricter claim about a published SDK witness.
+export function auditNetwork(raw,g,options={}) {
+  return audit(raw,g,false,options)
+}
+
+export function auditPublishedNetwork(raw,g,options={}) {
+  return audit(raw,g,true,options)
+}
+
+function audit(raw,g,published,{closed=false,degreeMode,sparse=false,angularContacts='support'}) {
   ensure(typeof sparse==='boolean','invalid sparse mode')
   const {points,base}=read(raw,g,closed,degreeMode,sparse)
-  const result=rebuild(raw,g,points,base,closed,degreeMode,sparse)
+  ensure(angularContacts==='support' || angularContacts==='occupied','invalid angularContacts')
+  ensure(g.angularContacts===(angularContacts==='occupied' && g.angleBounds ? 'occupied' : undefined),
+    'angular contact policy mismatch')
+  const result=rebuild(raw,g,points,base,closed,degreeMode,sparse,angularContacts==='occupied',published)
   const {curves,refs,uses,routes}=verifyEdges(g,points,result)
   const topology=auditTopology(g,points,curves)
   const sections=auditFaces(g,points,refs,result.supports)
