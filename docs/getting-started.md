@@ -8,7 +8,7 @@ No dependency installation is needed. Modern browsers with ES modules, Canvas 2D
 
 Select objects by clicking their geometry. Use L/P/C/A/T/D for line, polyline, circle, arc, text and distance; V returns to selection and Escape cancels. Scroll to zoom and middle-drag to pan. Snaps use SDK endpoint/midpoint/center/nearest queries. The reference renderer intentionally excludes some complex formatting and nested resource behavior; unsupported view entities remain in the document.
 
-Open accepts DXF, KJD and KJP files, with a 20 MiB playground limit. KJP downloads preserve the entire project; DXF exports the active document through the published bounded ASCII profile. Browser-tab reload discards unsaved edits. For persistent storage, integrate `BrowserKjpFileBinding` or your own native project provider.
+Open accepts DXF, KJD and KJP files up to 20 MiB by default. For a larger trusted DXF, review the [one-file large drawing option](large-dxf.md#desktop-playground) before opening. KJP downloads preserve the entire project; DXF exports the active document through the published bounded ASCII profile. Browser-tab reload discards unsaved edits. For persistent storage, integrate `BrowserKjpFileBinding` or your own native project provider.
 
 ## Consume the SDK
 

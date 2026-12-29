@@ -2,6 +2,7 @@ import { openDrawingInspection } from '../../packages/kjdraw-sdk/src/drawing-ins
 import { captureDrawingView } from '../../packages/kjdraw-sdk/src/drawing-image.js'
 import { BrowserKjpFileBinding, createKJDrawSDK, getDocumentSnapSettings, getDwgConversionProvenance, KJProjectSession, instantiateKJCoreWasm, createWasmGeometryBackend, registerGeometryBackend, createKJCoreDocumentAuthority, createKJCoreSolidBackend } from '../../packages/kjdraw-sdk/src/index.js'
 import { KJCanvasRenderer, aciColor } from '../../packages/kjdraw-sdk/src/canvas-renderer.js'
+import { sceneCursor } from '../../packages/kjdraw-sdk/src/snap-scene.js'
 import { createDxfPreview } from '../../packages/kjdraw-sdk/src/dxf-preview.js'
 import { kjdrawIcon } from '../../packages/kjdraw-sdk/src/theme.js'
 import { KJDRAW_LAYOUTS, normalizeWorkbenchLayout } from '../../packages/kjdraw-sdk/src/layout.js'
@@ -267,6 +268,50 @@ function modificationPreviewObjects(task){
   for(const id of task.ids){const entity=doc().getObject(id);if(!entity)continue;objects.push(entity);const layer=doc().getObject(entity.payload?.layerId);if(layer)objects.push(layer)}
   return objects
 }
+function drawSnapMarker(ctx){
+  if(snapHit){
+    const [x,y]=point(snapHit.point),label=t(`snap_${snapHit.mode}`)
+    ctx.save();ctx.strokeStyle='#bdf878';ctx.fillStyle='#bdf878';ctx.lineWidth=2;ctx.strokeRect(x-5,y-5,10,10);ctx.font='12px system-ui, sans-serif';ctx.fillText(label,x+10,y-8);ctx.restore()
+  }
+}
+
+// Pointer feedback has its own surface. Keep committed geometry, grips,
+// review overlays and exports on their existing drawing paths.
+let pointerSurface=null, paintedReport=null
+function clearPointerSurface(){
+  if(!pointerSurface||pointerSurface.canvas.hidden)return
+  const layer=pointerSurface.canvas
+  pointerSurface.setTransform(1,0,0,1,0,0)
+  pointerSurface.clearRect(0,0,layer.width,layer.height)
+  layer.hidden=true
+}
+function paintPointer(){
+  if(viewportRenderFrame||canvasRenderer.document!==doc()||canvasRenderer.report.total<4096||
+      selection.size||dragMove||selectionBox||gripDrag||boundaryEdit||modification||
+      fence||translation||pendingPlan||agentChat?.preview||dxfRead)return false
+  const draft=drafting?.session.preview(cursor??undefined)
+  const guide=!drafting&&start&&cursor?{type:'LINE',payload:{start,end:cursor}}:null
+  clearPointerSurface()
+  if(!draft&&!guide&&!snapHit)return true
+  if(!pointerSurface){
+    const layer=document.createElement('canvas')
+    layer.className='pointer-overlay'
+    layer.setAttribute('aria-hidden','true')
+    pointerSurface=layer.getContext('2d')
+    if(!pointerSurface)return false
+    canvas.after(layer)
+  }
+  const layer=pointerSurface.canvas
+  if(layer.width!==canvas.width)layer.width=canvas.width
+  if(layer.height!==canvas.height)layer.height=canvas.height
+  layer.hidden=false
+  const ratio=canvas.width/Math.max(1,canvasRenderer.report.width)
+  pointerSurface.setTransform(ratio,0,0,ratio,0,0)
+  if(draft)canvasRenderer.drawPreview([draft],'#77a7ff',[0,0],[],pointerSurface)
+  if(guide)canvasRenderer.drawPreview([guide],'#bdf878',[0,0],[],pointerSurface)
+  drawSnapMarker(pointerSurface)
+  return true
+}
 function render({ scenePainted = false, fitOnOpen = false } = {}) {
   if(viewportRenderFrame){cancelAnimationFrame(viewportRenderFrame);viewportRenderFrame=0}
   if(!sdk?.activeDocument)return
@@ -310,7 +355,9 @@ function render({ scenePainted = false, fitOnOpen = false } = {}) {
     const [sx,sy]=point(moving.base),[ex,ey]=point(cursor)
     ctx.save();ctx.strokeStyle='#77a7ff';ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(sx,sy);ctx.lineTo(ex,ey);ctx.stroke();ctx.restore()
   }
-  if(drafting){const preview=drafting.session.preview(cursor??undefined);if(preview)drawOverlayEntity(preview,'#77a7ff')}
+  const transient=paintPointer()
+  if(!transient)clearPointerSurface()
+  if(!transient&&drafting){const preview=drafting.session.preview(cursor??undefined);if(preview)drawOverlayEntity(preview,'#77a7ff')}
   if(modification){
     const points=[...modification.points];if(cursor&&points.length<modification.definition.pointKeys.length)points.push(cursor)
     try{
@@ -328,7 +375,7 @@ function render({ scenePainted = false, fitOnOpen = false } = {}) {
     }catch{workbench.dataset.modificationPreviewCount='0';workbench.dataset.modificationPreviewOmitted='0'}
   }else{delete workbench.dataset.modificationPreviewCount;delete workbench.dataset.modificationPreviewOmitted}
   if(agentChat?.preview){canvasRenderer.drawPreview(agentChat.preview.before,'#e6a04b');canvasRenderer.drawPreview(agentChat.preview.after,'#77a7ff',[0,0],agentChat.preview.resources)}
-  if(!drafting&&start&&cursor){
+  if(!transient&&!drafting&&start&&cursor){
     drawOverlayEntity({type:'LINE',payload:{start,end:cursor}},'#bdf878')
   }
   if(gripDrag?.preview)drawOverlayEntity(gripDrag.preview,'#77a7ff')
@@ -342,16 +389,18 @@ function render({ scenePainted = false, fitOnOpen = false } = {}) {
     ctx.fillRect(Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.abs(a[0]-b[0]),Math.abs(a[1]-b[1]));ctx.strokeRect(Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.abs(a[0]-b[0]),Math.abs(a[1]-b[1]));ctx.restore()
   }
   if(fence?.points.length){ctx.save();ctx.strokeStyle='#34d399';ctx.setLineDash([5,4]);ctx.beginPath();for(const [index,p] of [...fence.points,...(cursor?[point(cursor)]:[])].entries())index?ctx.lineTo(...p):ctx.moveTo(...p);ctx.stroke();ctx.restore()}
-  if(snapHit){
-    const [x,y]=point(snapHit.point),label=t(`snap_${snapHit.mode}`)
-    ctx.save();ctx.strokeStyle='#bdf878';ctx.fillStyle='#bdf878';ctx.lineWidth=2;ctx.strokeRect(x-5,y-5,10,10);ctx.font='12px system-ui, sans-serif';ctx.fillText(label,x+10,y-8);ctx.restore()
-  }
+  if(!transient)drawSnapMarker(ctx)
+  paintedReport=canvasRenderer.report
 }
 function scheduleViewportRender(){if(!viewportRenderFrame)viewportRenderFrame=requestAnimationFrame(()=>{viewportRenderFrame=0;render()})}
-function resize() {
+function resize(automatic=false) {
   const rect = canvas.getBoundingClientRect();width=rect.width;height=rect.height
   if([selectionBox,gripDrag,dragMove,fence].some(binding=>binding&&!pointerBindingValid(binding)))cancelSelectionGestures()
-  canvasRenderer.resize(width,height);render({scenePainted:true})
+  if(automatic===true){
+    canvasRenderer.resizeIfNeeded(width,height)
+    if(paintedReport===canvasRenderer.report)return
+  }else canvasRenderer.resize(width,height)
+  render({scenePainted:true})
 }
 function fit(){cancelSelectionGestures();canvasRenderer.fit();render({scenePainted:true})}
 function previewAgentDrawing(view){
@@ -661,7 +710,7 @@ function refresh({ fitOnOpen = false } = {}) {
     if(selectedHatches.length===1){const hatch=selectedHatches[0],sources=selectedEntities.filter(item=>item.id!==hatch.id).map(item=>item.id),editHatch=document.createElement('button');editHatch.dataset.action='edit-hatch';editHatch.textContent=t('hatchEdit');editHatch.onclick=()=>run(()=>editSelectedHatch(hatch,sources));$('inspector').append(editHatch)}
     const erase=document.createElement('button');erase.textContent=t('deleteSelected');erase.onclick=()=>run(()=>execute('ERASE',{ids:selectedIds()}));$('inspector').append(erase)
   }
-  else {field($('inspector'),t('revision'),doc().revision);field($('inspector'),t('modelEntities'),modelEntityCount);field($('inspector'),t('kernel'),authority?'Rust / WASM':t('jsReference'));field($('inspector'),t('units'),doc().header.units??'unspecified');const editor=document.createElement('div');editor.className='property-editor';const label=document.createElement('label');label.textContent=t('globalLinetypeScale');const input=document.createElement('input');input.type='number';input.min='0.000001';input.step='0.1';input.value=String(doc().header.systemVariables.LTSCALE??1);input.dataset.property='global-linetype-scale';label.append(input);const apply=document.createElement('button');apply.textContent=t('applyProperties');apply.onclick=()=>run(()=>execute('SETVAR',{name:'LTSCALE',value:Number(input.value)}));editor.append(label,apply);$('inspector').append(editor);const help=document.createElement('div');help.className='inspector-empty';help.innerHTML=kjdrawIcon('select');help.append(document.createTextNode(t('inspectHint')));$('inspector').append(help)}
+  else {field($('inspector'),t('revision'),doc().revision);field($('inspector'),t('modelEntities'),modelEntityCount);field($('inspector'),t('kernel'),doc().hasAuthoritativeBackend?'Rust / WASM':t('jsReference'));field($('inspector'),t('units'),doc().header.units??'unspecified');const editor=document.createElement('div');editor.className='property-editor';const label=document.createElement('label');label.textContent=t('globalLinetypeScale');const input=document.createElement('input');input.type='number';input.min='0.000001';input.step='0.1';input.value=String(doc().header.systemVariables.LTSCALE??1);input.dataset.property='global-linetype-scale';label.append(input);const apply=document.createElement('button');apply.textContent=t('applyProperties');apply.onclick=()=>run(()=>execute('SETVAR',{name:'LTSCALE',value:Number(input.value)}));editor.append(label,apply);$('inspector').append(editor);const help=document.createElement('div');help.className='inspector-empty';help.innerHTML=kjdrawIcon('select');help.append(document.createTextNode(t('inspectHint')));$('inspector').append(help)}
   if(measurement)renderMeasurement($('inspector'),measurement)
   syncAgentAvailability()
   render({fitOnOpen})
@@ -1051,7 +1100,18 @@ function applyOpenedProject(project,next,fileName,{converted=false}={}){
   try{previous.session?.destroy()}catch{}
 }
 let dxfRead=null
-async function readPlaygroundDxf(next,file){
+const largeDxfLimits=Object.freeze({maxBytes:64*1024*1024,maxEntities:1_000_000,maxTags:8_000_000})
+async function confirmLargeDxf(file){
+  const zh=i18n.locale==='zh',size=(file.size/1024/1024).toFixed(1)+' MiB'
+  return requestLocalCommand({
+    title:zh?'打开大型 DXF？':'Open large DXF?',
+    description:zh
+      ? `${file.name} · ${size}。仅为这次打开启用本地 Worker 和 JavaScript 文档模式。上限 64 MiB、100 万图元、800 万标签。可能占用数 GB 内存，请先保存工作，只打开可信文件。`
+      : `${file.name} · ${size}. This file will use a local worker and JavaScript document mode. Limits for this open are 64 MiB, 1 million entities and 8 million tags. It can use several GB of memory. Save your work first and only open trusted files.`,
+    submitLabel:zh?'仅本次打开':'Open once',
+  })
+}
+async function readPlaygroundDxf(next,file,large=false){
   dxfRead?.abort()
   const controller=new AbortController(),preview=createDxfPreview(canvas,canvasRenderer.theme)
   dxfRead=controller
@@ -1060,15 +1120,22 @@ async function readPlaygroundDxf(next,file){
   try{
     const drawing=await next.readDocument(file,{
       format:'DXF',signal:controller.signal,onDxfPreview:preview.push,
+      ...(large?{dxfWorker:true,limits:largeDxfLimits}:{}),
       onProgress({phase,completed,total}){
         if(controller.signal.aborted)return
         const zh=i18n.locale==='zh'
         const label=phase==='source'?(zh?'正在读取 DXF':'Reading DXF'):phase==='parse'?(zh?'正在解析 DXF':'Parsing DXF'):(zh?'正在构建图纸':'Building drawing')
+        if(phase==='import'&&total&&completed===total){
+          message(zh?'正在整理图纸 · Esc 取消':'Finalizing drawing · Esc cancels')
+          return
+        }
         const amount=total?Math.floor(completed/total*100)+'%':completed.toLocaleString()
         message(`${label} · ${amount} · ${zh?'Esc 取消':'Esc cancels'}`)
       },
     })
     try{
+      controller.signal.throwIfAborted()
+      message(i18n.locale==='zh'?'正在建立空间索引 · Esc 取消':'Indexing drawing · Esc cancels')
       await canvasRenderer.prepareDocument(drawing,{spaceId:null,signal:controller.signal})
       controller.signal.throwIfAborted()
     }catch(error){next.closeDocument(drawing.id);throw error}
@@ -1085,12 +1152,32 @@ async function readPlaygroundDxf(next,file){
 }
 async function openFile(file){
   if(!file)return
+  const name=file.name.toLowerCase(),dxf=name.endsWith('.dxf')
+  const large=file.size>20*1024*1024
+  if(large&&(!dxf||file.size>largeDxfLimits.maxBytes))throw new Error('Playground file limit exceeded')
+  if(large&&!await confirmLargeDxf(file))return
   setTool('select')
-  if(file.size>20*1024*1024)throw new Error('Playground file limit: 20 MiB. Use the SDK directly for larger files.')
-  rejectPendingPlan();const next=createKJDrawSDK({documentAuthority:authority,solidAuthority});registerShowcaseCommand(next);let project
-  if(file.name.toLowerCase().endsWith('.kjp'))project=await KJProjectSession.open(new Uint8Array(await file.arrayBuffer()),{sdk:next})
+  rejectPendingPlan()
+  // Keep the large document in one JS store rather than mirroring the entire
+  // drawing in WASM linear memory. Normal opens still use the configured SDK.
+  const createSessionSdk=expanded=>{
+    const next=createKJDrawSDK({documentAuthority:expanded?undefined:authority,solidAuthority})
+    registerShowcaseCommand(next)
+    return next
+  }
+  let next=createSessionSdk(large),project
+  if(name.endsWith('.kjp'))project=await KJProjectSession.open(new Uint8Array(await file.arrayBuffer()),{sdk:next})
   else {
-    const drawing=file.name.toLowerCase().endsWith('.dxf')?await readPlaygroundDxf(next,file):await next.readDocument(await file.text(),{format:'KJD'})
+    let drawing
+    if(dxf){
+      try{drawing=await readPlaygroundDxf(next,file,large)}
+      catch(error){
+        if(large||!/^DXF (?:tag|entity) count exceeds the [0-9]+ read limit$/.test(error.message))throw error
+        if(!await confirmLargeDxf(file))return
+        next=createSessionSdk(true)
+        drawing=await readPlaygroundDxf(next,file,true)
+      }
+    }else drawing=await next.readDocument(await file.text(),{format:'KJD'})
     if(!drawing)return
     project=KJProjectSession.create({sdk:next,title:file.name,documents:[drawing]})
   }
@@ -1129,10 +1216,18 @@ async function openDwgFile(file){
     dwgSettingsUI.fail(new Error(detail));message(`${i18n.locale==='zh'?'DWG 转换失败，当前图纸未更改。':'DWG conversion failed. The current drawing was not changed.'} ${detail}`)
   }
 }
-let failedFileName=''
-function fileOpenFailure(name){return i18n.locale==='zh'?`无法打开“${name}”。文件内容无效或不受支持；当前图纸未更改。请检查文件后重试。`:`Could not open “${name}”. Its contents are invalid or unsupported. The current drawing was not changed. Check the file and try again.`}
-function hideFileOpenError(){$('file-open-error').hidden=true;failedFileName=''}
-function showFileOpenError(file){failedFileName=file?.name||'';const text=fileOpenFailure(failedFileName||(i18n.locale==='zh'?'所选文件':'the selected file'));$('file-open-error-message').textContent=text;$('file-open-error').hidden=false;return text}
+let failedFileName='',failedFileLimit=0
+function fileOpenFailure(name){
+  if(failedFileLimit)return i18n.locale==='zh'
+    ? `无法打开“${name}”。文件超过 ${failedFileLimit} MiB 上限。当前图纸未更改。`
+    : `Could not open “${name}”. The file exceeds the ${failedFileLimit} MiB limit. The current drawing was not changed.`
+  return i18n.locale==='zh'?`无法打开“${name}”。文件内容无效或不受支持；当前图纸未更改。请检查文件后重试。`:`Could not open “${name}”. Its contents are invalid or unsupported. The current drawing was not changed. Check the file and try again.`}
+function hideFileOpenError(){$('file-open-error').hidden=true;failedFileName='';failedFileLimit=0}
+function showFileOpenError(file){
+  failedFileName=file?.name||''
+  const limit=failedFileName.toLowerCase().endsWith('.dxf')?64:20
+  failedFileLimit=file?.size>limit*1024*1024?limit:0
+  const text=fileOpenFailure(failedFileName||(i18n.locale==='zh'?'所选文件':'the selected file'));$('file-open-error-message').textContent=text;$('file-open-error').hidden=false;return text}
 async function openFileWithFeedback(file){
   if(!file)return
   if(file.name.toLowerCase().endsWith('.dwg'))return openDwgFile(file)
@@ -1379,8 +1474,8 @@ function snap(p,excludeIds=[],referencePoint=null){
   const options={radius:settings.aperture/camera.scale,modes:settings.modes,spaceId:activeSpaceId(),...(referencePoint?{referencePoint}:{})}
   // The core filters the active drawing space and hidden/frozen entities. Avoid
   // materializing every visible id on the common pointer-move path.
-  if(excludeIds.length)options.entityIds=visibleEntities().filter(entity=>isVisible(entity)&&!excludeIds.includes(entity.id)).map(entity=>entity.id)
-  const hit=sdk.snap(p,options)[0]
+  if(excludeIds.length)options.excludeEntityIds=excludeIds
+  const hit=sdk.snap(sceneCursor(p,canvasRenderer),options)[0]
   if(hit){snapHit=hit;workbench.dataset.snapMode=hit.mode}
   return hit?.point??p
 }
@@ -1397,7 +1492,7 @@ canvas.onpointermove=e=>{
   const p=pointer(e)
   const binding=selectionBox??gripDrag??dragMove??fence
   if(binding&&!pointerBindingValid(binding)){cancelSelectionGestures();message(t('interactionChanged'));render();return}
-  if(pan){canvasRenderer.panBy(p[0]-pan.p[0],p[1]-pan.p[1]);pan.p=p;render();return}
+  if(pan){canvasRenderer.panBy(p[0]-pan.p[0],p[1]-pan.p[1],{render:false});pan.p=p;scheduleViewportRender();return}
   if(selectionBox){selectionBox.current=p;cursor=world(p);$('hint').textContent=t(p[0]<selectionBox.start[0]?'crossingHint':'windowHint');render();return}
   if(gripDrag){
     const target=translationPoint(world(p),gripDrag.grip.point,[gripDrag.grip.entityId]);cursor=[target[0],target[1],gripDrag.grip.point[2]];gripDrag.target=cursor;gripDrag.started=Math.hypot(p[0]-gripDrag.start[0],p[1]-gripDrag.start[1])>=3
@@ -1414,7 +1509,9 @@ canvas.onpointermove=e=>{
   cursor=['PEDIT','BREAK'].includes(modification?.definition.command)?world(p):transformBase?translationPoint(world(p),transformBase):constrainedPoint(world(p));$('coordinates').textContent=`X ${cursor[0].toFixed(2)} · Y ${cursor[1].toFixed(2)}`
   const grip=tool==='select'&&selectedIds().length===1&&!dragMove?canvasRenderer.hitGrip(p):null,nextHover=grip?`${grip.entityId}:${grip.id}`:null
   if(nextHover!==hoveredGrip){hoveredGrip=nextHover;canvas.style.cursor=grip?'crosshair':tool==='pan'?'grab':tool==='select'?'default':'crosshair';render()}
-  if(start||drafting||modification||translation?.base||dragMove?.started||fence||snapHit||hadSnap)render()
+  if(start||drafting||modification||translation?.base||dragMove?.started||fence||snapHit||hadSnap){
+    if(!paintPointer()&&!viewportRenderFrame)render()
+  }
 }
 canvas.onpointerdown=e=>{
   if(unrelatedPointer(e)||pan||selectionBox||gripDrag||dragMove)return
@@ -1470,10 +1567,12 @@ canvas.onpointerup=e=>{
   const box=selectionBox?.pointerId===e.pointerId?selectionBox:null,grip=gripDrag?.pointerId===e.pointerId?gripDrag:null,drag=dragMove?.pointerId===e.pointerId?dragMove:null,binding=box??grip??drag
   const valid=!binding||pointerBindingValid(binding),location=pointer(e)
   if(binding)cancelSelectionGestures()
-  if(pan?.pointerId===e.pointerId)pan=null
+  const endedPan=pan?.pointerId===e.pointerId
+  if(endedPan)pan=null
   if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId)
   canvas.style.cursor=tool==='pan'?'grab':tool==='select'?'default':'crosshair'
   if(!valid){message(t('interactionChanged'));render();return}
+  if(endedPan)return
   if(box){const moved=Math.hypot(location[0]-box.start[0],location[1]-box.start[1])>=3;if(box.boundary){if(boundaryEdit===box.boundary)run(()=>setBoundarySelection(moved?canvasRenderer.selectBox(box.start,location,{includeLocked:true}):[],box.operation,box.initialIds));return}applySelection(moved?canvasRenderer.selectBox(box.start,location):[],box.operation,box.initialIds);$('hint').textContent=t('canvasHint');return}
   if(grip){
     if(grip.started){const point=translationPoint(world(location),grip.grip.point,[grip.grip.entityId]),target=[point[0],point[1],grip.grip.point[2]];run(async()=>{editEntityGrip(grip.entity,grip.grip.id,target);await execute('GRIPEDIT',{id:grip.grip.entityId,gripId:grip.grip.id,point:target},{expectedRevision:grip.revision});message(t('gripApplied'))})}
@@ -1529,9 +1628,13 @@ window.addEventListener('keydown',e=>{
   const tools={e:'ellipse',x:'xline',q:'point',t:'text',d:'measure',v:'select'}
   if(tools[key]){e.preventDefault();setTool(tools[key])}
 })
-window.addEventListener('resize',()=>requestAnimationFrame(resize))
+let sizeFrame=0
+function scheduleResize(){
+  if(!sizeFrame)sizeFrame=requestAnimationFrame(()=>{sizeFrame=0;resize(true)})
+}
+window.addEventListener('resize',scheduleResize)
 i18n.apply()
-new ResizeObserver(()=>requestAnimationFrame(resize)).observe($('drop-zone'))
+new ResizeObserver(scheduleResize).observe($('drop-zone'))
 const narrowLayout=window.matchMedia('(max-width: 780px)')
 if(narrowLayout.matches)setPanelOpen('inspector',false)
 narrowLayout.addEventListener('change',event=>{if(boundaryEdit)setTool('select');if(event.matches){setPanelOpen('layers',false);setPanelOpen('inspector',false);requestAnimationFrame(resize)}})
@@ -1587,7 +1690,7 @@ function initializeWorkbenchChrome(){
   for(const [name,icon,key] of [['select','select','select'],['fence','polyline','fence'],['pan','pan','pan'],['fit','fit','fit'],['zoom-in','zoom-in','zoomIn'],['zoom-out','zoom-out','zoomOut']]){
     const button=document.createElement('button');button.id=`nav-${name}`;button.innerHTML=kjdrawIcon(icon);button.dataset.i18nTitle=key;button.dataset.i18nLabel=key;button.title=t(key);button.setAttribute('aria-label',t(key))
     if(['select','pan','fence'].includes(name)){button.dataset.tool=name;button.onclick=()=>setTool(name)}
-    else button.onclick=()=>{if(name==='fit')fit();else {canvasRenderer.zoomAt(name==='zoom-in'?1.25:.8);render()}canvas.focus()}
+    else button.onclick=()=>{if(name==='fit')fit();else {canvasRenderer.zoomAt(name==='zoom-in'?1.25:.8);render({scenePainted:true})}canvas.focus()}
     navigator.append(button)
   }
   $('drop-zone').append(navigator)

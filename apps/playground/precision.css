@@ -376,3 +376,6 @@ summary { cursor: pointer; color: var(--kj-muted); }
 @media (max-height: 580px) and (max-width: 440px), (max-height: 360px) {
   .stage-label { display: none; }
 }
+
+.stage canvas.pointer-overlay { position: absolute; inset: 0; pointer-events: none; }
+.stage canvas.pointer-overlay[hidden] { display: none; }

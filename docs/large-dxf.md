@@ -50,7 +50,7 @@ The wireframe samples model-space LINE, CIRCLE, ARC and LWPOLYLINE geometry. Cir
 
 The worker transfers one JSON object map at a time, up to 512 objects per page. It can serialize one page ahead while waiting for the host to request it. With a compatible KJCore WASM authority, each page enters native staging directly. Recent kernels validate the staged graph in bounded steps and expose a byte range for synchronous UTF-8 decoding of each page. The host checks that range again on every read, including after memory growth. Earlier kernels still support indexed reads and synchronous final validation. Both paths validate a complete object graph before exposing a document. Cancellation releases the worker and any pending native import. Final validation yields between groups of objects. Native finalization, complex individual objects and fitting the full scene can still produce long frames.
 
-The default read limits remain 64 MiB, 4,000,000 tags and 250,000 entities. Playground retains its 20 MiB file limit. Resident drawing objects, non-entity sections, large compound records and optional WASM memory still scale with content. The existing ASCII DXF compatibility scope applies.
+The default read limits remain 64 MiB, 4,000,000 tags and 250,000 entities. The desktop Playground starts with a 20 MiB limit and can request a larger budget for one DXF. Resident drawing objects, non-entity sections, large compound records and optional WASM memory still scale with content. The existing ASCII DXF compatibility scope applies.
 
 ## Fit and paint once
 
@@ -81,3 +81,38 @@ The fixture contains four lines for every circle. The script checks geometry, ha
 Omit `--fit-on-open` to measure separate attach and fit calls. The initial canvas timer starts after reading and includes spatial index preparation when enabled. With Long Tasks API support, the report also shows the count, maximum duration and time above the 50 ms threshold for main-thread tasks. Load phases include waiting time. Compare `editableFrameMs` for end-to-end timing. In the 100,000-entity fixture, the close-up shows 24 objects. The script checks the visible count, point picking and box selection before and after moving a line out of view. Edit time includes the synchronous redraw of that viewport. A fit showing the entire drawing, full application refresh or edits with dependencies can cost more.
 
 V8 heap peaks are sampled separately in the page and worker. They can occur at different times and exclude graphics allocations and WASM linear memory. Forced-GC readings describe retained JavaScript memory at the stated checkpoints. These measurements do not represent total browser memory or performance on every drawing.
+
+## Desktop Playground
+
+Save your work first. Choose **Open** and select a trusted ASCII DXF.
+A file above 20 MiB and up to 64 MiB prompts for **Open once**. A smaller
+DXF that reaches the ordinary entity or tag limit can offer the same choice.
+Cancel to keep the current drawing, or press Escape during the read.
+KJD and KJP still have the 20 MiB limit.
+
+The larger option uses a local module Worker and JavaScript document storage
+to avoid a second full copy in WASM linear memory. It allows up to 1,000,000
+input entities and 8,000,000 tags for that open only. These are upper bounds,
+not promises of available memory. A dense file can use several GB of RAM.
+Manual drawing, snaps and undo remain available when the Agent's separate
+250,000-entity pattern inspection budget prevents a chat session.
+
+The embedded SDK workbench keeps its usual import limits. It displays
+progress for each phase, labels sampled previews and supports cancellation
+during import and spatial indexing. The entity count can finish before
+document validation and indexing are complete.
+
+### Reproduce a one-million-line desktop open
+
+Run in a checkout with Playwright Chromium installed, on a machine with
+sufficient free memory. The fixture is generated in the browser. No drawing
+or model service is needed.
+
+```sh
+KJDRAW_DESKTOP_MILLION=1 npx playwright test tests/browser/playground-large-dxf.spec.mjs --project=chromium
+```
+
+This test uses the Playground file input, confirms the expanded budget,
+zooms in, checks pointer feedback, creates a line and undoes it.
+[The separate workbench benchmark](interactive-performance.md) measures
+camera movement in a fixed local view after the file has loaded.
