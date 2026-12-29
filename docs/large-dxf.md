@@ -90,8 +90,13 @@ DXF that reaches the ordinary entity or tag limit can offer the same choice.
 Cancel to keep the current drawing, or press Escape during the read.
 KJD and KJP still have the 20 MiB limit.
 
-The larger option uses a local module Worker and JavaScript document storage
-to avoid a second full copy in WASM linear memory. It allows up to 1,000,000
+In the desktop Playground, DXFs of at least 1 MiB use one JavaScript document
+store when the browser supports Workers. This avoids copying the object graph
+into WASM and reading it back. The WASM geometry backend remains registered.
+The inspector shows the document backend for the current file. Smaller files
+and explicit SDK authority settings keep their usual behavior.
+
+**Open once** also uses this single store and allows up to 1,000,000
 input entities and 8,000,000 tags for that open only. These are upper bounds,
 not promises of available memory. A dense file can use several GB of RAM.
 
@@ -114,8 +119,11 @@ retain their own budgets. Pattern discovery handles up to 250,000 HATCH
 entities and text search up to 100,000 text entities. A move still targets at
 most 64 objects including the expanded selection, and its preview must fit
 the change and byte limits. Approval checks the entire drawing content, even
-when only one line moves. Preparing the first proposal on a revision can take
-longer than opening the file. The canonical UTF-8 input for approval is capped
+when only one line moves. The first proposal on a revision serializes records
+in pages of 512 and computes the full SHA-256 and document fingerprint. Even
+on the compact LINE path this is a full drawing pass and can take seconds.
+Further proposals on the same revision reuse its binding. An edit or undo
+requires a fresh binding. The canonical UTF-8 input for approval is capped
 at 1 GiB and requires contiguous memory for Web Crypto. Manual editing stays
 available if an Agent operation is declined.
 

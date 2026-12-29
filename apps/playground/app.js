@@ -1158,14 +1158,15 @@ async function openFile(file){
   if(large&&!await confirmLargeDxf(file))return
   setTool('select')
   rejectPendingPlan()
-  // Keep the large document in one JS store rather than mirroring the entire
-  // drawing in WASM linear memory. Normal opens still use the configured SDK.
-  const createSessionSdk=expanded=>{
-    const next=createKJDrawSDK({documentAuthority:expanded?undefined:authority,solidAuthority})
+  // Match the browser Worker threshold. Keep a single editable graph for
+  // worker-sized DXFs. Only explicit consent expands the import budgets.
+  const workerSizedDxf=dxf&&file.size>=1024*1024&&typeof Worker==='function'
+  const createSessionSdk=singleStore=>{
+    const next=createKJDrawSDK({documentAuthority:singleStore?undefined:authority,solidAuthority})
     registerShowcaseCommand(next)
     return next
   }
-  let next=createSessionSdk(large),project
+  let next=createSessionSdk(large||workerSizedDxf),project
   if(name.endsWith('.kjp'))project=await KJProjectSession.open(new Uint8Array(await file.arrayBuffer()),{sdk:next})
   else {
     let drawing
