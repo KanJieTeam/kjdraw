@@ -1,6 +1,7 @@
 import { mergeHatchPatternCatalogs, type KJDrawSDK } from './sdk.js'
 import type { KJDocument } from './document.js'
 import { plateCommandFor, plateTools, previewPlate, validatePlateInput, verifyPlateApproval } from './agent-plate.js'
+import { extractRegions, regionAt, holesOf, netArea } from './planar-regions.js'
 import { readPlate, type PlateOperation } from './engineering.js'
 export { registerPlateAgent } from './agent-plate.js'
 import { createCommandReceipt, type KJCommandEnvelope } from './product-contract.js'
@@ -233,6 +234,24 @@ const radius: KJAgentToolSchema = { ...number, exclusiveMinimum: 0 }
 const angle: KJAgentToolSchema = { type: 'number', minimum: 0, maximum: 360 }
 const queryStrings: KJAgentToolSchema = { type: 'array', items: { ...text, maxLength: 512 }, minItems: 0, maxItems: 200 }
 const queryFilters: KJAgentToolSchema = { ...object({ ids: queryStrings, types: queryStrings, layerIds: queryStrings, spaceId: { ...text, maxLength: 512 }, includeHidden: { type: 'boolean' }, bounds: { type: 'array', items: number, minItems: 4, maxItems: 4 } }), required: [] }
+// Like plate tools, region reads belong to the bound full session. Keep
+// previously published unbound and restricted definition tables unchanged.
+const regionScope = { expectedRevision: revision, ids: { ...queryStrings, minItems: 1, maxItems: 4096 } }
+const regionById = objectWithOptional({ ...regionScope, regionId: text }, ['ids'])
+const regionTools: readonly KJAgentToolDefinition[] = [
+  { name: 'cad_extract_regions', effect: 'read',
+    description: 'Read closed XY regions, holes, areas and source IDs at the current drawing revision. Omit ids for all eligible geometry or supply an explicit selection. Use the same revision and selection for follow-up queries.',
+    inputSchema: objectWithOptional(regionScope, ['ids']) },
+  { name: 'cad_region_at', effect: 'read',
+    description: 'Find the bounded region containing a drawing point {x,y} in drawing units. Returns null outside. A boundary point is ambiguous. Optional ids restrict the geometry used.',
+    inputSchema: objectWithOptional({ ...regionScope, point }, ['ids']) },
+  { name: 'cad_holes_of', effect: 'read',
+    description: 'Read the hole boundaries for a regionId from cad_extract_regions or cad_region_at. Repeat the same revision and optional ids selection.',
+    inputSchema: regionById },
+  { name: 'cad_net_area', effect: 'read',
+    description: 'Read net area after subtracting holes, in squared drawing units. Use a regionId from cad_extract_regions or cad_region_at with the same revision and optional ids selection.',
+    inputSchema: regionById },
+]
 const nativeCurveQueryProperties: Record<string, KJAgentToolSchema> = {
   documentId: text, expectedRevision: revision, ownerId: text, units: text,
   ownerPolicy: { type: 'string', enum: ['model-space-only'] },
@@ -1200,8 +1219,9 @@ export class KJAgentToolSession {
     const millimeterTools = ['cad_read_geology_source', 'cad_propose_geology_revision', 'cad_propose_geology_scalar_revision', 'cad_propose_manufacturing_sheet', 'cad_propose_architecture_plan', 'cad_propose_cartesian_chart', 'cad_propose_geology_column', 'cad_propose_geology_section', 'cad_propose_geology_section_example', 'cad_propose_geology_plan_example']
     const sectionPack = this.#geologySectionKnowledge?.pack ?? KJDRAW_GEOLOGY_KNOWLEDGE_PACK
     const sectionRule = sectionPack.rules?.['geology-section-layout'] as Record<string, unknown> | undefined
+    const base = this.#options.toolProfile === 'full' ? [...KJDRAW_AGENT_TOOLS, ...regionTools] : KJDRAW_AGENT_TOOLS
     const tools = this.#plateCommand && units === 'millimeter' && this.#plateCommand === plateCommandFor(this.#sdk)
-      ? [...KJDRAW_AGENT_TOOLS, ...plateTools] : KJDRAW_AGENT_TOOLS
+      ? [...base, ...plateTools] : base
     return deepFreeze(tools.filter(tool => this.#options.toolProfile === 'full' || KJDRAW_GEOLOGY_SCALAR_TOOL_NAMES.includes(tool.name)).filter(tool => !millimeterTools.includes(tool.name) || units === 'millimeter').filter(tool => tool.name !== 'cad_propose_site_plan' || units === 'meter').map(tool => {
       // The published unbound and scalar-v1 tables remain byte-for-byte stable.
       // Only a full bound session advertises this additive read-only capability.
@@ -1399,6 +1419,31 @@ export class KJAgentToolSession {
         }
         else if (name === 'cad_read_components') value = { documentId: document.id, revision: document.revision, ...searchComponentCatalog({ query: args.query, category: args.category, locale: args.locale, limit: args.limit, cursor: args.cursor }) }
         else if (name === 'cad_read_selection_sets') value = createSelectionSetContext(document, args.offset as number, args.limit as number, args.maxBytes as number)
+        else if (regionTools.some(tool => tool.name === name)) {
+          // Do not let structuredClone silently widen a hidden selection.
+          if (Object.hasOwn(input as object, 'ids') && !Object.hasOwn(args, 'ids'))
+            throw new KJValidationError('Region selection must be enumerable')
+          const expectedRevision = args.expectedRevision as number
+          const report = await extractRegions(document, {
+            expectedRevision, ...(args.ids ? { ids: args.ids as string[] } : {}),
+          })
+          this.#assertAttached()
+          if (document.revision !== expectedRevision) throw new KJRevisionConflictError(expectedRevision, document.revision)
+          const { revision, units, status, checksPassed } = report
+          const context = { documentId: document.id, revision, units, status, checksPassed }
+          if (name === 'cad_extract_regions') value = report
+          else if (name === 'cad_region_at') {
+            const { x, y } = args.point as { x: number; y: number }
+            value = { ...context, region: regionAt(report, [x, y]) }
+          } else {
+            const regionId = args.regionId as string
+            value = name === 'cad_holes_of'
+              ? { ...context, regionId, holes: holesOf(report, regionId) }
+              : { ...context, regionId, netArea: netArea(report, regionId) }
+          }
+          if (new TextEncoder().encode(JSON.stringify({ ok: true, value })).length > 1048576)
+            throw new KJValidationError('Region query exceeds 1 MiB. Select fewer entities with ids.')
+        }
         else if (name === 'cad_query_curve_bounds') value = queryNativeCurveBounds(document, input as KJNativeCurveQueryOptions)
         else if (name === 'cad_query_curve_neighborhood') value = queryNativeCurveNeighborhood(document, input as KJNativeCurveNeighborhoodOptions)
         else if (name === 'cad_query_topology') value = createAgentTopologyContext(document, args as unknown as KJAgentTopologyQuery)

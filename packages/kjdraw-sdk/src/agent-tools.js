@@ -1,6 +1,7 @@
 // Generated from agent-tools.ts by scripts/build-typescript.mjs. Do not edit directly.
 import { mergeHatchPatternCatalogs } from './sdk.js';
 import { plateCommandFor, plateTools, previewPlate, validatePlateInput, verifyPlateApproval } from './agent-plate.js';
+import { extractRegions, regionAt, holesOf, netArea } from './planar-regions.js';
 import { readPlate } from './engineering.js';
 export { registerPlateAgent } from './agent-plate.js';
 import { createCommandReceipt } from './product-contract.js';
@@ -179,6 +180,53 @@ const queryFilters = {
     }),
     required: []
 };
+const regionScope = {
+    expectedRevision: revision,
+    ids: {
+        ...queryStrings,
+        minItems: 1,
+        maxItems: 4096
+    }
+};
+const regionById = objectWithOptional({
+    ...regionScope,
+    regionId: text
+}, [
+    'ids'
+]);
+const regionTools = [
+    {
+        name: 'cad_extract_regions',
+        effect: 'read',
+        description: 'Read closed XY regions, holes, areas and source IDs at the current drawing revision. Omit ids for all eligible geometry or supply an explicit selection. Use the same revision and selection for follow-up queries.',
+        inputSchema: objectWithOptional(regionScope, [
+            'ids'
+        ])
+    },
+    {
+        name: 'cad_region_at',
+        effect: 'read',
+        description: 'Find the bounded region containing a drawing point {x,y} in drawing units. Returns null outside. A boundary point is ambiguous. Optional ids restrict the geometry used.',
+        inputSchema: objectWithOptional({
+            ...regionScope,
+            point
+        }, [
+            'ids'
+        ])
+    },
+    {
+        name: 'cad_holes_of',
+        effect: 'read',
+        description: 'Read the hole boundaries for a regionId from cad_extract_regions or cad_region_at. Repeat the same revision and optional ids selection.',
+        inputSchema: regionById
+    },
+    {
+        name: 'cad_net_area',
+        effect: 'read',
+        description: 'Read net area after subtracting holes, in squared drawing units. Use a regionId from cad_extract_regions or cad_region_at with the same revision and optional ids selection.',
+        inputSchema: regionById
+    }
+];
 const nativeCurveQueryProperties = {
     documentId: text,
     expectedRevision: revision,
@@ -5079,10 +5127,14 @@ export class KJAgentToolSession {
         ];
         const sectionPack = this.#geologySectionKnowledge?.pack ?? KJDRAW_GEOLOGY_KNOWLEDGE_PACK;
         const sectionRule = sectionPack.rules?.['geology-section-layout'];
-        const tools = this.#plateCommand && units === 'millimeter' && this.#plateCommand === plateCommandFor(this.#sdk) ? [
+        const base = this.#options.toolProfile === 'full' ? [
             ...KJDRAW_AGENT_TOOLS,
-            ...plateTools
+            ...regionTools
         ] : KJDRAW_AGENT_TOOLS;
+        const tools = this.#plateCommand && units === 'millimeter' && this.#plateCommand === plateCommandFor(this.#sdk) ? [
+            ...base,
+            ...plateTools
+        ] : base;
         return deepFreeze(tools.filter((tool)=>this.#options.toolProfile === 'full' || KJDRAW_GEOLOGY_SCALAR_TOOL_NAMES.includes(tool.name)).filter((tool)=>!millimeterTools.includes(tool.name) || units === 'millimeter').filter((tool)=>tool.name !== 'cad_propose_site_plan' || units === 'meter').map((tool)=>{
             if (tool.name === 'cad_read_geology_source' && this.#options.toolProfile === 'full') return {
                 ...tool,
@@ -5401,7 +5453,52 @@ export class KJAgentToolSession {
                     })
                 };
                 else if (name === 'cad_read_selection_sets') value = createSelectionSetContext(document, args.offset, args.limit, args.maxBytes);
-                else if (name === 'cad_query_curve_bounds') value = queryNativeCurveBounds(document, input);
+                else if (regionTools.some((tool)=>tool.name === name)) {
+                    if (Object.hasOwn(input, 'ids') && !Object.hasOwn(args, 'ids')) throw new KJValidationError('Region selection must be enumerable');
+                    const expectedRevision = args.expectedRevision;
+                    const report = await extractRegions(document, {
+                        expectedRevision,
+                        ...args.ids ? {
+                            ids: args.ids
+                        } : {}
+                    });
+                    this.#assertAttached();
+                    if (document.revision !== expectedRevision) throw new KJRevisionConflictError(expectedRevision, document.revision);
+                    const { revision, units, status, checksPassed } = report;
+                    const context = {
+                        documentId: document.id,
+                        revision,
+                        units,
+                        status,
+                        checksPassed
+                    };
+                    if (name === 'cad_extract_regions') value = report;
+                    else if (name === 'cad_region_at') {
+                        const { x, y } = args.point;
+                        value = {
+                            ...context,
+                            region: regionAt(report, [
+                                x,
+                                y
+                            ])
+                        };
+                    } else {
+                        const regionId = args.regionId;
+                        value = name === 'cad_holes_of' ? {
+                            ...context,
+                            regionId,
+                            holes: holesOf(report, regionId)
+                        } : {
+                            ...context,
+                            regionId,
+                            netArea: netArea(report, regionId)
+                        };
+                    }
+                    if (new TextEncoder().encode(JSON.stringify({
+                        ok: true,
+                        value
+                    })).length > 1048576) throw new KJValidationError('Region query exceeds 1 MiB. Select fewer entities with ids.');
+                } else if (name === 'cad_query_curve_bounds') value = queryNativeCurveBounds(document, input);
                 else if (name === 'cad_query_curve_neighborhood') value = queryNativeCurveNeighborhood(document, input);
                 else if (name === 'cad_query_topology') value = createAgentTopologyContext(document, args);
                 else if (name === 'cad_read_geology_source') {
