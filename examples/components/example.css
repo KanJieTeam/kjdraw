@@ -21,6 +21,9 @@ body.dark {
   --hot: #233a59;
 }
 .wrap { max-width: 1580px; padding-inline: clamp(12px, 3.2vw, 56px); margin-inline: auto }
+#recovery, .file-tools { margin-top: 14px }
+.file-tools summary { cursor: pointer; color: var(--accent); font-weight: 550; padding: 8px 0 }
+#text-edit { max-width: 720px }
 .site { background: var(--panel); border-bottom: 1px solid var(--line) }
 .bar, .brand, .lock, .tabs, .segments { display: flex; align-items: center; gap: 10px }
 .site .bar { height: 60px }

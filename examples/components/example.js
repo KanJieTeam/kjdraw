@@ -1,5 +1,5 @@
 import {
-  createKJDrawSDK, createKJDrawEditor, createDrawingSummary, createEntityBrowser, extractRegions,
+  createKJDrawSDK, createKJDrawEditor, createDrawingRecoveryPanel, createDXFTextPanel, createDrawingSummary, createEntityBrowser, extractRegions,
 } from '../../packages/kjdraw-sdk/src/index.js'
 
 // Six recessed mounting holes on an 88 mm pitch circle, with an axial section.
@@ -231,7 +231,15 @@ function panel() {
   showCode()
 }
 
+let textPanel
+function showTextPanel() {
+  if (!byId('text-edit').parentElement.open) return
+  textPanel ??= createDXFTextPanel(byId('text-edit'), options())
+}
+byId('text-edit').parentElement.addEventListener('toggle', showTextPanel)
+
 function translate() {
+  textPanel?.setOptions(options())
   document.documentElement.lang = options().locale
   document.querySelector('[data-area-options]').setAttribute('aria-label', t('Projection', '投影方式'))
   document.title = t('KJDraw · Components', 'KJDraw · 组件中心')
@@ -338,6 +346,7 @@ try {
   editor.on('dispose', () => resize.disconnect())
   editor.element.querySelector('[data-action="nav-fit"]').addEventListener('click', fitFlange)
   fitFlange()
+  createDrawingRecoveryPanel(byId('recovery'), editor, { key: 'kjdraw-component-demo-flange-v1' })
   editor.on('selectionchange', controls)
   for (const event of ['change', 'documentchange']) editor.on(event, () => {
     controls()
