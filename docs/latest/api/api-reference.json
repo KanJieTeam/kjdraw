@@ -1,9 +1,9 @@
 {
   "schema": "com.kanjie.kjdraw.api-reference@1",
   "package": "@kanjieteam/kjdraw",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "source": "packages/kjdraw-sdk/types",
-  "sourceDigest": "sha256:ee3a93b27004dfe6587ab026c5b943e2ad50ec4ff82253de4fe6cf50d47709b1",
+  "sourceDigest": "sha256:faf2a03cc42b67cb2b9d19c6fad31a460c82b6edac18a4d1fdb2030edc614c14",
   "modules": [
     {
       "exportPath": "./planar-boundaries",
@@ -3897,7 +3897,7 @@
         {
           "name": "KJDRAW_VERSION",
           "kind": "const",
-          "declaration": "export declare const KJDRAW_VERSION: '1.2.0';",
+          "declaration": "export declare const KJDRAW_VERSION: '1.3.0';",
           "source": "version.d.ts",
           "anchor": "core-const-kjdraw-version"
         },
@@ -4205,7 +4205,7 @@
         {
           "name": "KJFileAdapterOptions",
           "kind": "interface",
-          "declaration": "export interface KJFileAdapterOptions extends Record<string, unknown> {\n    format?: string;\n    version?: string | number | null;\n    adapterId?: string | null;\n    /** Auto uses a module Worker for browser DXF Blobs of at least 1 MiB. */\n    dxfWorker?: 'auto' | boolean;\n    /** Transient model-space segments in groups of x1, y1, x2, y2. */\n    onDxfPreview?: (segments: Float64Array) => void;\n    /** Cancels cooperative file readers before they commit a document. */\n    signal?: AbortSignal;\n    /** Bounded host progress without exposing file contents. */\n    onProgress?: (progress: Readonly<KJFileReadProgress>) => void;\n}",
+          "declaration": "export interface KJFileAdapterOptions extends Record<string, unknown> {\n    format?: string;\n    version?: string | number | null;\n    adapterId?: string | null;\n    /** Auto uses a module Worker for browser DXF Blobs of at least 1 MiB. */\n    dxfWorker?: 'auto' | boolean;\n    /** Opt in on both read and write for coordinate-only changes to the original\n     * DXF 2018 text. Retains a source snapshot in memory until the document is released. */\n    dxfSourceEdits?: 'coordinates';\n    /** Opt in to a separate recovery copy for a damaged DXF 2018 import.\n     * Keeps unresolved links, supports limited coordinate edits and never rebuilds missing targets. */\n    dxfMissingReferences?: 'preserve';\n    /** Transient model-space segments in groups of x1, y1, x2, y2. */\n    onDxfPreview?: (segments: Float64Array) => void;\n    /** Cancels cooperative file readers before they commit a document. */\n    signal?: AbortSignal;\n    /** Bounded host progress without exposing file contents. */\n    onProgress?: (progress: Readonly<KJFileReadProgress>) => void;\n}",
           "source": "file-adapters.d.ts",
           "anchor": "core-interface-kjfileadapteroptions"
         },
@@ -6089,7 +6089,7 @@
         {
           "name": "KJFileAdapterOptions",
           "kind": "interface",
-          "declaration": "export interface KJFileAdapterOptions extends Record<string, unknown> {\n    format?: string;\n    version?: string | number | null;\n    adapterId?: string | null;\n    /** Auto uses a module Worker for browser DXF Blobs of at least 1 MiB. */\n    dxfWorker?: 'auto' | boolean;\n    /** Transient model-space segments in groups of x1, y1, x2, y2. */\n    onDxfPreview?: (segments: Float64Array) => void;\n    /** Cancels cooperative file readers before they commit a document. */\n    signal?: AbortSignal;\n    /** Bounded host progress without exposing file contents. */\n    onProgress?: (progress: Readonly<KJFileReadProgress>) => void;\n}",
+          "declaration": "export interface KJFileAdapterOptions extends Record<string, unknown> {\n    format?: string;\n    version?: string | number | null;\n    adapterId?: string | null;\n    /** Auto uses a module Worker for browser DXF Blobs of at least 1 MiB. */\n    dxfWorker?: 'auto' | boolean;\n    /** Opt in on both read and write for coordinate-only changes to the original\n     * DXF 2018 text. Retains a source snapshot in memory until the document is released. */\n    dxfSourceEdits?: 'coordinates';\n    /** Opt in to a separate recovery copy for a damaged DXF 2018 import.\n     * Keeps unresolved links, supports limited coordinate edits and never rebuilds missing targets. */\n    dxfMissingReferences?: 'preserve';\n    /** Transient model-space segments in groups of x1, y1, x2, y2. */\n    onDxfPreview?: (segments: Float64Array) => void;\n    /** Cancels cooperative file readers before they commit a document. */\n    signal?: AbortSignal;\n    /** Bounded host progress without exposing file contents. */\n    onProgress?: (progress: Readonly<KJFileReadProgress>) => void;\n}",
           "source": "file-adapters.d.ts",
           "anchor": "files-interface-kjfileadapteroptions"
         },
@@ -10476,7 +10476,7 @@
         {
           "name": "KJDRAW_VERSION",
           "kind": "const",
-          "declaration": "export declare const KJDRAW_VERSION: '1.2.0';",
+          "declaration": "export declare const KJDRAW_VERSION: '1.3.0';",
           "source": "version.d.ts",
           "anchor": "root-const-kjdraw-version"
         },
@@ -11029,7 +11029,7 @@
         {
           "name": "KJFileAdapterOptions",
           "kind": "interface",
-          "declaration": "export interface KJFileAdapterOptions extends Record<string, unknown> {\n    format?: string;\n    version?: string | number | null;\n    adapterId?: string | null;\n    /** Auto uses a module Worker for browser DXF Blobs of at least 1 MiB. */\n    dxfWorker?: 'auto' | boolean;\n    /** Transient model-space segments in groups of x1, y1, x2, y2. */\n    onDxfPreview?: (segments: Float64Array) => void;\n    /** Cancels cooperative file readers before they commit a document. */\n    signal?: AbortSignal;\n    /** Bounded host progress without exposing file contents. */\n    onProgress?: (progress: Readonly<KJFileReadProgress>) => void;\n}",
+          "declaration": "export interface KJFileAdapterOptions extends Record<string, unknown> {\n    format?: string;\n    version?: string | number | null;\n    adapterId?: string | null;\n    /** Auto uses a module Worker for browser DXF Blobs of at least 1 MiB. */\n    dxfWorker?: 'auto' | boolean;\n    /** Opt in on both read and write for coordinate-only changes to the original\n     * DXF 2018 text. Retains a source snapshot in memory until the document is released. */\n    dxfSourceEdits?: 'coordinates';\n    /** Opt in to a separate recovery copy for a damaged DXF 2018 import.\n     * Keeps unresolved links, supports limited coordinate edits and never rebuilds missing targets. */\n    dxfMissingReferences?: 'preserve';\n    /** Transient model-space segments in groups of x1, y1, x2, y2. */\n    onDxfPreview?: (segments: Float64Array) => void;\n    /** Cancels cooperative file readers before they commit a document. */\n    signal?: AbortSignal;\n    /** Bounded host progress without exposing file contents. */\n    onProgress?: (progress: Readonly<KJFileReadProgress>) => void;\n}",
           "source": "file-adapters.d.ts",
           "anchor": "root-interface-kjfileadapteroptions"
         },
@@ -15060,7 +15060,7 @@
         {
           "name": "KJFileAdapterOptions",
           "kind": "interface",
-          "declaration": "export interface KJFileAdapterOptions extends Record<string, unknown> {\n    format?: string;\n    version?: string | number | null;\n    adapterId?: string | null;\n    /** Auto uses a module Worker for browser DXF Blobs of at least 1 MiB. */\n    dxfWorker?: 'auto' | boolean;\n    /** Transient model-space segments in groups of x1, y1, x2, y2. */\n    onDxfPreview?: (segments: Float64Array) => void;\n    /** Cancels cooperative file readers before they commit a document. */\n    signal?: AbortSignal;\n    /** Bounded host progress without exposing file contents. */\n    onProgress?: (progress: Readonly<KJFileReadProgress>) => void;\n}",
+          "declaration": "export interface KJFileAdapterOptions extends Record<string, unknown> {\n    format?: string;\n    version?: string | number | null;\n    adapterId?: string | null;\n    /** Auto uses a module Worker for browser DXF Blobs of at least 1 MiB. */\n    dxfWorker?: 'auto' | boolean;\n    /** Opt in on both read and write for coordinate-only changes to the original\n     * DXF 2018 text. Retains a source snapshot in memory until the document is released. */\n    dxfSourceEdits?: 'coordinates';\n    /** Opt in to a separate recovery copy for a damaged DXF 2018 import.\n     * Keeps unresolved links, supports limited coordinate edits and never rebuilds missing targets. */\n    dxfMissingReferences?: 'preserve';\n    /** Transient model-space segments in groups of x1, y1, x2, y2. */\n    onDxfPreview?: (segments: Float64Array) => void;\n    /** Cancels cooperative file readers before they commit a document. */\n    signal?: AbortSignal;\n    /** Bounded host progress without exposing file contents. */\n    onProgress?: (progress: Readonly<KJFileReadProgress>) => void;\n}",
           "source": "file-adapters.d.ts",
           "anchor": "file-interface-kjfileadapteroptions"
         },

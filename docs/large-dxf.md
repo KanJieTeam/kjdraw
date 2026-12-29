@@ -169,3 +169,16 @@ Timing starts on confirmation, after the initial limit check.
 
 [The separate workbench benchmark](interactive-performance.md) measures
 camera movement in a fixed local view after the file has loaded.
+
+## Pan, zoom and snap on mixed drawings
+
+During import the workbench prepares the mixed drawing's snap index alongside
+the scene. On large model-space drawings the workbench can reuse a raster
+preview during middle-button drags and wheel zoom. Detail may soften while
+the camera moves. After release or a pause in scrolling the renderer draws
+the vector view again. Snapping uses geometry. Printing and direct SDK
+renders do not use this temporary view. Fit-to-drawing can still require a
+full redraw.
+
+For changes that must retain original DXF records, see
+[coordinate edits and recovery copies](dxf-compatibility.md#choose-how-to-save-an-imported-drawing).

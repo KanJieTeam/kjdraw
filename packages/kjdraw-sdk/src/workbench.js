@@ -1,7 +1,9 @@
 // Generated from workbench.ts by scripts/build-typescript.mjs. Do not edit directly.
+import { hasRecoverySource } from './dxf-recovery.js';
 import { KJAdapterError, KJValidationError } from './errors.js';
 import { sceneCursor } from './snap-scene.js';
 import { openDrawingInspection } from './drawing-inspection.js';
+import { navigation } from './canvas-navigation.js';
 import { aciColor, KJCanvasRenderer } from './canvas-renderer.js';
 import { createDxfPreview } from './dxf-preview.js';
 import { createKJDrawSDK } from './sdk.js';
@@ -1245,6 +1247,7 @@ export class KJDrawWorkbench {
             grid: options.grid ?? true,
             padding: 82
         });
+        navigation.get(this.renderer).enable();
         if (typeof ResizeObserver !== 'undefined') {
             this.#overlayObserver = new ResizeObserver(()=>this.#drawOverlay());
             this.#overlayObserver.observe(this.#canvas);
@@ -2145,7 +2148,16 @@ export class KJDrawWorkbench {
         query(this.root, '[data-action="save-kjd"]').addEventListener('click', ()=>void this.#run(()=>this.save('KJD')), {
             signal
         });
-        query(this.root, '[data-action="save-dxf"]').addEventListener('click', ()=>void this.#run(()=>this.save('DXF')), {
+        query(this.root, '[data-action="save-dxf"]').addEventListener('click', ()=>void this.#run(async ()=>{
+                const drawing = this.document;
+                if (!drawing || !hasRecoverySource(drawing)) return this.save('DXF');
+                const message = this.#locale === 'zh-CN' ? '原图含失效引用。是否另存恢复副本？仅支持直线、点、圆和圆弧的坐标修改。将保留失效引用，并在需要时补上文件结束标记。无法找回缺失对象。其他修改请保存为 KJD。' : 'Save a recovery copy? This drawing has missing references. Only LINE, POINT, CIRCLE and ARC coordinate edits can be saved. Missing links stay unresolved and file terminators may be appended. Save KJD for other edits.';
+                if (!globalThis.confirm(message) || this.document !== drawing) return;
+                return this.save('DXF', {
+                    dxfMissingReferences: 'preserve',
+                    fileName: this.#fileName.replace(/\.[^.]+$/, '') + '-recovered.dxf'
+                });
+            }), {
             signal
         });
         query(this.root, '[data-action="save-svg"]').addEventListener('click', ()=>void this.#run(()=>this.save('SVG')), {
@@ -2305,7 +2317,10 @@ export class KJDrawWorkbench {
         this.#canvas.addEventListener('wheel', (event)=>{
             event.preventDefault();
             if (this.#selectionDrag || this.#boxSelection || this.#gripGesture || event.buttons !== 0) return;
-            this.renderer.zoomAt(Math.exp(-event.deltaY * 0.0015), point(event, this.#canvas));
+            this.renderer.zoomAt(Math.exp(-event.deltaY * 0.0015), point(event, this.#canvas), {
+                render: false
+            });
+            navigation.get(this.renderer).draw(()=>this.#refreshViewport());
             this.#refreshViewport();
         }, {
             signal,
@@ -4973,6 +4988,7 @@ export class KJDrawWorkbench {
             this.#canvas.classList.add('dragging');
             return;
         }
+        navigation.get(this.renderer).finish();
         if (event.button === 0 && this.#boundarySession) {
             const phase = this.#boundarySession.state.phase, drawing = this.document;
             if (!drawing || phase !== 'boundaries' && phase !== 'targets') return;
@@ -5099,7 +5115,10 @@ export class KJDrawWorkbench {
             return;
         }
         if (this.#panStart && this.#activePointer === event.pointerId) {
-            this.renderer.panBy(location[0] - this.#panStart[0], location[1] - this.#panStart[1]);
+            this.renderer.panBy(location[0] - this.#panStart[0], location[1] - this.#panStart[1], {
+                render: false
+            });
+            navigation.get(this.renderer).draw(()=>this.#refreshViewport());
             this.#panStart = location;
             this.#cursorWorld = null;
             this.#hideSnap();
@@ -5513,6 +5532,7 @@ export class KJDrawWorkbench {
         this.#drawOverlay();
     }
     #cancelPointer() {
+        if (this.#panStart) navigation.get(this.renderer).finish();
         const ids = [
             this.#activePointer,
             this.#selectionDrag?.pointerId,

@@ -1,6 +1,8 @@
+import { hasRecoverySource } from './dxf-recovery.js'
 import { KJAdapterError, KJValidationError } from './errors.js'
 import { sceneCursor } from './snap-scene.js'
 import { openDrawingInspection, type KJDrawingInspectionOptions } from './drawing-inspection.js'
+import { navigation } from './canvas-navigation.js'
 import { aciColor, KJCanvasRenderer } from './canvas-renderer.js'
 import { createDxfPreview } from './dxf-preview.js'
 import { createKJDrawSDK } from './sdk.js'
@@ -586,6 +588,7 @@ export class KJDrawWorkbench {
     if (!overlayContext) throw new Error('Canvas 2D overlay is unavailable')
     this.#overlayContext = overlayContext
     this.renderer = new KJCanvasRenderer(this.#canvas, { theme: this.#theme, grid: options.grid ?? true, padding: 82 })
+    navigation.get(this.renderer)!.enable()
     if (typeof ResizeObserver !== 'undefined') {
       this.#overlayObserver = new ResizeObserver(() => this.#drawOverlay())
       this.#overlayObserver.observe(this.#canvas)
@@ -1239,7 +1242,15 @@ export class KJDrawWorkbench {
       })
     }, { signal })
     query<HTMLButtonElement>(this.root, '[data-action="save-kjd"]').addEventListener('click', () => void this.#run(() => this.save('KJD')), { signal })
-    query<HTMLButtonElement>(this.root, '[data-action="save-dxf"]').addEventListener('click', () => void this.#run(() => this.save('DXF')), { signal })
+    query<HTMLButtonElement>(this.root, '[data-action="save-dxf"]').addEventListener('click', () => void this.#run(async () => {
+      const drawing = this.document
+      if (!drawing || !hasRecoverySource(drawing)) return this.save('DXF')
+      const message = this.#locale === 'zh-CN'
+        ? '原图含失效引用。是否另存恢复副本？仅支持直线、点、圆和圆弧的坐标修改。将保留失效引用，并在需要时补上文件结束标记。无法找回缺失对象。其他修改请保存为 KJD。'
+        : 'Save a recovery copy? This drawing has missing references. Only LINE, POINT, CIRCLE and ARC coordinate edits can be saved. Missing links stay unresolved and file terminators may be appended. Save KJD for other edits.'
+      if (!globalThis.confirm(message) || this.document !== drawing) return
+      return this.save('DXF', { dxfMissingReferences: 'preserve', fileName: this.#fileName.replace(/\.[^.]+$/, '') + '-recovered.dxf' })
+    }), { signal })
     query<HTMLButtonElement>(this.root, '[data-action="save-svg"]').addEventListener('click', () => void this.#run(() => this.save('SVG')), { signal })
     query<HTMLButtonElement>(this.root, '[data-action="save-png"]').addEventListener('click', () => void this.#run(() => this.exportPng()), { signal })
     query<HTMLButtonElement>(this.root, '[data-action="print"]').addEventListener('click', () => void this.#run(() => this.print()), { signal })
@@ -1286,7 +1297,9 @@ export class KJDrawWorkbench {
     this.#canvas.addEventListener('wheel', event => {
       event.preventDefault()
       if (this.#selectionDrag || this.#boxSelection || this.#gripGesture || event.buttons !== 0) return
-      this.renderer.zoomAt(Math.exp(-event.deltaY * 0.0015), point(event, this.#canvas)); this.#refreshViewport()
+      this.renderer.zoomAt(Math.exp(-event.deltaY * 0.0015), point(event, this.#canvas), { render: false })
+      navigation.get(this.renderer)!.draw(() => this.#refreshViewport())
+      this.#refreshViewport()
     }, { signal, passive: false })
     this.#canvas.addEventListener('pointerdown', event => this.#pointerDown(event), { signal })
     this.#canvas.addEventListener('pointermove', event => this.#pointerMove(event), { signal })
@@ -2798,6 +2811,7 @@ export class KJDrawWorkbench {
       event.preventDefault(); this.#panStart = location; this.#activePointer = event.pointerId; this.#canvas.setPointerCapture(event.pointerId); this.#canvas.classList.add('dragging')
       return
     }
+    navigation.get(this.renderer)!.finish()
     if (event.button === 0 && this.#boundarySession) {
       const phase = this.#boundarySession.state.phase, drawing = this.document
       if (!drawing || (phase !== 'boundaries' && phase !== 'targets')) return
@@ -2895,7 +2909,8 @@ export class KJDrawWorkbench {
       return
     }
     if (this.#panStart && this.#activePointer === event.pointerId) {
-      this.renderer.panBy(location[0] - this.#panStart[0], location[1] - this.#panStart[1])
+      this.renderer.panBy(location[0] - this.#panStart[0], location[1] - this.#panStart[1], { render: false })
+      navigation.get(this.renderer)!.draw(() => this.#refreshViewport())
       this.#panStart = location
       this.#cursorWorld = null
       this.#hideSnap()
@@ -3133,6 +3148,7 @@ export class KJDrawWorkbench {
   }
 
   #cancelPointer(): void {
+    if (this.#panStart) navigation.get(this.renderer)!.finish()
     const ids = [this.#activePointer, this.#selectionDrag?.pointerId, this.#boxSelection?.pointerId, this.#gripGesture?.pointerId, this.#fencePointer, this.#boundaryPointer?.pointerId]
     const hadGripPreview = this.#gripGesture !== null
     this.#activePointer = null; this.#panStart = null; this.#selectionDrag = null; this.#boxSelection = null; this.#gripGesture = null; this.#hoverGrip = null; this.#fencePointer = null

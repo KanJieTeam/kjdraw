@@ -1,8 +1,8 @@
 {
   "schema": "com.kanjie.kjdraw.api-search-index@1",
   "package": "@kanjieteam/kjdraw",
-  "version": "1.2.0",
-  "sourceDigest": "sha256:ee3a93b27004dfe6587ab026c5b943e2ad50ec4ff82253de4fe6cf50d47709b1",
+  "version": "1.3.0",
+  "sourceDigest": "sha256:faf2a03cc42b67cb2b9d19c6fad31a460c82b6edac18a4d1fdb2030edc614c14",
   "entries": [
     {
       "name": "KJPlanarBoundary",
@@ -4210,7 +4210,7 @@
       "module": "@kanjieteam/kjdraw/core",
       "href": "./api/reference/#core-const-kjdraw-version",
       "anchor": "core-const-kjdraw-version",
-      "summary": "export declare const KJDRAW_VERSION: '1.2.0';"
+      "summary": "export declare const KJDRAW_VERSION: '1.3.0';"
     },
     {
       "name": "KJDrawError",
@@ -11674,7 +11674,7 @@
       "module": "@kanjieteam/kjdraw",
       "href": "./api/reference/#root-const-kjdraw-version",
       "anchor": "root-const-kjdraw-version",
-      "summary": "export declare const KJDRAW_VERSION: '1.2.0';"
+      "summary": "export declare const KJDRAW_VERSION: '1.3.0';"
     },
     {
       "name": "KJDrawBuiltinCapabilityDescriptor",

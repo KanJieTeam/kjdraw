@@ -3,16 +3,21 @@ import { KJValidationError } from './errors.js';
 import { clone, stableHash } from './utils.js';
 export const DXF_VIEWPORT_METADATA_KEY = 'dxf:viewport-metadata:v1';
 export const DXF_VIEWPORT_METADATA_UNSUPPORTED_KEY = 'dxf:viewport-metadata-unsupported:v1';
+export const DXF_ALIGNED_CONTEXT = 'ACDB_ALDIMOBJECTCONTEXTDATA_CLASS';
 const metadataTypes = [
+    DXF_ALIGNED_CONTEXT,
     'DICTIONARY',
     'XRECORD',
     'SCALE',
     'VISUALSTYLE',
     'DIMASSOC'
 ];
-function associationFingerprint(payload, ownerId) {
+function associationFingerprint(payload, ownerId, children) {
     return stableHash({
         ownerId,
+        ...children?.length ? {
+            children
+        } : {},
         payload: Object.fromEntries(Object.entries(payload).filter(([key])=>![
                 'dxfReactorIds',
                 'dxfReactorReferences',
@@ -26,6 +31,62 @@ const references = (record)=>record.tags.filter((tag)=>referenceCode(tag.code) &
 const fail = (message)=>{
     throw new KJValidationError('DXF viewport metadata: ' + message);
 };
+function groupVertices(vertices) {
+    const result = new Map();
+    for (const link of vertices){
+        const entries = result.get(link.id) ?? [];
+        entries.push(link);
+        result.set(link.id, entries);
+    }
+    return result;
+}
+function validateContext(record, types, blocks) {
+    const classes = record.tags.filter((t)=>t.code === 100).map((t)=>t.value);
+    const owner = record.tags.filter((t)=>t.code === 330).map((t)=>t.value.toUpperCase());
+    const scale = record.tags.filter((t)=>t.code === 340);
+    const block = record.tags.filter((t)=>t.code === 2);
+    if (classes.join(',') !== 'AcDbObjectContextData,AcDbAnnotScaleObjectContextData,AcDbDimensionObjectContextData,AcDbAlignedDimensionObjectContextData' || owner.length !== 2 || owner[0] !== owner[1] || types.get(owner[0]) !== 'DICTIONARY' || scale.length !== 1 || types.get(scale[0].value.toUpperCase()) !== 'SCALE' || block.length !== 1 || !blocks.has(block[0].value.toUpperCase()) || record.tags.some((t)=>referenceCode(t.code) && ![
+            330,
+            340
+        ].includes(t.code))) return fail('invalid aligned dimension context');
+}
+function validateXdata(record) {
+    const start = record.tags.findIndex((tag)=>tag.code >= 1000);
+    if (start < 0) return;
+    const tail = record.tags.slice(start);
+    const utf8 = new TextEncoder();
+    if (record.type !== 'SCALE' || tail[0].code !== 1001 || !/^[A-Za-z_][A-Za-z0-9_]{0,30}$/.test(tail[0].value) || tail.length < 2 || tail.slice(1).some((t)=>t.code !== 1000 || utf8.encode(t.value).length > 255) || tail.reduce((size, t)=>size + utf8.encode(t.value).length + 4, 0) > 16384) return fail('referenced object contains unsupported XDATA');
+}
+const graphLimit = 4096, scaleLimit = 12288, bytesLimit = 2 * 1024 * 1024;
+function checkBudget(metadata) {
+    const size = JSON.stringify(metadata).length;
+    if (size > 4 * bytesLimit) return fail('reference graph exceeds total budget');
+    const oversized = metadata.records.filter((r)=>r.tags.length > 8192);
+    if (metadata.records.length <= graphLimit && size <= bytesLimit && !oversized.length) return;
+    const scaleRoot = metadata.rootEntries.find((e)=>e.name.toUpperCase() === 'ACAD_SCALELIST')?.handle;
+    const dictionary = metadata.records.find((r)=>handle(r) === scaleRoot);
+    if (!dictionary || dictionary.type !== 'DICTIONARY' || oversized.some((r)=>r !== dictionary)) return fail('reference graph exceeds its bounded budget');
+    const scales = new Set();
+    const firstEntry = dictionary.tags.findIndex((t)=>t.code === 3);
+    if (firstEntry < 0 || firstEntry > 10 || !dictionary.tags.some((t)=>t.code === 330 && t.value.toUpperCase() === metadata.rootHandle)) return fail('invalid scale list owner');
+    for(let i = firstEntry; i < dictionary.tags.length; i += 2){
+        const name = dictionary.tags[i], target = dictionary.tags[i + 1];
+        if (name.code !== 3 || !name.value || target?.code !== 350 || scales.has(target.value.toUpperCase())) return fail('invalid scale list registration');
+        scales.add(target.value.toUpperCase());
+    }
+    if (scales.size > scaleLimit) return fail('scale list exceeds its bounded budget');
+    const ordinary = metadata.records.filter((record)=>{
+        if (record === dictionary) return false;
+        if (!scales.delete(handle(record))) return true;
+        if (record.type !== 'SCALE' || record.tags.length > 512 || !record.tags.some((t)=>t.code === 330 && t.value.toUpperCase() === scaleRoot)) return fail('invalid scale list member');
+        return false;
+    });
+    if (scales.size || ordinary.length > graphLimit || JSON.stringify({
+        ...metadata,
+        records: ordinary
+    }).length > bytesLimit) return fail('reference graph exceeds its bounded budget');
+}
+const recordLimit = (record)=>record.type === 'DICTIONARY' ? 2 * scaleLimit + 10 : 8192;
 function viewportReferences(tags) {
     const result = [];
     let group = null;
@@ -54,7 +115,7 @@ function viewportReferences(tags) {
     if (group) return fail('unterminated reference group');
     return result;
 }
-export function captureViewportMetadata(state, objects, viewports, dimensionAssociationRoots = [], dimensionAssociationOwners = []) {
+export function captureViewportMetadata(state, objects, viewports, dimensionAssociationRoots = [], dimensionAssociationOwners = [], vertexLinks = []) {
     const roots = [
         ...dimensionAssociationRoots
     ], owners = [];
@@ -81,6 +142,13 @@ export function captureViewportMetadata(state, objects, viewports, dimensionAsso
         const key = source.toUpperCase();
         entityHandles.set(key, entityHandles.has(key) ? '' : object.id);
     }
+    const vertices = new Map();
+    for (const vertex of vertexLinks){
+        const key = vertex.tags.find((t)=>t.code === 5)?.value.toUpperCase();
+        if (!key || vertices.has(key) || byHandle.has(key) || entityHandles.has(key)) return fail('ambiguous VERTEX reference');
+        vertices.set(key, vertex);
+    }
+    const linkedVertices = new Map();
     const selected = new Map(), entityReferences = new Map();
     let rootHandle = null;
     const visit = (key, depth = 0)=>{
@@ -90,6 +158,16 @@ export function captureViewportMetadata(state, objects, viewports, dimensionAsso
         const entityId = entityHandles.get(key);
         if (entityId) {
             entityReferences.set(key, entityId);
+            return;
+        }
+        const vertex = vertices.get(key);
+        if (vertex) {
+            if (linkedVertices.has(key)) return;
+            linkedVertices.set(key, vertex);
+            for (const ref of references({
+                type: 'VERTEX',
+                tags: vertex.tags
+            }))visit(ref, depth + 1);
             return;
         }
         const record = byHandle.get(key);
@@ -104,8 +182,8 @@ export function captureViewportMetadata(state, objects, viewports, dimensionAsso
             rootHandle = key;
             return;
         }
-        if (selected.size >= 4096 || record.tags.length > 8192) return fail('reference graph exceeds its bounded budget');
-        if (record.tags.some((tag)=>tag.code >= 1000)) return fail('referenced object contains unsupported XDATA');
+        if (selected.size >= graphLimit + scaleLimit + 1 || record.tags.length > recordLimit(record)) return fail('reference graph exceeds its bounded budget');
+        validateXdata(record);
         selected.set(key, record);
         for (const reference of references(record))visit(reference, depth + 1);
     };
@@ -137,6 +215,9 @@ export function captureViewportMetadata(state, objects, viewports, dimensionAsso
             }
         }
     }
+    const vertexGroups = groupVertices([
+        ...linkedVertices.values()
+    ]);
     const result = {
         schema: 'kjdraw.dxf.viewport-metadata.v1',
         sourceVersion: state.header.sourceVersion,
@@ -145,6 +226,11 @@ export function captureViewportMetadata(state, objects, viewports, dimensionAsso
         records: [
             ...selected.values()
         ].map((record)=>clone(record)),
+        ...linkedVertices.size ? {
+            linkedVertices: [
+                ...linkedVertices.values()
+            ]
+        } : {},
         entityReferences: [
             ...entityReferences
         ].map(([handle, id])=>({
@@ -159,35 +245,40 @@ export function captureViewportMetadata(state, objects, viewports, dimensionAsso
                 ...entityReferences.values()
             ].map((id)=>({
                     id,
-                    fingerprint: associationFingerprint(state.objects[id].payload, state.objects[id].ownerId)
+                    fingerprint: associationFingerprint(state.objects[id].payload, state.objects[id].ownerId, vertexGroups.get(id))
                 }))
         } : {}
     };
-    if (JSON.stringify(result).length > 2 * 1024 * 1024) return fail('reference graph exceeds 2 MiB');
+    checkBudget(result);
     return result;
 }
 export function prepareViewportMetadata(state) {
     if (state.opaquePayloads[DXF_VIEWPORT_METADATA_UNSUPPORTED_KEY] != null) return fail('unsupported source metadata is preserved for viewing but cannot be safely exported');
     const input = state.opaquePayloads[DXF_VIEWPORT_METADATA_KEY];
     if (input == null) return null;
-    if (JSON.stringify(input).length > 2 * 1024 * 1024) return fail('stored graph exceeds 2 MiB');
+    if (JSON.stringify(input).length > 4 * bytesLimit) return fail('stored graph exceeds total budget');
     const metadata = input;
-    if (metadata.schema !== 'kjdraw.dxf.viewport-metadata.v1' || !Array.isArray(metadata.records) || metadata.records.length > 4096 || !Array.isArray(metadata.viewports) || !Array.isArray(metadata.entityReferences) || !Array.isArray(metadata.rootEntries)) return fail('invalid stored graph');
+    if (metadata.schema !== 'kjdraw.dxf.viewport-metadata.v1' || !Array.isArray(metadata.records) || metadata.records.length > graphLimit + scaleLimit + 1 || !Array.isArray(metadata.viewports) || !Array.isArray(metadata.entityReferences) || !Array.isArray(metadata.rootEntries)) return fail('invalid stored graph');
     if (typeof metadata.sourceVersion !== 'string' || metadata.sourceVersion !== state.header.sourceVersion) return fail('stored source version is inconsistent');
     if (metadata.rootHandle !== null && (typeof metadata.rootHandle !== 'string' || !/^[0-9A-F]{1,32}$/.test(metadata.rootHandle))) return fail('invalid root handle');
     const handles = new Set();
     const types = new Map();
     const occupied = new Set(Object.values(state.objects).map((object)=>object.handle));
     for (const record of metadata.records){
-        if (!metadataTypes.includes(record.type) || !Array.isArray(record.tags) || record.tags.length > 8192 || record.tags.some((tag)=>!tag || !Number.isInteger(tag.code) || tag.code <= 0 || tag.code >= 1000 || typeof tag.value !== 'string' || /[\r\n\0]/.test(tag.value))) return fail('invalid stored object record');
+        if (!metadataTypes.includes(record.type) || !Array.isArray(record.tags) || record.tags.length > recordLimit(record) || record.tags.some((tag)=>!tag || !Number.isInteger(tag.code) || tag.code <= 0 || tag.code > 1001 || typeof tag.value !== 'string' || /[\r\n\0]/.test(tag.value))) return fail('invalid stored object record');
         if (record.type === 'DIMASSOC' && record.tags.some((tag)=>[
                 301,
                 302
             ].includes(tag.code) && tag.value !== '' && tag.value !== '0')) return fail('external dimension association cannot be resolved locally');
         const key = handle(record);
         if (record.tags.filter((tag)=>tag.code === 5).length !== 1 || !/^[0-9A-F]{1,32}$/.test(key) || handles.has(key) || occupied.has(key) || key === metadata.rootHandle) return fail('stored object handle collision');
+        validateXdata(record);
         handles.add(key);
         types.set(key, record.type);
+    }
+    if (metadata.records.some((record)=>record.type === DXF_ALIGNED_CONTEXT)) {
+        const blocks = new Set(state.tables.blockRecords.recordIds.map((id)=>state.objects[id]?.name?.toUpperCase() ?? ''));
+        for (const record of metadata.records)if (record.type === DXF_ALIGNED_CONTEXT) validateContext(record, types, blocks);
     }
     const refs = new Set();
     for (const reference of metadata.entityReferences){
@@ -198,13 +289,56 @@ export function prepareViewportMetadata(state) {
         if (typeof originalHandle !== 'string' || originalHandle.toUpperCase() !== reference.handle) return fail('stored reference alias does not match its source entity');
         refs.add(reference.handle);
     }
+    if (metadata.linkedVertices !== undefined) {
+        if (!Array.isArray(metadata.linkedVertices) || metadata.linkedVertices.length > 4096) return fail('invalid VERTEX list');
+        const slots = new Set();
+        const byTarget = new Map(metadata.records.filter((record)=>record.type === 'DIMASSOC').map((record)=>[
+                handle(record),
+                new Set(record.tags.filter((t)=>[
+                        331,
+                        332
+                    ].includes(t.code)).map((t)=>t.value.toUpperCase()))
+            ]));
+        for (const link of metadata.linkedVertices){
+            const parent = state.objects[link.id], tags = link.tags;
+            const owner = metadata.entityReferences.find((ref)=>ref.id === link.id);
+            const slot = link.id + '/' + link.index;
+            if (!owner || parent?.type !== 'POLYLINE' || !Array.isArray(parent.payload.vertices) || !Number.isInteger(link.index) || link.index < 0 || link.index >= parent.payload.vertices.length || slots.has(slot) || !Array.isArray(tags) || tags.length > 64 || tags.some((t)=>!t || typeof t.value !== 'string' || /[\r\n\0]/.test(t.value))) return fail('invalid linked VERTEX');
+            const key = tags[0]?.value.toUpperCase(), reactor = tags[2]?.value.toUpperCase();
+            if (!key || !reactor || !/^[0-9A-F]{1,32}$/.test(key) || key === '0' || handles.has(key) || occupied.has(key) || refs.has(key) || key === metadata.rootHandle || tags.slice(0, 5).map((t)=>t.code).join(',') !== '5,102,330,102,330' || tags[1]?.value !== '{ACAD_REACTORS' || tags[3]?.value !== '}' || tags[4]?.value.toUpperCase() !== owner.handle || types.get(reactor) !== 'DIMASSOC' || !byTarget.get(reactor)?.has(key) || tags.slice(5).some((t)=>![
+                    100,
+                    8,
+                    6,
+                    48,
+                    67,
+                    62,
+                    10,
+                    20,
+                    30,
+                    40,
+                    41,
+                    42,
+                    70
+                ].includes(t.code))) return fail('invalid VERTEX association');
+            const vertex = parent.payload.vertices[link.index];
+            const xyz = [
+                10,
+                20,
+                30
+            ].map((code)=>tags.filter((t)=>t.code === code));
+            if (!Array.isArray(vertex?.point) || xyz.some((axis, index)=>axis.length !== 1 || !axis[0].value.trim() || Number(axis[0].value) !== vertex.point[index])) return fail('linked VERTEX coordinates changed');
+            slots.add(slot);
+            handles.add(key);
+        }
+    }
     if (metadata.records.some((record)=>record.type === 'DIMASSOC')) {
         const guards = metadata.dimensionAssociationEntities;
         if (!Array.isArray(guards) || guards.length !== metadata.entityReferences.length) return fail('dimension association guards are missing');
         const guardedIds = new Set();
+        const vertexGroups = groupVertices(metadata.linkedVertices ?? []);
         for (const guard of guards){
             const object = state.objects[guard.id];
-            if (!object || guardedIds.has(guard.id) || !metadata.entityReferences.some((reference)=>reference.id === guard.id) || associationFingerprint(object.payload, object.ownerId) !== guard.fingerprint) return fail('dimension-associated entity changed; opaque association needs a graph-aware editor');
+            if (!object || guardedIds.has(guard.id) || !metadata.entityReferences.some((reference)=>reference.id === guard.id) || associationFingerprint(object.payload, object.ownerId, vertexGroups.get(guard.id)) !== guard.fingerprint) return fail('dimension-associated entity changed; opaque association needs a graph-aware editor');
             guardedIds.add(guard.id);
         }
         const associations = new Set(metadata.records.filter((record)=>record.type === 'DIMASSOC').map(handle));
@@ -243,6 +377,7 @@ export function prepareViewportMetadata(state) {
     for (const record of metadata.records){
         if (metadata.rootHandle && record.tags.some((tag)=>tag.code === 330 && tag.value.toUpperCase() === metadata.rootHandle) && !metadata.rootEntries.some((entry)=>entry.handle === handle(record))) return fail('source root registration is missing');
     }
+    checkBudget(metadata);
     return metadata;
 }
 export function viewportMetadataReferenceMap(state, metadata, rootHandle) {

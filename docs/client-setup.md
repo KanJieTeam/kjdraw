@@ -1,6 +1,6 @@
 # Connect one coding agent to a project
 
-Use the installed KJDraw CLI from a trusted project directory. These commands are for this development branch. A released package may predate them. Run `kjdraw --help` to check.
+Use the installed KJDraw CLI from a trusted project directory. These commands require KJDraw 1.3.0 or later. Run `kjdraw --help` to check.
 
 ```sh
 kjdraw setup

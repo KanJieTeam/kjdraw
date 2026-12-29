@@ -65,6 +65,7 @@ export class KJTransaction {
     #handles = null;
     #entityMembership = new WeakMap();
     #readonlyDraftCache = new WeakMap();
+    #tableNames = new Map();
     #compoundMutation = false;
     label;
     metadata;
@@ -370,6 +371,7 @@ export class KJTransaction {
             } : base.extension
         };
         replaceRecord(this.#state, next);
+        if (this.#tableNames.size && (current.kind === 'table-record' || current.kind === 'block-record') && normalizeName(current.name) !== normalizeName(next.name)) this.#tableNames.clear();
         this.#ownedObjects.add(id);
         (this.#editedIds ??= new Set()).add(id);
         this.#record('object.update', {
@@ -482,7 +484,17 @@ export class KJTransaction {
         const table = this.#state.tables[tableName];
         const name = String(record.name ?? '').trim();
         if (!name) throw new KJValidationError('Table record name is required');
-        const existingId = table.recordIds.find((id)=>normalizeName(this.#state.objects[id]?.name) === normalizeName(name));
+        const key = normalizeName(name);
+        let index = this.#tableNames.get(tableName);
+        if (!index && table.recordIds.length >= 32) {
+            index = new Map();
+            for (const id of table.recordIds){
+                const registered = normalizeName(this.#state.objects[id]?.name);
+                if (!index.has(registered)) index.set(registered, id);
+            }
+            this.#tableNames.set(tableName, index);
+        }
+        const existingId = index ? index.get(key) : table.recordIds.find((id)=>normalizeName(this.#state.objects[id]?.name) === key);
         if (existingId) return this.updateObject(existingId, {
             name,
             payload: record.payload ?? record
@@ -496,6 +508,7 @@ export class KJTransaction {
             payload: record.payload ?? record
         });
         table.recordIds.push(created.id);
+        index?.set(key, created.id);
         if (!table.currentId) table.currentId = created.id;
         this.#record('table.record.add', {
             tableName,
@@ -532,6 +545,7 @@ export class KJTransaction {
             if (usedBy) throw new KJValidationError(`Layer is used by entity ${usedBy.id}`);
         }
         table.recordIds = table.recordIds.filter((value)=>value !== id);
+        this.#tableNames.delete(tableName);
         const removed = this.eraseObject(id, {
             hard: true
         });

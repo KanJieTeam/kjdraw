@@ -107,6 +107,7 @@ export class KJTransaction {
   #handles: Set<string> | null = null
   #entityMembership = new WeakMap<string[], Set<string>>()
   #readonlyDraftCache = new WeakMap<object, object>()
+  #tableNames = new Map<KJTableName, Map<string, string>>()
   #compoundMutation = false
   readonly label: string
   readonly metadata: Record<string, unknown>
@@ -324,6 +325,8 @@ export class KJTransaction {
       extension: copiedPatch.extension ? { ...base.extension, ...copiedPatch.extension } as KJObjectExtension : base.extension,
     }
     replaceRecord(this.#state, next)
+    if (this.#tableNames.size && (current.kind === 'table-record' || current.kind === 'block-record') &&
+        normalizeName(current.name) !== normalizeName(next.name)) this.#tableNames.clear()
     this.#ownedObjects.add(id)
     ;(this.#editedIds ??= new Set()).add(id)
     this.#record('object.update', { id, before, after: next })
@@ -413,11 +416,24 @@ export class KJTransaction {
     const table = this.#state.tables[tableName]
     const name = String(record.name ?? '').trim()
     if (!name) throw new KJValidationError('Table record name is required')
-    const existingId = table.recordIds.find(id => normalizeName(this.#state.objects[id]?.name) === normalizeName(name))
+    // Small tables rarely amortize an index. Large imports can otherwise
+    // normalize the same names millions of times in a single transaction.
+    const key = normalizeName(name)
+    let index = this.#tableNames.get(tableName)
+    if (!index && table.recordIds.length >= 32) {
+      index = new Map<string, string>()
+      for (const id of table.recordIds) {
+        const registered = normalizeName(this.#state.objects[id]?.name)
+        if (!index.has(registered)) index.set(registered, id)
+      }
+      this.#tableNames.set(tableName, index)
+    }
+    const existingId = index ? index.get(key) : table.recordIds.find(id => normalizeName(this.#state.objects[id]?.name) === key)
     if (existingId) return this.updateObject(existingId, { name, payload: record.payload ?? record as unknown as KJObjectPayload })
     const kind = tableName === 'blockRecords' ? 'block-record' : 'table-record'
     const created = this.createObject({ ...record, kind, type: record.type ?? TABLE_TYPE[tableName], name, payload: record.payload ?? record as unknown as KJObjectPayload })
     table.recordIds.push(created.id)
+    index?.set(key, created.id)
     if (!table.currentId) table.currentId = created.id
     this.#record('table.record.add', { tableName, id: created.id })
     return created
@@ -449,6 +465,7 @@ export class KJTransaction {
       if (usedBy) throw new KJValidationError(`Layer is used by entity ${usedBy.id}`)
     }
     table.recordIds = table.recordIds.filter(value => value !== id)
+    this.#tableNames.delete(tableName)
     const removed = this.eraseObject(id, { hard: true })
     this.#record('table.record.remove', { tableName, id })
     return removed

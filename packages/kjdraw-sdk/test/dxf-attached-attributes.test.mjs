@@ -300,3 +300,20 @@ print(json.dumps({'reader': ezdxf.__version__, 'handles': [entity.dxf.handle for
   assert.deepEqual(restored.payload.dxfAttributeExtraTags, original.payload.dxfAttributeExtraTags)
   t.diagnostic('ezdxf ' + native.reader + ': inactive zero subclass anchor and sequence handles retained; zero audit errors/fixes')
 })
+
+test('attribute XDATA preserves bounded string sequences, independent APPIDs and leading zeros after a move', async () => {
+  const tail = '1001\nLABEL_A\n1000\n000042  \n1000\n0\n1000\n1e2\n1001\nLABEL_B\n1000\n' + 'A'.repeat(255)
+  const source = fixture().replace('70\n0\n74\n2', '70\n0\n74\n2\n' + tail)
+  const adapter = createDXFFileAdapter(), document = await adapter.read(source)
+  const attr = attributes(document)
+  await createKJDrawSDK().executeCommand('MOVE', { ids: [attr.insert.id], dx: 2, dy: 1 }, { document })
+  const saved = adapter.write(document)
+  const next = attributes(await adapter.read(saved)).values[0]
+  assert.match(saved, /1000\r\n000042  \r\n/)
+  assert.deepEqual(next.payload.dxfAttributeExtraTags, attr.values[0].payload.dxfAttributeExtraTags)
+  assert.deepEqual(next.payload.position, [25, 35, 0])
+  for (const invalid of [tail.slice(0, -255) + 'B'.repeat(256), '1000\n42', '1001\nX\n1000\n\\U+0041']) {
+    const doc = await adapter.read(source.replace(tail, invalid))
+    assert.throws(() => adapter.write(doc), /metadata cannot be exported without loss/)
+  }
+})

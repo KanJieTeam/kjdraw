@@ -1,7 +1,8 @@
 // Generated from canvas-renderer.ts by scripts/build-typescript.mjs. Do not edit directly.
+import { NavigationBuffer, navigation } from './canvas-navigation.js';
 import { yieldImportTask } from './import-scheduler.js';
-import { multiply3, rotation3, scale3, transformEntityPayload, translation3 } from './geometry/index.js';
-import { nearestPointOnEntity2 } from './snapping.js';
+import { multiply3, rotation3, scale3, similarityScale3, transformEntityPayload, transformPoint3, translation3 } from './geometry/index.js';
+import { getDocumentSnapSettings, nearestPointOnEntity2, prepareSnapIndex } from './snapping.js';
 import { normalizeSplineDefinition, splinePoint2 } from './geometry/curves.js';
 import { projectDimension } from './geometry/annotation.js';
 import { hatchPatternLines, hatchStrokes } from './geometry/hatch.js';
@@ -559,8 +560,11 @@ export class KJCanvasRenderer {
     #observer = null;
     #backingChanges = null;
     #painted = null;
+    #navigation = new NavigationBuffer(this, (refresh)=>this.#navigate(refresh));
+    #motionContext = null;
     #invalidatePaint = ()=>{
         this.#painted = null;
+        this.#navigation.reset();
     };
     #hatchDiagnostics = [];
     #textDrawCount = 0;
@@ -569,6 +573,9 @@ export class KJCanvasRenderer {
     #hatchSampleWorkRemaining = HATCH_RASTER_FRAME_WORK;
     #hatchSamplePixelsRemaining = HATCH_RASTER_PIXEL_LIMIT;
     #hatchRasterCache = [];
+    #blocks = new Map();
+    #blockCost = 0;
+    #frameFonts = new Map();
     #paperSheetState = null;
     #report = Object.freeze({
         total: 0,
@@ -654,6 +661,20 @@ export class KJCanvasRenderer {
             if (document.revision !== revision) return;
             const result = steps.next();
             if (result.done) {
+                if (result.value.snapScale === null && result.value.entities.length >= 4096) {
+                    try {
+                        if (getDocumentSnapSettings(document).modes.length) {
+                            await prepareSnapIndex(document, {
+                                spaceId,
+                                ...signal ? {
+                                    signal
+                                } : {}
+                            });
+                        }
+                    } catch  {}
+                    signal?.throwIfAborted();
+                    if (document.revision !== revision) return;
+                }
                 this.#prepared.set(document, result.value);
                 return;
             }
@@ -666,7 +687,10 @@ export class KJCanvasRenderer {
     setDocument(document, options = {}) {
         this.#disposeDocument?.();
         this.#disposeDocument = null;
+        this.#navigation.reset();
         this.#document = document;
+        this.#blocks.clear();
+        this.#blockCost = 0;
         if (options.spaceId !== undefined) this.#spaceId = options.spaceId;
         const prepared = document && this.#prepared.get(document);
         if (document) this.#prepared.delete(document);
@@ -674,10 +698,13 @@ export class KJCanvasRenderer {
         this.#boundsCache = this.#spatialScene?.cache ?? new WeakMap();
         this.#hatchRasterCache = [];
         if (document) this.#disposeDocument = document.on('document:change', (event)=>{
+            this.#navigation.reset();
             if (event.changedEntityIds?.length && this.#updateScene(document, event.changedEntityIds)) {
                 this.render();
                 return;
             }
+            this.#blocks.clear();
+            this.#blockCost = 0;
             this.#spatialScene = null;
             const operations = Array.isArray(event.revision?.operations) ? event.revision.operations : [];
             const active = this.#spaceId ?? document.spaces.modelSpaceId;
@@ -703,16 +730,19 @@ export class KJCanvasRenderer {
         return this;
     }
     setTheme(theme) {
+        this.#navigation.reset();
         this.#theme = theme;
         this.render();
         return this;
     }
     setGrid(enabled) {
+        this.#navigation.reset();
         this.#grid = Boolean(enabled);
         this.render();
         return this;
     }
     setBackground(background) {
+        this.#navigation.reset();
         this.#background = background;
         this.render();
         return this;
@@ -723,6 +753,7 @@ export class KJCanvasRenderer {
         return this;
     }
     setSpace(spaceId) {
+        this.#navigation.reset();
         this.#spaceId = spaceId;
         this.#spatialScene = null;
         this.#selection.clear();
@@ -730,6 +761,7 @@ export class KJCanvasRenderer {
         return this;
     }
     setSceneProvider(provider) {
+        this.#navigation.reset();
         this.#sceneProvider = provider;
         this.#spatialScene = null;
         this.render();
@@ -754,6 +786,7 @@ export class KJCanvasRenderer {
         const targetHeight = Math.max(1, Math.round(this.#height * ratio));
         const frame = this.#painted;
         if (reuse && !viewportChanged && frame && !this.#sceneProvider && this.canvas.width === targetWidth && this.canvas.height === targetHeight && frame.pixelRatio === ratio && frame.document === this.#document && frame.revision === this.#document.revision && frame.centerX === this.camera.centerX && frame.centerY === this.camera.centerY && frame.scale === this.camera.scale && this.#backingChanges?.takeRecords().length === 0) return this;
+        if (viewportChanged || this.canvas.width !== targetWidth || this.canvas.height !== targetHeight) this.#navigation.reset();
         if (this.canvas.width !== targetWidth) this.canvas.width = targetWidth;
         if (this.canvas.height !== targetHeight) this.canvas.height = targetHeight;
         if (keepFitted && viewportChanged && this.#document) return this.fit();
@@ -839,6 +872,7 @@ export class KJCanvasRenderer {
             ...this.camera
         };
         this.render();
+        if (scene && scene.snapScale === null && scene.entities.length >= 8192 && !paper && !this.#plotMode && this.#selection.size === 0 && !this.#background && !unboundedOrigins.length) this.#navigation.rememberFit();
         return this;
     }
     hitTest(screenPoint, tolerancePixels = 8, options = {}) {
@@ -1056,6 +1090,7 @@ export class KJCanvasRenderer {
         return best;
     }
     drawGrips(hoverId) {
+        this.#navigation.finish();
         this.#painted = null;
         const context = this.context;
         context.save();
@@ -1116,7 +1151,54 @@ export class KJCanvasRenderer {
         }
         return n === candidates.length ? run : null;
     }
+    #navigate(refresh) {
+        const scene = this.#spatialScene;
+        if (!scene || scene.document !== this.#document || scene.revision !== scene.document.revision || scene.spaceId !== scene.document.spaces.modelSpaceId || scene.snapScale !== null || this.#selection.size || this.#plotMode || this.#sceneProvider || scene.entities.length < 8192 || this.#report.rendered < 400 || this.#backingChanges?.takeRecords().length) {
+            this.render();
+            return;
+        }
+        const previous = this.#painted;
+        this.#painted = null;
+        const ratio = this.canvas.width / Math.max(1, this.#width);
+        const source = previous?.document === scene.document && previous.revision === scene.revision ? previous : null;
+        const background = this.#background ?? (this.#theme === 'dark' ? '#081016' : '#f8fafc');
+        const drawn = this.#navigation.paint(ratio, source, background, (target, margin, reuse)=>{
+            const current = {
+                ...this.camera
+            };
+            const report = this.#report;
+            this.#motionContext = target;
+            try {
+                if (reuse) Object.assign(this.camera, {
+                    centerX: reuse.centerX,
+                    centerY: reuse.centerY,
+                    scale: reuse.scale
+                });
+                this.#drawFrame(margin, !!reuse);
+                if (reuse) {
+                    target.setTransform(1, 0, 0, 1, 0, 0);
+                    target.clearRect(margin, margin, this.canvas.width, this.canvas.height);
+                    target.drawImage(this.canvas, margin, margin);
+                    this.#report = report;
+                }
+            } finally{
+                Object.assign(this.camera, current);
+                this.#motionContext = null;
+            }
+        }, refresh);
+        if (!drawn) this.render();
+        else this.#report = Object.freeze({
+            ...this.#report,
+            scale: this.camera.scale,
+            navigationPreview: true
+        });
+    }
     render() {
+        this.#navigation.cancel();
+        return this.#drawFrame(0);
+    }
+    #drawFrame(margin, edgesOnly = false) {
+        this.#frameFonts.clear();
         this.#painted = null;
         this.#backingChanges?.takeRecords();
         this.#viewportDiagnostics = [];
@@ -1127,13 +1209,14 @@ export class KJCanvasRenderer {
         this.#hatchWorkRemaining = 100000;
         this.#hatchSampleWorkRemaining = HATCH_RASTER_FRAME_WORK;
         this.#hatchSamplePixelsRemaining = HATCH_RASTER_PIXEL_LIMIT;
-        const context = this.context;
+        const context = this.#motionContext ?? this.context;
         const ratio = this.canvas.width / Math.max(1, this.#width);
-        context.setTransform(ratio, 0, 0, ratio, 0, 0);
-        context.clearRect(0, 0, this.#width, this.#height);
+        const extra = margin / ratio;
+        context.setTransform(ratio, 0, 0, ratio, margin, margin);
+        context.clearRect(-extra, -extra, this.#width + 2 * extra, this.#height + 2 * extra);
         context.fillStyle = this.#background ?? (this.#theme === 'dark' ? '#081016' : '#f8fafc');
-        context.fillRect(0, 0, this.#width, this.#height);
-        if (this.#grid) this.#drawGrid();
+        context.fillRect(-extra, -extra, this.#width + 2 * extra, this.#height + 2 * extra);
+        if (this.#grid) this.#drawGrid(extra);
         const document = this.#document;
         if (!document) {
             this.#report = Object.freeze({
@@ -1157,7 +1240,14 @@ export class KJCanvasRenderer {
         const paper = this.#paperSheet();
         this.#paperSheetState = paper;
         if (paper) this.#drawPaperSheet(paper);
-        const candidates = this.#entities(this.#visibleBounds(), true);
+        let candidates = this.#entities(this.#visibleBounds(extra), true);
+        if (edgesOnly) {
+            const inner = this.#visibleBounds(-12);
+            candidates = candidates.filter((entity)=>{
+                const b = this.#detailBounds(entity);
+                return !b || b[0] <= inner[0] || b[1] <= inner[1] || b[2] >= inner[2] || b[3] >= inner[3];
+            });
+        }
         const sceneTotal = this.#sceneProvider ? candidates.length : this.#defaultScene().entities.length;
         const detailEntities = [];
         const layers = new Map(document.getTable('layers')?.records.map((layer)=>[
@@ -1300,7 +1390,7 @@ export class KJCanvasRenderer {
             height: this.#height,
             scale: this.camera.scale
         });
-        if (!this.#sceneProvider && this.#backingChanges && !context.isContextLost?.()) {
+        if (!margin && !this.#sceneProvider && this.#backingChanges && !context.isContextLost?.()) {
             this.#painted = {
                 ...this.camera,
                 document,
@@ -1308,18 +1398,21 @@ export class KJCanvasRenderer {
                 pixelRatio: this.#pixelRatio ?? Math.max(1, globalThis.devicePixelRatio || 1)
             };
         }
+        this.#frameFonts.clear();
         return this.#report;
     }
     #previewResources = new Map();
     #previewTarget = null;
     get #paintContext() {
-        return this.#previewTarget ?? this.context;
+        return this.#previewTarget ?? this.#motionContext ?? this.context;
     }
     drawPreview(entities, color = '#77a7ff', offset = [
         0,
         0
     ], resources = [], overlay) {
+        if (!overlay || overlay === this.context) this.#navigation.finish();
         if (!overlay || overlay === this.context) this.#painted = null;
+        this.#frameFonts.clear();
         const previous = this.#previewResources, target = this.#previewTarget;
         const frame = overlay && {
             hatch: this.#hatchDiagnostics,
@@ -1389,6 +1482,8 @@ export class KJCanvasRenderer {
         }
     }
     dispose() {
+        this.#navigation.reset();
+        navigation.delete(this);
         this.#disposeDocument?.();
         this.#disposeDocument = null;
         this.#observer?.disconnect();
@@ -1401,6 +1496,8 @@ export class KJCanvasRenderer {
         }
         this.#painted = null;
         this.#document = null;
+        this.#blocks.clear();
+        this.#blockCost = 0;
         this.#spatialScene = null;
         this.#boundsCache = new WeakMap();
         this.#selection.clear();
@@ -1540,7 +1637,7 @@ export class KJCanvasRenderer {
         }
         return output;
     }
-    #visibleBounds() {
+    #visibleBounds(extra = 0) {
         const lower = this.screenToWorld([
             0,
             this.#height
@@ -1548,7 +1645,7 @@ export class KJCanvasRenderer {
             this.#width,
             0
         ]);
-        const margin = 4 / this.camera.scale;
+        const margin = (4 + extra) / this.camera.scale;
         return [
             lower[0] - margin,
             lower[1] - margin,
@@ -1587,9 +1684,17 @@ export class KJCanvasRenderer {
                 (bounds[1] + bounds[3]) / 2
             ]);
             const x = Math.floor(screen[0]), y = Math.floor(screen[1]);
-            if (x >= 0 && x < this.#width && y >= 0 && y < this.#height) occupied.add(y * Math.ceil(this.#width) + x);
+            if (this.#motionContext) {
+                if (!visible) {
+                    this.#motionContext.save();
+                    this.#motionContext.fillStyle = this.#theme === 'dark' ? '#9fb4c8' : '#53687d';
+                    this.#motionContext.globalAlpha = .7;
+                }
+                this.#motionContext.fillRect(x, y, 1, 1);
+            } else if (x >= 0 && x < this.#width && y >= 0 && y < this.#height) occupied.add(y * Math.ceil(this.#width) + x);
             visible++;
         }
+        if (this.#motionContext && visible) this.#motionContext.restore();
         if (occupied.size) {
             const canvas = this.#paintContext;
             canvas.save();
@@ -1803,17 +1908,17 @@ export class KJCanvasRenderer {
         }
         return result;
     }
-    #drawGrid() {
+    #drawGrid(extra) {
         const context = this.#paintContext;
         let spacing = 10;
         while(spacing * this.camera.scale < 20)spacing *= 2;
         while(spacing * this.camera.scale > 80)spacing /= 2;
         const lower = this.screenToWorld([
-            0,
-            this.#height
+            -extra,
+            this.#height + extra
         ]), upper = this.screenToWorld([
-            this.#width,
-            0
+            this.#width + extra,
+            -extra
         ]);
         context.fillStyle = this.#theme === 'dark' ? '#23303b' : '#d8e0e8';
         for(let x = Math.ceil(lower[0] / spacing) * spacing; x < upper[0]; x += spacing){
@@ -2012,6 +2117,36 @@ export class KJCanvasRenderer {
         context.stroke();
         return true;
     }
+    #projectChild(child, matrix) {
+        const p = child.payload;
+        if (child.type === 'LINE') return {
+            ...child,
+            payload: {
+                ...p,
+                start: transformPoint3(matrix, p.start),
+                end: transformPoint3(matrix, p.end)
+            }
+        };
+        if (child.type === 'POINT') return {
+            ...child,
+            payload: {
+                ...p,
+                position: transformPoint3(matrix, p.position)
+            }
+        };
+        if (child.type === 'CIRCLE') return {
+            ...child,
+            payload: {
+                ...p,
+                center: transformPoint3(matrix, p.center),
+                radius: Number(p.radius) * similarityScale3(matrix)
+            }
+        };
+        return {
+            ...child,
+            payload: transformEntityPayload(child.type, p, matrix)
+        };
+    }
     #drawEntity(entity, color, depth, overrideColor = false, projection, inherited) {
         if (depth > 12) return false;
         if (attributeHidden(entity)) return true;
@@ -2164,15 +2299,22 @@ export class KJCanvasRenderer {
                 const source = projection?.payload ?? payload, style = this.#document?.getObject(String(source.styleId ?? ''))?.payload;
                 const font = (height, family, fontStyle = '')=>{
                     const desired = Math.max(.01, height * this.camera.scale);
-                    context.font = fontStyle + desired + 'px ' + family;
-                    const cap = context.measureText('H').actualBoundingBoxAscent;
-                    context.font = fontStyle + (cap > 0 ? desired * desired / cap : desired) + 'px ' + family;
+                    const key = fontStyle + desired + 'px ' + family;
+                    let resolved = this.#previewTarget ? undefined : this.#frameFonts.get(key);
+                    if (!resolved) {
+                        context.font = key;
+                        const cap = context.measureText('H').actualBoundingBoxAscent;
+                        resolved = fontStyle + (cap > 0 ? desired * desired / cap : desired) + 'px ' + family;
+                        if (!this.#previewTarget && this.#frameFonts.size < 512) this.#frameFonts.set(key, resolved);
+                    }
+                    context.font = resolved;
                 };
                 const measure = (value, height, family, fontStyle = '')=>{
                     font(height, family, fontStyle);
                     return context.measureText(value).width / this.camera.scale;
                 };
-                const layout = entity.type === 'MTEXT' ? layoutCanvasMText(source, style, measure) : layoutCadText(source, style, measure);
+                const left = !source.attachmentPoint && !source.horizontalAlignment;
+                const layout = entity.type === 'MTEXT' ? layoutCanvasMText(source, style, measure) : layoutCadText(source, style, left ? ()=>0 : measure);
                 font(layout.height, layout.family);
                 const m = projection?.matrix ? multiply3(projection.matrix, layout.matrix) : layout.matrix;
                 const origin = this.worldToScreen([
@@ -2565,16 +2707,41 @@ export class KJCanvasRenderer {
             ];
             if (!block || !position) drawn = false;
             else {
-                const inputScale = Array.isArray(source.scale) ? source.scale : [
-                    source.scale ?? 1,
-                    source.scale ?? 1
-                ];
-                const factorX = finite(inputScale[0], 1), factorY = finite(inputScale[1], factorX);
-                const localMatrix = multiply3(translation3(position[0], position[1]), multiply3(rotation3(finite(source.rotation)), multiply3(scale3(factorX, factorY), translation3(-base[0], -base[1]))));
-                const matrix = projection?.matrix ? multiply3(projection.matrix, localMatrix) : localMatrix;
-                const children = (this.#document?.listEntities({
-                    ownerId: blockRecordId
-                }) ?? []).filter((child)=>!isAttachedAttribute(child) && !(child.type === 'ATTDEF' && (Number(child.payload.flags ?? 0) & 2) === 0));
+                const reusable = depth === 0 && !projection && !view && !this.#sceneProvider && !this.#previewTarget && this.#spatialScene && this.#spatialScene.entities.length >= 1000;
+                let instance = reusable ? this.#blocks.get(entity) : undefined;
+                if (!instance) {
+                    const inputScale = Array.isArray(source.scale) ? source.scale : [
+                        source.scale ?? 1,
+                        source.scale ?? 1
+                    ];
+                    const factorX = finite(inputScale[0], 1), factorY = finite(inputScale[1], factorX);
+                    const localMatrix = multiply3(translation3(position[0], position[1]), multiply3(rotation3(finite(source.rotation)), multiply3(scale3(factorX, factorY), translation3(-base[0], -base[1]))));
+                    const matrix = projection?.matrix ? multiply3(projection.matrix, localMatrix) : localMatrix;
+                    const children = (this.#document?.listEntities({
+                        ownerId: blockRecordId
+                    }) ?? []).filter((child)=>!isAttachedAttribute(child) && !(child.type === 'ATTDEF' && (Number(child.payload.flags ?? 0) & 2) === 0));
+                    const key = (projection?.instanceKey ?? '') + ';' + matrix.join(',');
+                    const cost = children.length + 1;
+                    instance = {
+                        matrix,
+                        children,
+                        geometry: new Map(),
+                        key,
+                        cost
+                    };
+                    if (reusable && cost <= 256) {
+                        if (this.#blockCost + cost > 32768) {
+                            for (const [oldest, previous] of this.#blocks){
+                                this.#blockCost -= previous.cost;
+                                this.#blocks.delete(oldest);
+                                if (this.#blockCost <= 24576) break;
+                            }
+                        }
+                        this.#blocks.set(entity, instance);
+                        this.#blockCost += cost;
+                    }
+                }
+                const { matrix, children } = instance;
                 drawn = children.length > 0;
                 for (const child of children){
                     if (view && this.#viewportWorkRemaining-- <= 0) {
@@ -2585,23 +2752,27 @@ export class KJCanvasRenderer {
                     const childLayer = this.#document?.getObject(String(child.payload.layerId ?? ''));
                     if (attributeHidden(child) || child.payload.visible === false || childLayer?.payload.visible === false || childLayer?.payload.frozen === true) continue;
                     try {
-                        const transformed = [
+                        let transformed = child;
+                        if (![
                             'INSERT',
                             'DIMENSION',
                             'TEXT',
                             'MTEXT',
                             'ATTRIB',
                             'ATTDEF'
-                        ].includes(child.type) ? child : {
-                            ...child,
-                            payload: transformEntityPayload(child.type, child.payload, matrix)
-                        };
+                        ].includes(child.type)) {
+                            const prior = instance.geometry.get(child);
+                            transformed = prior ?? this.#projectChild(child, matrix);
+                            if (!prior && reusable && (child.type === 'LINE' || child.type === 'ARC' || child.type === 'CIRCLE' || child.type === 'LWPOLYLINE' && Array.isArray(child.payload.vertices) && child.payload.vertices.length <= 32)) {
+                                instance.geometry.set(child, transformed);
+                            }
+                        }
                         const byBlock = child.payload.trueColor == null && (child.payload.color === 0 || /^byblock$/i.test(String(child.payload.color)));
                         const effectiveLayer = childLayer?.name === '0' ? layerPayload : childLayer?.payload;
                         const childColor = overrideColor || byBlock ? color : this.#color(child, effectiveLayer);
                         const identity = {
                             payload: child.payload,
-                            instanceKey: `${projection?.instanceKey ?? ''};${matrix.join(',')}`,
+                            instanceKey: instance.key,
                             matrix,
                             ...child.type === 'DIMENSION' ? this.#dimensionInView(child, matrix) : {}
                         };

@@ -1392,6 +1392,15 @@ function tangentCandidates(entity, cursor, reference) {
     }
     return result;
 }
+const insertionTypes = new Set([
+    'INSERT',
+    'TEXT',
+    'MTEXT',
+    'ATTDEF',
+    'ATTRIB',
+    'IMAGE',
+    'TABLE'
+]);
 function baseCandidates(entity, modes, cursor, reference, radius) {
     const payload = entity.payload, result = [];
     const add = (mode, point, detail = {})=>{
@@ -1521,15 +1530,7 @@ function baseCandidates(entity, modes, cursor, reference, radius) {
             });
         }
     }
-    if (modes.has('insertion') && [
-        'INSERT',
-        'TEXT',
-        'MTEXT',
-        'ATTDEF',
-        'ATTRIB',
-        'IMAGE',
-        'TABLE'
-    ].includes(entity.type)) add('insertion', payload.position);
+    if (modes.has('insertion') && insertionTypes.has(entity.type)) add('insertion', payload.position);
     if (modes.has('node') && entity.type === 'POINT') add('node', payload.position);
     if (reference && modes.has('perpendicular')) {
         if (entity.type === 'SPLINE') {
@@ -1959,6 +1960,12 @@ function advanceBounds(entities, entry, stop) {
                         x1 = Math.max(x, u) + pad;
                         y1 = Math.max(y, v) + pad;
                     }
+                }
+            } else if (e.type === 'POINT' || insertionTypes.has(e.type)) {
+                const p = e.payload.position;
+                if (Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]) && (p[2] === undefined || Number.isFinite(p[2]))) {
+                    x0 = x1 = p[0];
+                    y0 = y1 = p[1];
                 }
             } else {
                 const box = curveSnapBox(e);
