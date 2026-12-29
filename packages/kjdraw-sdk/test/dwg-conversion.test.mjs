@@ -4,6 +4,7 @@ import test from 'node:test'
 import {
   KJDocument,
   createDwgConversionFileAdapter,
+  createDXFFileAdapter,
   createKJDrawSDK,
   getDwgConversionProvenance,
 } from '../src/index.js'
@@ -197,4 +198,32 @@ test('provenance reader returns an exact bounded shape and drops untrusted extra
   const provenance = getDwgConversionProvenance(document)
   assert.equal(JSON.stringify(provenance).includes('private'), false)
   assert.equal(JSON.stringify(provenance).includes('secret'), false)
+})
+
+test('DXF conversion handles leading group 999 comments, CRLF, and editable native circle round trips', async () => {
+  const circle = '0\nCIRCLE\n8\n0\n10\n2\n20\n3\n40\n4\n'
+  const data = ('999\nExported by host\n' + dxf.replace('0\nENDSEC', circle + '0\nENDSEC')).replaceAll('\n', '\r\n')
+  const adapter = createDwgConversionFileAdapter({ provider: provider({ convert: () => ({ format: 'DXF', data }) }) })
+  const doc = await adapter.read(dwg(), { rejectApproximations: true })
+  const entity = doc.listEntities({ type: 'CIRCLE' })[0]
+  assert.equal(entity.payload.radius, 4)
+  await doc.transact('Resize converted circle', tx => tx.updateObject(entity.id, { payload: { radius: 7 } }))
+  const writer = createDXFFileAdapter()
+  const reopened = await writer.read(await writer.write(doc))
+  assert.equal(reopened.listEntities({ type: 'CIRCLE' })[0].payload.radius, 7)
+  assert.equal(reopened.listEntities({ type: 'LINE' }).length, 1)
+})
+
+test('DWG import can refuse provider-declared approximations without changing the default', async () => {
+  const adapter = createDwgConversionFileAdapter({ provider: provider() })
+  await assert.rejects(adapter.read(dwg(), { rejectApproximations: true }), /reported approximations/)
+  await assert.rejects(adapter.read(dwg(), { rejectApproximations: 'false' }), /rejectApproximations/)
+  assert.equal(getDwgConversionProvenance(await adapter.read(dwg())).approximations.length, 1)
+})
+
+test('reject malformed converted sections before a partial drawing can be accepted', async () => {
+  for (const data of [dxf.replace('2\nENTITIES', '0\nLINE'), dxf.replace('2\nENTITIES', '2\nENTITIES\n0\nSECTION\n2\nBLOCKS\n0\nENDSEC'), dxf + '0\nLINE\n']) {
+    const adapter = createDwgConversionFileAdapter({ provider: provider({ convert: () => ({ format: 'DXF', data }) }) })
+    await assert.rejects(adapter.read(dwg()), /section|after DXF EOF/)
+  }
 })

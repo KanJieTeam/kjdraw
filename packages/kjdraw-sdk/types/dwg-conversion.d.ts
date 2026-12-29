@@ -66,6 +66,8 @@ export interface KJDwgConversionProvenance {
 export interface KJDwgConversionReadOptions extends KJFileAdapterOptions {
     fileName?: string;
     targetFormat?: KJDwgConversionTarget;
+    /** Refuse provider-declared approximations. Undeclared losses cannot be ruled out. */
+    rejectApproximations?: boolean;
     limits?: Partial<KJDwgConversionLimits>;
     onConversionProgress?: (progress: Readonly<KJDwgConversionProgress>) => void;
 }
