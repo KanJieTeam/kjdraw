@@ -5,6 +5,8 @@ export interface KJRegionVertex {
     readonly y: number;
     /** Signed tangent of one quarter of the sweep to the next vertex. */
     readonly bulge: number;
+    /** Original circle [cx,cy,r] or bulge [ax,ay,bx,by,m] for boundary picks. */
+    readonly nativeArc?: readonly [number, number, number] | readonly [number, number, number, number, number];
 }
 export interface KJRegionRing {
     readonly vertices: readonly KJRegionVertex[];

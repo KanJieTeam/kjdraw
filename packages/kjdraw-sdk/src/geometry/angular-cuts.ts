@@ -409,7 +409,7 @@ export class AngularCuts {
     const project=(n:bigint,q:bigint)=>projectAt(this.x,this.y,this.radius,quadrant,n,q)
     const rows:{p:Point;e:Enclosure;left:bigint;right:bigint;grid:bigint;n:bigint;q:bigint}[]=[]
     // A leftmost assignment leaves at least as much room for each
-    // suffix as any other assignment. Test upper bounds afterwards.
+    // suffix as every other assignment. Test upper bounds afterwards.
     for (let j=first;j<last;j++) {
       const p=at(j),e=this.bounds.get(p)!,rem=e.phase%quarter
       const {lo,hi}=compactCell(rem,bits,d,halfAngleInterval(rem,quarter,bits))

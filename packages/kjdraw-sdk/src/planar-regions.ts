@@ -11,6 +11,8 @@ export interface KJRegionVertex {
   readonly y: number
   /** Signed tangent of one quarter of the sweep to the next vertex. */
   readonly bulge: number
+  /** Original circle [cx,cy,r] or bulge [ax,ay,bx,by,m] for boundary picks. */
+  readonly nativeArc?: readonly [number,number,number] | readonly [number,number,number,number,number]
 }
 export interface KJRegionRing {
   readonly vertices: readonly KJRegionVertex[]
@@ -94,13 +96,25 @@ function regionsOf({graph:g,sourceIds}: KJNetworkPreview, scope:string): KJDrawi
     distinct.add(key)
   }
   const origin=(h:number)=>h&1?g.edges[h>>1]!.to:g.edges[h>>1]!.from
+  // An edge belongs to two walks. Reconstructing the reverse from the
+  // other endpoint can yield a different last bit and leave a hairline gap.
+  const edgeBulges=new Float64Array(g.edges.length).fill(NaN)
   function ring(path:number[]) {
     const ids=new Set<string>()
     const vertices=path.map(h=>{
       const edge=g.edges[h>>1]!, use=edge.uses[0]!
       for (const u of edge.uses) ids.add(sourceIds[u.source]!)
-      const a=coords[origin(h)]!,b=coords[origin(h^1)]!
-      return {x:a[0],y:a[1],bulge:arcPart(g.sources[use.source]!,a,b,use.reverse!==Boolean(h&1))}
+      const source=g.sources[use.source]!,a=coords[origin(h)]!
+      let m=edgeBulges[h>>1]!
+      if (Number.isNaN(m)) {
+        m=arcPart(source,coords[edge.from]!,coords[edge.to]!,use.reverse)
+        edgeBulges[h>>1]=m
+      }
+      if (!m) return {x:a[0],y:a[1],bulge:0}
+      const nativeArc: NonNullable<KJRegionVertex['nativeArc']>='center' in source
+        ? [source.center[0],source.center[1],source.radius]
+        : [source.start[0],source.start[1],source.end[0],source.end[1],source.bulge]
+      return {x:a[0],y:a[1],bulge:h&1?-m:m,nativeArc}
     })
     const area=bulgedArea(vertices.map(v=>[v.x,v.y]),vertices.map(v=>v.bulge))
     if (!Number.isFinite(area) || !area) refuse('A region has no representable area')
@@ -127,7 +141,19 @@ function regionsOf({graph:g,sourceIds}: KJNetworkPreview, scope:string): KJDrawi
     const shells=loops.filter(r=>r.area>0)
     if (shells.length!==1) refuse('Cannot isolate a single region shell','validation_failed')
     const outer=shells[0]!,holes=loops.filter(r=>r.area<0).map(r=>({...r,area:-r.area}))
-    const netArea=outer.area-holes.reduce((n,r)=>n+r.area,0)
+    // Sum all signed loops before the single binary64 rounding. The
+    // straight bridges to and from each hole cancel exactly in bulgedArea.
+    let netArea=outer.area
+    if (holes.length) {
+      const points:[number,number][]=[],bulges:number[]=[]
+      for (const loop of loops) {
+        for (const v of loop.vertices) { points.push([v.x,v.y]); bulges.push(v.bulge) }
+        const first=loop.vertices[0]!
+        points.push([first.x,first.y],points[0]!)
+        bulges.push(0,0)
+      }
+      netArea=bulgedArea(points,bulges)
+    }
     if (!(netArea>0)) refuse('Cannot distinguish hole area from outer area')
     const ids=[...new Set(loops.flatMap(r=>r.sourceIds))]
     result.push({id:'region-'+scope+'-'+(result.length+1),outer,holes,outerArea:outer.area,netArea,sourceIds:ids,sourceEntityIds:ids,
@@ -159,6 +185,19 @@ function getRegion(report: KJRegionReport,id:string):KJDrawingRegion {
 export function holesOf(report:KJRegionReport,id:string):readonly KJRegionRing[]{return getRegion(report,id).holes}
 export function netArea(report:KJRegionReport,id:string):number{return getRegion(report,id).netArea}
 
+// A projected bulge (e.g. tan(pi/8)) need not pass through all original
+// drawing points. Also reject picks on the input support within this arc.
+function onNativeArc(s:NonNullable<KJRegionVertex['nativeArc']>,x:number,y:number):boolean {
+  const values=[x,y,...s].map(dyadic)
+  const scale=Math.min(...values.map(z=>z[1]))
+  const num=(i:number)=>values[i]![0]<<BigInt(values[i]![1]-scale)
+  const ax=num(2)-num(0),ay=num(3)-num(1)
+  if (s.length===3) return ax*ax+ay*ay===num(4)**2n
+  const bx=num(4)-num(0),by=num(5)-num(1)
+  const [m,e]=values[6]!,n=m<<BigInt(Math.max(0,e)),d=1n<<BigInt(Math.max(0,-e))
+  return 2n*n*d*(ax*bx+ay*by)===(d*d-n*n)*(ax*by-ay*bx)
+}
+
 // Winding of each chord plus its circular segment. All signs below use
 // exact integer arithmetic on the published binary64 ring. On a chord
 // (not on the arc), use the same symbolic (+e,+e²) displacement for both.
@@ -184,7 +223,7 @@ function contains(ring:KJRegionRing,[x,y]:XY):boolean {
     const [m,e]=dyadic(a.bulge),n=m<<BigInt(Math.max(0,e)),d=1n<<BigInt(Math.max(0,-e))
     const power=2n*n*d*dot-(d*d-n*n)*det
     if (side*n<0n) {
-      if (!power) boundary()
+      if (!power || (a.nativeArc && det && onNativeArc(a.nativeArc,x,y))) boundary()
       if (power*n<0n) winding+=n>0n?1:-1
     }
   }
