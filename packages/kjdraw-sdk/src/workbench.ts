@@ -1,3 +1,4 @@
+import { sceneCursor } from './snap-scene.js'
 import { openDrawingInspection, type KJDrawingInspectionOptions } from './drawing-inspection.js'
 import { aciColor, KJCanvasRenderer } from './canvas-renderer.js'
 import { createDxfPreview } from './dxf-preview.js'
@@ -2624,7 +2625,7 @@ export class KJDrawWorkbench {
     try { settings = getDocumentSnapSettings(drawing) } catch { this.#snapMode = null; this.#snapCandidate = null; return null }
     if (!settings.modes.length) { this.#snapMode = null; this.#snapCandidate = null; return null }
     const referencePoint = this.#orthoBase()
-    const candidate = this.sdk.snap(world, {
+    const candidate = this.sdk.snap(sceneCursor(world, this.renderer), {
       document: drawing,
       // The SDK checks layer and entity visibility on the current space.
       ...(excludeIds.length ? { excludeEntityIds: excludeIds } : {}),
@@ -3373,7 +3374,7 @@ export class KJDrawWorkbench {
       // Let the first paint run. A cold query remains valid if preparation
       // is cancelled by an edit, a layout switch or a detached host.
       requestAnimationFrame(() => {
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || this.renderer.canSnapScene(drawing, spaceId)) return
         try { if (!getDocumentSnapSettings(drawing).modes.length) return } catch { return }
         void prepareSnapIndex(drawing, { spaceId, signal: controller.signal }).catch(() => {
           // Preparation is optional. Real queries still report any errors.

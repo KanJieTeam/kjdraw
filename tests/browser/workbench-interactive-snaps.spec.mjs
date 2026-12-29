@@ -89,24 +89,42 @@ test('active line tool snaps to endpoints without copying the full drawing on po
     }
     const marker = wb.root.querySelector('[data-snap]')
     const hover = { cold: costs[0], warm: metrics(costs.slice(1)), handler: metrics(events.slice(1)), hits, copied, marker: marker.dataset.mode }
-    async function trace(action) {
-      const times = []
+    async function trace(action, camera = false) {
+      const times = [], work = []
+      let repaints = 0, minRendered = Infinity, maxRendered = 0
       let last = await frame()
       for (let i = 0; i < samples; ++i) {
+        const before = renderer.report, start = performance.now()
         action(i)
+        work.push(performance.now() - start)
+        if (camera) {
+          const after = renderer.report
+          if (before !== after && after.total === lines.length && after.scale === renderer.camera.scale) ++repaints
+          minRendered = Math.min(minRendered, after.rendered)
+          maxRendered = Math.max(maxRendered, after.rendered)
+        }
         const now = await frame()
         times.push(now - last)
         last = now
       }
-      return { ...metrics(times), fps: 1000 * times.length / times.reduce((a, b) => a + b, 0) }
+      return { ...metrics(times), work: metrics(work), over20ms: times.filter(t => t > 20).length,
+        ...(camera ? { repaints, minRendered, maxRendered } : {}), fps: 1000 * times.length / times.reduce((a, b) => a + b, 0) }
     }
     const sweep = await trace(i => move(rect.width * (.15 + .7 * i / samples), rect.height * (.5 + .26 * Math.sin(i / 12))))
     const sweepHits = hits - hover.hits
-    const pan = await trace(i => renderer.panBy(i % 20 < 10 ? 2 : -2, 1))
-    const zoom = await trace(i => renderer.zoomAt(i % 20 < 10 ? 1.02 : 1 / 1.02))
+    const pan = await trace(i => renderer.panBy(i % 20 < 10 ? 2 : -2, 1), true)
+    const zoom = await trace(i => renderer.zoomAt(i % 20 < 10 ? 1.02 : 1 / 1.02), true)
+    const initialHits = hits, initialQueries = costs.length
+    const combined = await trace(i => {
+      renderer.panBy(i % 20 < 10 ? 2 : -2, i % 20 < 10 ? 1 : -1)
+      const [sx, sy] = renderer.worldToScreen([x, y])
+      move(sx, sy)
+    }, true)
+    combined.hits = hits - initialHits
+    combined.queries = costs.length - initialQueries
     return { dataset: city ? 'Lower Manhattan' : 'synthetic LINE', count: lines.length,
       modes: settings.modes, aperture: settings.aperture, viewport: [rect.width, rect.height],
-      importMs: opened - start, mountMs: ready - opened, hover, sweep, sweepHits, pan, zoom }
+      importMs: opened - start, mountMs: ready - opened, hover, sweep, sweepHits, pan, zoom, combined }
   }, { city: Boolean(input), count, samples })
   console.log(JSON.stringify(result))
   expect(errors).toEqual([])
@@ -115,5 +133,8 @@ test('active line tool snaps to endpoints without copying the full drawing on po
   expect(result.hover.hits).toBe(samples + 1)
   expect(result.hover.copied).toBe(0)
   expect(result.hover.marker).toBeTruthy()
+  for (const trace of [result.pan, result.zoom, result.combined]) expect(trace.repaints).toBe(samples)
+  expect(result.combined.queries).toBe(samples)
+  expect(result.combined.hits).toBe(samples)
   if (process.env.KJDRAW_SNAP_REPORT) await writeFile(process.env.KJDRAW_SNAP_REPORT, JSON.stringify(result, null, 2) + '\n')
 })

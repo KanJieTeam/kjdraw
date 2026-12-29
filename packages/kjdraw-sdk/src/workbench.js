@@ -1,4 +1,5 @@
 // Generated from workbench.ts by scripts/build-typescript.mjs. Do not edit directly.
+import { sceneCursor } from './snap-scene.js';
 import { openDrawingInspection } from './drawing-inspection.js';
 import { aciColor, KJCanvasRenderer } from './canvas-renderer.js';
 import { createDxfPreview } from './dxf-preview.js';
@@ -4728,7 +4729,7 @@ export class KJDrawWorkbench {
             return null;
         }
         const referencePoint = this.#orthoBase();
-        const candidate = this.sdk.snap(world, {
+        const candidate = this.sdk.snap(sceneCursor(world, this.renderer), {
             document: drawing,
             ...excludeIds.length ? {
                 excludeEntityIds: excludeIds
@@ -5875,7 +5876,7 @@ export class KJDrawWorkbench {
             const controller = this.#snapPreparation = new AbortController();
             const spaceId = this.spaceId ?? drawing.spaces.modelSpaceId;
             requestAnimationFrame(()=>{
-                if (controller.signal.aborted) return;
+                if (controller.signal.aborted || this.renderer.canSnapScene(drawing, spaceId)) return;
                 try {
                     if (!getDocumentSnapSettings(drawing).modes.length) return;
                 } catch  {

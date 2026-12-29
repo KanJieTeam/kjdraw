@@ -13,6 +13,51 @@ import { sampleHatchSpline } from './geometry/hatch-boundary.js';
 import { effectiveLinetypeScale } from './linetype-scale.js';
 import { resolvePhysicalPlotPaper } from './plot-settings.js';
 import { displayedEntityBounds, hitTestDisplayedEntity, isEntitySelectable, selectEntitiesInBox, selectEntitiesByFence } from './selection-geometry.js';
+const MAX_LINE_WINDOW = 131072;
+function lineSnapScale(scale, entity, box) {
+    if (entity.type !== 'LINE' || !box || !Array.isArray(entity.payload.start) || !Array.isArray(entity.payload.end)) return null;
+    const next = Math.max(scale, Math.abs(box[0]), Math.abs(box[1]), Math.abs(box[2]), Math.abs(box[3]));
+    return next <= 1e100 && Math.max(box[2] - box[0], box[3] - box[1]) > 1e-4 ? next : null;
+}
+function orderedCells(scene, x0, x1, y0, y1) {
+    const n = scene.divisions, total = scene.entities.length;
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) * 128 < n * n || total < 8192) {
+        const selected = new Set(scene.globals);
+        for(let y = y0; y <= y1; y++)for(let x = x0; x <= x1; x++){
+            const bucket = scene.buckets[y * n + x];
+            if (bucket) for (const index of bucket)selected.add(index);
+        }
+        return [
+            ...selected
+        ].sort((a, b)=>a - b);
+    }
+    const words = new Uint32Array(Math.ceil(total / 32));
+    let count = 0;
+    const collect = (bucket)=>{
+        for (const i of bucket){
+            const word = i >>> 5, bit = 1 << (i & 31), old = words[word];
+            if (!(old & bit)) {
+                words[word] = old | bit;
+                count++;
+            }
+        }
+    };
+    collect(scene.globals);
+    for(let y = y0; y <= y1; y++)for(let x = x0; x <= x1; x++){
+        const bucket = scene.buckets[y * n + x];
+        if (bucket) collect(bucket);
+    }
+    const sorted = new Uint32Array(count);
+    let index = 0;
+    for(let i = 0; i < words.length; i++){
+        let bits = words[i];
+        while(bits){
+            sorted[index++] = i * 32 + 31 - Math.clz32(bits & -bits);
+            bits &= bits - 1;
+        }
+    }
+    return sorted;
+}
 function cell(value, min, max, divisions) {
     return Math.max(0, Math.min(divisions - 1, Math.floor((value - min) / (max - min) * divisions)));
 }
@@ -24,7 +69,7 @@ function changeMembership(indices, index, add) {
     }
 }
 function indexBounds(scene, index, add) {
-    if (scene.window) delete scene.window;
+    scene.window = undefined;
     const box = scene.bounds[index];
     if (!box) return changeMembership(scene.globals, index, add);
     const [minX, minY, maxX, maxY] = scene.extent;
@@ -167,6 +212,13 @@ function explicitColor(input) {
     const value = Number(input);
     if (Number.isInteger(value) && value >= 0 && value <= 0xffffff) return `#${value.toString(16).padStart(6, '0')}`;
     return null;
+}
+function normalX(dx, dy) {
+    const length = Math.hypot(dx, dy);
+    return length && Number.isFinite(length) ? Math.min(1, Math.abs(dy) / length + 1e-12) : 1;
+}
+function sameStroke(a, b) {
+    return a.layerId === b.layerId && a.color === b.color && a.trueColor === b.trueColor && a.lineweight === b.lineweight && a.transparency === b.transparency && a.linetypeId === b.linetypeId && a.linetypeName === b.linetypeName && a.linetypeScale === b.linetypeScale;
 }
 function point2(input) {
     if (!Array.isArray(input)) return null;
@@ -976,6 +1028,48 @@ export class KJCanvasRenderer {
         context.restore();
         return this;
     }
+    #lineWindows = new WeakMap();
+    #lineWindow(candidates) {
+        const scene = this.#spatialScene, indices = scene?.window?.indices;
+        if (!scene || !indices || this.#sceneProvider || this.#selection.size || candidates.length < 512 || indices.length > MAX_LINE_WINDOW || this.worldToScreen !== KJCanvasRenderer.prototype.worldToScreen) return null;
+        let cache = this.#lineWindows.get(indices);
+        if (!cache || cache.revision !== scene.revision) {
+            cache = {
+                revision: scene.revision,
+                run: null
+            };
+            this.#lineWindows.set(indices, cache);
+            const first = candidates[0].payload;
+            let minSize = Infinity;
+            const xy = new Float64Array(indices.length * 4), normals = new Float64Array(indices.length);
+            for(let i = 0; i < indices.length; i++){
+                const index = indices[i], entity = scene.entities[index], p = entity.payload;
+                if (entity.type !== 'LINE' || p.visible === false || !sameStroke(first, p)) return null;
+                const a = point2(p.start), b = point2(p.end), box = scene.bounds[index];
+                if (!a || !b || !box) return null;
+                minSize = Math.min(minSize, Math.max(box[2] - box[0], box[3] - box[1]));
+                normals[i] = normalX(b[0] - a[0], b[1] - a[1]);
+                xy[i * 4] = a[0];
+                xy[i * 4 + 1] = a[1];
+                xy[i * 4 + 2] = b[0];
+                xy[i * 4 + 3] = b[1];
+            }
+            cache.run = {
+                xy,
+                normals,
+                offsets: new Uint32Array(indices.length),
+                minSize
+            };
+        }
+        const run = cache.run;
+        if (!run || run.minSize * this.camera.scale < .1) return null;
+        if (run.clipped === candidates) return run;
+        let n = 0;
+        for(let i = 0; i < indices.length && n < candidates.length; i++){
+            if (scene.entities[indices[i]] === candidates[n]) run.offsets[n++] = i * 4;
+        }
+        return n === candidates.length ? run : null;
+    }
     render() {
         this.#viewportDiagnostics = [];
         this.#textDrawCount = 0;
@@ -1015,7 +1109,7 @@ export class KJCanvasRenderer {
         const paper = this.#paperSheet();
         this.#paperSheetState = paper;
         if (paper) this.#drawPaperSheet(paper);
-        const candidates = this.#entities(this.#visibleBounds());
+        const candidates = this.#entities(this.#visibleBounds(), true);
         const sceneTotal = this.#sceneProvider ? candidates.length : this.#defaultScene().entities.length;
         const detailEntities = [];
         const layers = new Map(document.getTable('layers')?.records.map((layer)=>[
@@ -1028,14 +1122,42 @@ export class KJCanvasRenderer {
         const approximateTypes = new Set();
         const unsupported = new Set();
         let previous = null;
+        const firstColumn = (x)=>Math.floor(x * ratio - .001);
+        const lastColumn = (x)=>Math.floor(x * ratio + .001);
         let batchable = false, pending = 0, rightEdge = -Infinity;
         const flush = ()=>{
             if (pending) context.stroke();
             pending = 0;
             rightEdge = -Infinity;
         };
+        const run = this.#lineWindow(candidates);
+        const canBatch = (dash)=>candidates.length >= 512 && !dash.length && context.globalAlpha === 1 && context.lineCap === 'butt' && !context.shadowBlur && !context.shadowOffsetX && !context.shadowOffsetY && (!context.filter || context.filter === 'none') && context.globalCompositeOperation === 'source-over';
         try {
-            for (const entity of candidates){
+            if (run) {
+                const first = candidates[0], layer = layers.get(String(first.payload.layerId ?? ''));
+                if (layer && layer.visible !== false && layer.frozen !== true && !(this.#plotMode && layer.plottable === false)) {
+                    const style = this.#beginStroke(first, this.#color(first, layer), layer, layer.transparency);
+                    if (style && canBatch(style.dash)) {
+                        previous = first.payload;
+                        const { xy, offsets, normals } = run;
+                        const { centerX, centerY, scale } = this.camera;
+                        const halfWidth = this.#width / 2, halfHeight = this.#height / 2, width = context.lineWidth;
+                        for(let i = 0; i < candidates.length; i++){
+                            const j = offsets[i];
+                            const x = (xy[j] - centerX) * scale + halfWidth, u = (xy[j + 2] - centerX) * scale + halfWidth;
+                            const margin = normals[j >>> 2] * width * .5;
+                            if (pending === 256 || firstColumn(Math.min(x, u) - margin) <= rightEdge) flush();
+                            if (!pending) context.beginPath();
+                            context.moveTo(x, halfHeight - (xy[j + 1] - centerY) * scale);
+                            context.lineTo(u, halfHeight - (xy[j + 3] - centerY) * scale);
+                            rightEdge = lastColumn(Math.max(x, u) + margin);
+                            pending++;
+                        }
+                        rendered = candidates.length;
+                    } else if (style) context.restore();
+                }
+            }
+            if (!rendered) for (const entity of candidates){
                 const selected = this.#selection.has(entity.id);
                 if (sceneTotal >= 1000 && !selected && !this.#detailVisible(entity)) {
                     detailEntities.push(entity);
@@ -1047,7 +1169,7 @@ export class KJCanvasRenderer {
                     continue;
                 }
                 const simple = !selected && layer && (entity.type === 'LINE' || entity.type === 'CIRCLE' || entity.type === 'ARC');
-                if (previous && (!simple || previous.layerId !== payload.layerId || previous.color !== payload.color || previous.trueColor !== payload.trueColor || previous.lineweight !== payload.lineweight || previous.transparency !== payload.transparency || previous.linetypeId !== payload.linetypeId || previous.linetypeName !== payload.linetypeName || previous.linetypeScale !== payload.linetypeScale)) {
+                if (previous && (!simple || !sameStroke(previous, payload))) {
                     flush();
                     context.restore();
                     previous = null;
@@ -1059,18 +1181,19 @@ export class KJCanvasRenderer {
                             unsupported.add(entity.type);
                             continue;
                         }
-                        batchable = candidates.length >= 512 && !style.dash.length && context.globalAlpha === 1 && context.lineCap === 'butt' && !context.shadowBlur && !context.shadowOffsetX && !context.shadowOffsetY && (!context.filter || context.filter === 'none') && context.globalCompositeOperation === 'source-over';
+                        batchable = canBatch(style.dash);
                         previous = payload;
                     }
                     if (batchable && entity.type === 'LINE') {
                         const start = point2(payload.start), end = point2(payload.end);
                         if (start && end) {
                             const a = this.worldToScreen(start), b = this.worldToScreen(end);
-                            if (pending === 256 || Math.min(a[0], b[0]) <= rightEdge + context.lineWidth + 1 / ratio) flush();
+                            const margin = normalX(end[0] - start[0], end[1] - start[1]) * context.lineWidth * .5;
+                            if (pending === 256 || firstColumn(Math.min(a[0], b[0]) - margin) <= rightEdge) flush();
                             if (!pending) context.beginPath();
                             context.moveTo(a[0], a[1]);
                             context.lineTo(b[0], b[1]);
-                            rightEdge = Math.max(a[0], b[0]);
+                            rightEdge = lastColumn(Math.max(a[0], b[0]) + margin);
                             pending++;
                             rendered++;
                             continue;
@@ -1441,6 +1564,7 @@ export class KJCanvasRenderer {
             indexBounds(scene, index, false);
             scene.entities[index] = entity;
             scene.bounds[index] = this.#bounds(document, entity);
+            if (scene.snapScale !== null) scene.snapScale = lineSnapScale(scene.snapScale, entity, scene.bounds[index]);
             indexBounds(scene, index, true);
         }
         if (scene.outside > 256) return false;
@@ -1462,16 +1586,20 @@ export class KJCanvasRenderer {
         const entities = [], bounds = [];
         const positions = new Map();
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        let work = 0;
+        let work = 0, snapScale = 1;
         for (const entity of document.listEntities({
             ownerId: spaceId
         })){
             if (++work % 1024 === 0) yield;
-            if (isAttachedAttribute(entity)) continue;
+            if (isAttachedAttribute(entity)) {
+                snapScale = null;
+                continue;
+            }
             positions.set(entity.id, entities.length);
             entities.push(entity);
             const value = this.#bounds(document, entity, cache);
             bounds.push(value);
+            if (snapScale !== null) snapScale = lineSnapScale(snapScale, entity, value);
             if (value) {
                 minX = Math.min(minX, value[0]);
                 minY = Math.min(minY, value[1]);
@@ -1490,6 +1618,8 @@ export class KJCanvasRenderer {
             entities,
             positions,
             bounds,
+            snapScale,
+            window: undefined,
             globals: [],
             buckets: [],
             divisions,
@@ -1507,7 +1637,22 @@ export class KJCanvasRenderer {
         }
         return scene;
     }
-    #entities(bounds) {
+    canSnapScene(document, spaceId) {
+        const scene = this.#spatialScene;
+        return !this.#sceneProvider && !!scene && scene.document === document && scene.revision === document.revision && scene.spaceId === spaceId && scene.snapScale !== null;
+    }
+    snapCandidates(document, spaceId, bounds) {
+        if (!this.canSnapScene(document, spaceId) || !bounds.every(Number.isFinite)) return null;
+        const pad = this.#spatialScene.snapScale * 3e-12 + Math.max(Math.abs(bounds[0]), Math.abs(bounds[1]), Math.abs(bounds[2]), Math.abs(bounds[3])) * Number.EPSILON * 16;
+        const values = this.#entities([
+            bounds[0] - pad,
+            bounds[1] - pad,
+            bounds[2] + pad,
+            bounds[3] + pad
+        ]);
+        return values === this.#spatialScene.entities ? values.slice() : values;
+    }
+    #entities(bounds, viewport = false) {
         const document = this.#document;
         if (!document) return [];
         const spaceId = this.#activeSpaceId();
@@ -1520,6 +1665,8 @@ export class KJCanvasRenderer {
         }).filter((entity)=>!isAttachedAttribute(entity));
         const scene = this.#defaultScene();
         if (!bounds) return scene.entities;
+        const previous = viewport ? scene.window : undefined;
+        if (viewport) scene.window = undefined;
         const [minX, minY, maxX, maxY] = scene.extent;
         const intersects = (value)=>value[2] >= bounds[0] && value[0] <= bounds[2] && value[3] >= bounds[1] && value[1] <= bounds[3];
         if (!scene.outside && bounds[0] <= minX && bounds[1] <= minY && bounds[2] >= maxX && bounds[3] >= maxY) return scene.entities;
@@ -1531,26 +1678,31 @@ export class KJCanvasRenderer {
             if ((x1 - x0 + 1) * (y1 - y0 + 1) * 4 >= n * n) {
                 return scene.entities.filter((_, index)=>!scene.bounds[index] || intersects(scene.bounds[index]));
             }
-            let window = scene.window;
+            let window = previous;
             if (!window || x0 < window.x0 || x1 > window.x1 || y0 < window.y0 || y1 > window.y1 || window.indices.length > 4096 && (x1 - x0 + 1) * (y1 - y0 + 1) * 4 < (window.x1 - window.x0 + 1) * (window.y1 - window.y0 + 1)) {
-                const selected = new Set(scene.globals);
-                const halo = x1 - x0 > 2 && y1 - y0 > 2 ? 1 : 0;
-                const left = Math.max(0, x0 - halo), right = Math.min(n - 1, x1 + halo);
-                const bottom = Math.max(0, y0 - halo), top = Math.min(n - 1, y1 + halo);
-                for(let y = bottom; y <= top; y++)for(let x = left; x <= right; x++){
-                    const bucket = scene.buckets[y * n + x];
-                    if (bucket) for (const index of bucket)selected.add(index);
-                }
-                window = scene.window = {
-                    x0: left,
-                    x1: right,
-                    y0: bottom,
-                    y1: top,
-                    indices: [
-                        ...selected
-                    ].sort((a, b)=>a - b)
+                const halo = viewport && x1 - x0 > 2 && y1 - y0 > 2 ? 2 : 0;
+                const collect = (dx, dy)=>{
+                    const left = Math.max(0, x0 - dx), right = Math.min(n - 1, x1 + dx);
+                    const bottom = Math.max(0, y0 - dy), top = Math.min(n - 1, y1 + dy);
+                    if (dx > halo || dy > halo) {
+                        let entries = scene.globals.length;
+                        for(let y = bottom; y <= top; y++)for(let x = left; x <= right; x++){
+                            entries += scene.buckets[y * n + x]?.length ?? 0;
+                            if (entries > MAX_LINE_WINDOW) return null;
+                        }
+                    }
+                    return {
+                        x0: left,
+                        x1: right,
+                        y0: bottom,
+                        y1: top,
+                        indices: orderedCells(scene, left, right, bottom, top)
+                    };
                 };
+                const adaptive = halo && scene.snapScale !== null && scene.entities.length >= 8192;
+                window = (adaptive ? collect(Math.max(halo, Math.ceil((x1 - x0) / 4)), Math.max(halo, Math.ceil((y1 - y0) / 4))) : null) ?? collect(halo, halo);
             }
+            if (viewport) scene.window = window;
             indices = window.indices;
         } else {
             indices = [
@@ -1558,7 +1710,20 @@ export class KJCanvasRenderer {
             ].sort((a, b)=>a - b);
         }
         const result = [];
-        for (const index of indices){
+        const cache = viewport ? this.#lineWindows.get(indices) : undefined;
+        if (cache?.revision === scene.revision && cache.run) {
+            const { xy, offsets } = cache.run;
+            for(let j = 0; j < xy.length; j += 4){
+                const x = xy[j], y = xy[j + 1], u = xy[j + 2], v = xy[j + 3];
+                if (x < bounds[0] && u < bounds[0] || x > bounds[2] && u > bounds[2] || y < bounds[1] && v < bounds[1] || y > bounds[3] && v > bounds[3]) continue;
+                offsets[result.length] = j;
+                result.push(scene.entities[indices[j >>> 2]]);
+            }
+            cache.run.clipped = result;
+            return result;
+        }
+        for(let i = 0; i < indices.length; i++){
+            const index = indices[i];
             const box = scene.bounds[index];
             if (!box || intersects(box)) result.push(scene.entities[index]);
         }

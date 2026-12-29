@@ -1,4 +1,5 @@
 // Generated from snapping.ts by scripts/build-typescript.mjs. Do not edit directly.
+import { takeSnapScene } from './snap-scene.js';
 import { yieldImportTask } from './import-scheduler.js';
 import { KJValidationError } from './errors.js';
 import { add2, arcSweep, closestPointOnCircle2, closestPointOnSegment2, distance2, intersectCircleCircle2, intersectLineCircle2, intersectLineLine2, lengthSquared2, lerp2, midpoint2, multiply2, perpendicular2, projectParameter2, subtract2, vec2 } from './geometry/index.js';
@@ -2040,10 +2041,25 @@ export function findSnapCandidates(document, cursorInput, options = {}) {
             layer.id,
             layer.payload
         ]) ?? []);
-    const source = document.listEntities({
-        ownerId: spaceId
-    });
-    const nearby = reference && (Math.abs(reference[0]) > 1e100 || Math.abs(reference[1]) > 1e100) ? source : nearSnapEntities(source, cursor, radius);
+    const scene = takeSnapScene(cursorInput);
+    const extremeReference = reference && (Math.abs(reference[0]) > 1e100 || Math.abs(reference[1]) > 1e100);
+    let nearby = null;
+    if (scene && !extremeReference && Number.isFinite(radius) && Math.max(Math.abs(cursor[0]), Math.abs(cursor[1])) <= 1e100) {
+        const [x, y] = cursor;
+        const r = radius + Math.max(1, radius, Math.abs(x), Math.abs(y)) * Number.EPSILON * 16;
+        if (Number.isFinite(r)) nearby = scene.snapCandidates(document, spaceId, [
+            x - r,
+            y - r,
+            x + r,
+            y + r
+        ]);
+    }
+    if (nearby === null) {
+        const source = document.listEntities({
+            ownerId: spaceId
+        });
+        nearby = extremeReference ? source : nearSnapEntities(source, cursor, radius);
+    }
     const entities = nearby.filter((entity)=>{
         if (allowed && !allowed.has(entity.id) || excluded?.has(entity.id) || entity.payload.visible === false) return false;
         const layer = layers.get(String(entity.payload.layerId ?? ''));

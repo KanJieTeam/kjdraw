@@ -87,6 +87,7 @@ export interface KJCanvasPreviewResource {
     readonly payload: Readonly<Record<string, unknown>>;
 }
 type Point2 = readonly [number, number];
+type Bounds2 = readonly [number, number, number, number];
 /** AutoCAD Color Index projection including the 24 hue ramps and gray tail. */
 export declare function aciColor(input: unknown, theme?: KJCanvasTheme): string;
 /**
@@ -147,5 +148,9 @@ export declare class KJCanvasRenderer {
      * backing dimensions as the scene. Its owner clears it between frames. */
     drawPreview(entities: readonly KJCanvasPreviewEntity[], color?: string, offset?: Point2, resources?: readonly KJCanvasPreviewResource[], overlay?: CanvasRenderingContext2D): this;
     dispose(): void;
+    /** Whether the current scene can supply conservative snap candidates. */
+    canSnapScene(document: KJDocument, spaceId: string): boolean;
+    /** Broad phase only. A null result requires the independent SDK path. */
+    snapCandidates(document: KJDocument, spaceId: string, bounds: Bounds2): readonly KJReadonlyObjectRecord[] | null;
 }
 export {};

@@ -1,3 +1,4 @@
+import { takeSnapScene } from './snap-scene.js'
 import { yieldImportTask } from './import-scheduler.js'
 import { KJValidationError } from './errors.js'
 import {
@@ -1545,9 +1546,18 @@ export function findSnapCandidates(document: KJDocument, cursorInput: KJSnapPoin
   const allowed = options.entityIds ? new Set(options.entityIds.map(String)) : null
   const excluded = options.excludeEntityIds?.length ? new Set(options.excludeEntityIds.map(String)) : null
   const layers = new Map(document.getTable('layers')?.records.map(layer => [layer.id, layer.payload]) ?? [])
-  const source = document.listEntities({ ownerId: spaceId })
-  const nearby = reference && (Math.abs(reference[0]) > 1e100 || Math.abs(reference[1]) > 1e100)
-    ? source : nearSnapEntities(source, cursor, radius)
+  const scene = takeSnapScene(cursorInput)
+  const extremeReference = reference && (Math.abs(reference[0]) > 1e100 || Math.abs(reference[1]) > 1e100)
+  let nearby: SnapEntities | null = null
+  if (scene && !extremeReference && Number.isFinite(radius) && Math.max(Math.abs(cursor[0]), Math.abs(cursor[1])) <= 1e100) {
+    const [x, y] = cursor
+    const r = radius + Math.max(1, radius, Math.abs(x), Math.abs(y)) * Number.EPSILON * 16
+    if (Number.isFinite(r)) nearby = scene.snapCandidates(document, spaceId, [x - r, y - r, x + r, y + r])
+  }
+  if (nearby === null) {
+    const source = document.listEntities({ ownerId: spaceId })
+    nearby = extremeReference ? source : nearSnapEntities(source, cursor, radius)
+  }
   const entities = nearby.filter(entity => {
     if (allowed && !allowed.has(entity.id) || excluded?.has(entity.id) || entity.payload.visible === false) return false
     const layer = layers.get(String(entity.payload.layerId ?? ''))
