@@ -125,3 +125,132 @@ test('cannot commit a preview after an edit in the background', async ({ page })
   await expect(panel.locator('output').last()).toContainText('changed')
   expect(await page.evaluate(() => window.incoming.listEntities({ type: 'TEXT' }).length)).toBe(0)
 })
+
+test('control points, selective cloud preview and atomic undo', async ({ page }) => {
+  await setup(page)
+  await page.evaluate(async () => {
+    await window.incoming.transact('One more change', (tx) =>
+      tx.createEntity('CIRCLE', { center: [220, 680, 0], radius: 4 }),
+    )
+    window.ed.workbench.openBaseReview(window.previous)
+  })
+  const panel = dialog(page)
+  await panel.locator('details:not(.changes)>summary').click()
+  const field = panel.getByLabel('控制点对')
+  await field.fill('0,0,100,500\n10,0,100,510\n0,10,90,500')
+  const mark = panel.getByRole('button', { name: /圈出差异/ })
+  await expect(mark).toBeDisabled()
+  await panel.getByRole('button', { name: '重新配准' }).click()
+  await expect(panel.locator('output').first()).toContainText('RMS')
+  await panel.locator('.changes summary').click()
+  const groups = panel.locator('[data-cloud-group]')
+  await expect(groups).toHaveCount(2)
+  await panel.getByRole('button', { name: '全部取消' }).click()
+  await expect(mark).toBeDisabled()
+  await groups.nth(1).click()
+  await expect(mark).toBeEnabled()
+  await panel.getByRole('button', { name: /变更 2/ }).click()
+  await expect(groups.nth(1)).toHaveAttribute('aria-pressed', 'true')
+  const count = () =>
+    page.evaluate(() => window.incoming.listEntities({ type: 'LWPOLYLINE' }).length)
+  expect(await count()).toBe(0)
+  page.once('dialog', (d) => d.accept())
+  await mark.click()
+  await expect(panel).toHaveCount(0)
+  expect(await count()).toBe(1)
+  await page.evaluate(() => window.ed.workbench.execute('UNDO'))
+  expect(await count()).toBe(0)
+})
+test('frame and tile previews, CSV residuals and local GeoPackage download', async ({
+  page,
+}, testInfo) => {
+  await setup(page)
+  await page.evaluate(async () => {
+    await window.incoming.transact('Frames', (tx) => {
+      const layer = tx.upsertTableRecord('layers', {
+        name: 'SHEETS',
+        type: 'LAYER',
+        payload: {
+          visible: true,
+          plottable: true,
+          color: 7,
+          linetypeId: window.incoming
+            .getTable('linetypes')
+            .records.find((r) => r.name.toUpperCase() === 'CONTINUOUS').id,
+        },
+      })
+      for (const x of [0, 50])
+        tx.createEntity('LWPOLYLINE', {
+          layerId: layer.id,
+          closed: true,
+          vertices: [
+            [x, 0],
+            [x + 40, 0],
+            [x + 40, 30],
+            [x, 30],
+          ].map(([a, b]) => ({ point: [a, b, 0] })),
+        })
+    })
+  })
+  const dock = page.locator('dialog.kj-pro[open]')
+  const open = async (n) => {
+    await page.evaluate((id) => {
+      window.ed.workbench.openProfessionalTool(id)
+    }, n)
+    await expect(dock).toBeVisible()
+  }
+  const dismiss = async () => {
+    await dock.getByRole('button', { name: '关闭' }).click()
+    await expect(dock).toHaveCount(0)
+  }
+  const download = async (button, file) => {
+    const [d] = await Promise.all([
+      page.waitForEvent('download', { timeout: 10000 }),
+      button.click(),
+    ])
+    const path = testInfo.outputPath(file)
+    await d.saveAs(path)
+    return path
+  }
+  const { readFile } = await import('node:fs/promises')
+  await open(45)
+  await dock.getByLabel('纸张').selectOption('A3')
+  await dock.getByLabel('方向').selectOption('tall')
+  await expect(dock.locator('output').first()).toContainText('297 × 420')
+  const tiles = await download(dock.locator('button.primary'), 'tiles.html')
+  expect(await readFile(tiles, 'utf8')).toContain('size:297mm 420mm')
+  await dismiss()
+  await open(46)
+  await dock.getByLabel('图框图层').selectOption('SHEETS')
+  await expect(dock.locator('output').first()).toContainText('2 页')
+  const sheets = await download(dock.locator('button.primary'), 'atlas.html')
+  expect((await readFile(sheets, 'utf8')).match(/<section aria-label=/g)).toHaveLength(2)
+  await dismiss()
+  await open(47)
+  await dock.getByLabel('导入控制点').setInputFiles({
+    name: 'pts.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('0,0,5,10\n3,4,8,14\n#1,2,20,20'),
+  })
+  await expect(dock.locator('textarea')).toHaveValue(/#1,2,20,20/)
+  await dock.locator('button.primary').click()
+  await expect(dock.locator('output')).toContainText('RMS 0')
+  const csv = await download(dock.getByRole('button', { name: '下载残差 CSV' }), 'errors.csv')
+  expect(await readFile(csv, 'utf8')).toContain('1,2,20,20,0,')
+  await dismiss()
+  await open(48)
+  await dock.getByLabel('源图层').selectOption('SHEETS')
+  await dock.locator('button.primary').click()
+  await expect(dock.locator('output')).toContainText('坐标系')
+  await dock.getByLabel('坐标系').selectOption('3857')
+  const file = await download(dock.locator('button.primary'), 'plan.gpkg')
+  const { DatabaseSync } = await import('node:sqlite')
+  const db = new DatabaseSync(file, { readOnly: true })
+  try {
+    expect(db.prepare('PRAGMA integrity_check').get().integrity_check).toBe('ok')
+    expect(db.prepare('SELECT count(*) AS n FROM features').get().n).toBe(2)
+    expect(db.prepare('SELECT srs_id FROM gpkg_contents').get().srs_id).toBe(3857)
+  } finally {
+    db.close()
+  }
+})

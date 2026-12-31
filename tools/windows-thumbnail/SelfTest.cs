@@ -2,9 +2,12 @@ using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text;
+#if !REGISTERED
 using KJDraw.Thumbnail;
+#endif
 
-// Exercise the same IUnknown method slots the shell calls, without registering a class.
+// The default build uses isolated objects. Only setup's explicit activation
+// check builds with REGISTERED and exercises CLSID resolution.
 internal static class SelfTest
 {
     [DllImport("shlwapi.dll")]
@@ -30,9 +33,23 @@ internal static class SelfTest
 
     private static void Run(string text, bool valid)
     {
+#if REGISTERED
+        var provider = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("60D76E10-703E-4083-9362-B81847CE487D"), true));
+        IntPtr unk = Marshal.GetIUnknownForObject(provider);
+        IntPtr init, thumb;
+        try
+        {
+            Guid initId = new Guid("B824B49D-22AC-4161-AC8A-9916E8FA3F7F");
+            Guid thumbId = new Guid("E357FCCD-A995-4576-B01F-234630154E96");
+            Marshal.ThrowExceptionForHR(Marshal.QueryInterface(unk, ref initId, out init));
+            Marshal.ThrowExceptionForHR(Marshal.QueryInterface(unk, ref thumbId, out thumb));
+        }
+        finally { Marshal.Release(unk); }
+#else
         var provider = new DxfThumbnail();
         IntPtr init = Marshal.GetComInterfaceForObject(provider, typeof(IInitializeWithStream));
         IntPtr thumb = Marshal.GetComInterfaceForObject(provider, typeof(IThumbnailProvider));
+#endif
         var data = Encoding.ASCII.GetBytes(text);
         IntPtr stream = SHCreateMemStream(data, (uint)data.Length);
         try
@@ -73,7 +90,7 @@ internal static class SelfTest
     {
         return ("0 SECTION 2 ENTITIES 0 " + record + " 0 ENDSEC 0 EOF").Replace(" ", "\r\n");
     }
-    public static void Main()
+    private static void TestAll()
     {
         Run(Dxf("LINE 10 38000000 20 4000000 11 38000004 21 4000002"), true);
         Run(Dxf("CIRCLE 10 2 20 1 40 2"), true);
@@ -87,5 +104,11 @@ internal static class SelfTest
         Run(("0 SECTION 2 TABLES 0 LAYER 2 OFF 62 -3 0 ENDSEC ").Replace(" ", "\r\n") +
             Dxf("LINE 8 OFF 10 0 20 0 11 8 21 2"), false);
         Console.WriteLine("PASS: COM stream and thumbnail vtables, 15 rendered DIBs, 5 rejected streams.");
+    }
+
+    public static int Main()
+    {
+        try { TestAll(); return 0; }
+        catch (Exception error) { Console.Error.WriteLine(error.Message); return 1; }
     }
 }

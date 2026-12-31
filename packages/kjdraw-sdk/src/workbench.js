@@ -1759,11 +1759,12 @@ export class KJDrawWorkbench {
                 previous
             } : {},
             ...!this.#readOnly && !this.paperPreview ? {
-                onClouds: async (review, signal)=>{
+                onClouds: async (review, signal, indices)=>{
                     if (active() !== drawing || !drawing || this.#readOnly) throw Error('Reopen the review');
                     await addRevisionClouds(drawing, review, {
                         approved: true,
-                        signal
+                        signal,
+                        indices
                     });
                     this.#refreshViewport();
                 },

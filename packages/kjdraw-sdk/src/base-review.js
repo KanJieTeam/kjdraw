@@ -509,7 +509,7 @@ export function revisionCloudAreas(review, margin) {
         };
     });
     const typical = boxes.map(({ bounds: [x, y, u, v] })=>Math.max(u - x, v - y)).sort((a, b)=>a - b);
-    const pad = margin ?? (typical[Math.floor(typical.length / 2)] ?? 1) * .08;
+    const pad = margin ?? (typical[Math.floor(typical.length / 2)] ?? 1) * 0.08;
     if (!(pad > 0 && Number.isFinite(pad))) fail('Invalid cloud margin');
     const regions = [];
     for (const { bounds: [x, y, u, v], ids } of boxes){
@@ -537,6 +537,52 @@ export function revisionCloudAreas(review, margin) {
         });
     }
     return regions;
+}
+export function cloudVertices([x, y, u, v]) {
+    if (![
+        x,
+        y,
+        u,
+        v,
+        u - x,
+        v - y
+    ].every(Number.isFinite) || x >= u || y >= v) fail('Invalid cloud bounds');
+    const vertices = [];
+    const corners = [
+        [
+            x,
+            y
+        ],
+        [
+            u,
+            y
+        ],
+        [
+            u,
+            v
+        ],
+        [
+            x,
+            v
+        ],
+        [
+            x,
+            y
+        ]
+    ];
+    for(let i = 0; i < 4; i++){
+        const [a, b] = corners[i], [c, d] = corners[i + 1];
+        const n = Math.max(2, Math.ceil(8 * Math.hypot(c - a, d - b) / Math.max(u - x, v - y)));
+        for(let j = 0; j < n; j++)vertices.push({
+            point: [
+                a + (c - a) * j / n,
+                b + (d - b) * j / n,
+                0
+            ],
+            bulge: 0.36
+        });
+    }
+    return vertices;
 }
 export async function addRevisionClouds(after, review, opts) {
     const session = sessions.get(review);
@@ -566,41 +612,12 @@ export async function addRevisionClouds(after, review, opts) {
             }
         });
         return selected.map(({ bounds: [x, y, u, v] })=>{
-            const vertices = [];
-            const corners = [
-                [
-                    x,
-                    y
-                ],
-                [
-                    u,
-                    y
-                ],
-                [
-                    u,
-                    v
-                ],
-                [
-                    x,
-                    v
-                ],
-                [
-                    x,
-                    y
-                ]
-            ];
-            for(let i = 0; i < 4; i++){
-                const [a, b] = corners[i], [c, d] = corners[i + 1];
-                const n = Math.max(2, Math.ceil(8 * Math.hypot(c - a, d - b) / Math.max(u - x, v - y)));
-                for(let j = 0; j < n; j++)vertices.push({
-                    point: [
-                        a + (c - a) * j / n,
-                        b + (d - b) * j / n,
-                        0
-                    ],
-                    bulge: 0.36
-                });
-            }
+            const vertices = cloudVertices([
+                x,
+                y,
+                u,
+                v
+            ]);
             return tx.createEntity('LWPOLYLINE', {
                 vertices,
                 closed: true,

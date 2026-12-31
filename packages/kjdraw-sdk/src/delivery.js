@@ -2,6 +2,25 @@
 import { displayedEntityBounds } from './selection-geometry.js';
 import { createKJDrawSDK } from './sdk.js';
 import { exportDrawingSvg } from './svg-export.js';
+export function parseSurveyPairs(value) {
+    if (value.length > 1_000_000) throw Error('Control table too large');
+    return value.split(/\r?\n/).map((v)=>v.trim()).filter(Boolean).map((line, i)=>{
+        const parts = line.replace(/^#\s*/, '').split(/\s*[,，;]\s*|\s+/);
+        if (parts.length !== 4 || parts.some((v)=>!/^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(v) || !Number.isFinite(Number(v)))) throw Error('Expected X, Y, X′, Y′ at row ' + (i + 1));
+        const [x, y, u, v] = parts.map(Number);
+        return {
+            source: [
+                x,
+                y
+            ],
+            target: [
+                u,
+                v
+            ],
+            disabled: line.startsWith('#')
+        };
+    });
+}
 export function fitControlPoints(input) {
     if (input.length > 10000 || input.some((p)=>[
             p.source,

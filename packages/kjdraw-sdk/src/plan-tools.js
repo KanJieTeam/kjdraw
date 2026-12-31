@@ -1,4 +1,5 @@
 // Generated from plan-tools.ts by scripts/build-typescript.mjs. Do not edit directly.
+import { planViewport } from './plan-tools-view.js';
 export * from './plan-tools-topology.js';
 export * from './plan-tools-constraints.js';
 export * from './plan-tools-solve.js';
@@ -13,6 +14,7 @@ dialog.kj-plan.dark{background:#152532;color:#eef5fc;color-scheme:dark}
 .kj-plan h2{font-size:18px;margin:0 auto 0 0}
 .kj-plan :is(button,input,select,textarea){font:inherit;box-sizing:border-box;min-width:0;border:1px solid #859bad88;border-radius:6px;padding:6px 9px;background:Canvas;color:CanvasText}
 .kj-plan button:not(:disabled){cursor:pointer}
+.kj-plan button:not(:disabled):hover{background:#205284;color:white;border-color:#5bc3ff}
 .kj-plan [data-plan=apply]{background:#1764cf;color:white}
 .kj-plan button:disabled{opacity:.45}
 .kj-plan section{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,34%);gap:16px;margin:14px 0}
@@ -20,31 +22,51 @@ dialog.kj-plan.dark{background:#152532;color:#eef5fc;color-scheme:dark}
 .kj-plan label :is(input,select,textarea){display:block;width:100%;margin-top:3px}
 .kj-plan canvas{cursor:crosshair;width:100%;height:clamp(230px,52dvh,490px);display:block;border-radius:8px;background:#0f1e2e}
 .kj-plan output{white-space:pre-wrap;display:block;max-height:15dvh;overflow:auto;overflow-wrap:anywhere;margin:10px 0}
+.kj-plan canvas{touch-action:none}
+.kj-plan nav,.kj-plan .pick-tools{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.kj-plan nav{margin-top:7px}
+.kj-plan nav button,.kj-plan .pick-tools button{padding:4px 8px;font-size:13px}
+.kj-plan nav small{font-variant-numeric:tabular-nums;margin-left:auto}
+.kj-plan button[aria-pressed=true]{background:#1067b8;color:white;border-color:#398fe1}
+.kj-plan .pick-hint{display:block;min-height:22px;margin-top:5px}
+.kj-plan .issue-list{display:flex;flex-direction:column;max-height:17dvh;overflow:auto;gap:4px;margin:0 0 12px}
+.kj-plan .issue-list button{text-align:left;overflow-wrap:anywhere}
+.kj-plan .issue-list:empty{display:none}
+.kj-plan .issue-list button[aria-current=true]{border-color:#e18718;box-shadow:inset 3px 0 #e18718}
+.kj-plan [data-problem]{border-color:#f58c42}
+.kj-plan [data-plan=remove]{text-align:left}
 .kj-plan footer small{margin-right:auto}
 @media(max-width:720px){.kj-plan section{grid-template-columns:1fr}.kj-plan canvas{height:30dvh}.kj-plan aside{max-height:32dvh}}
 `;
 const sheets = new WeakMap();
 function stroke(e) {
     const p = e.payload;
+    const xy = (point)=>{
+        const [x, y] = point;
+        return [
+            x,
+            y
+        ];
+    };
     if (e.type === 'LINE') return [
         {
             points: [
-                p.start,
-                p.end
+                xy(p.start),
+                xy(p.end)
             ]
         }
     ];
     if (e.type === 'POINT') return [
         {
             points: [
-                p.position
+                xy(p.position)
             ]
         }
     ];
     if (e.type === 'CIRCLE') return [
         {
             points: [
-                p.center
+                xy(p.center)
             ],
             radius: Number(p.radius)
         }
@@ -54,7 +76,7 @@ function stroke(e) {
         'POLYLINE'
     ].includes(e.type)) return [
         {
-            points: p.vertices.map((v)=>v.point),
+            points: p.vertices.map((v)=>xy(v.point)),
             closed: !!p.closed
         }
     ];
@@ -118,77 +140,133 @@ export function openPlanToolsPanel(options) {
         return b;
     };
     const close = button(header, t('Close', '关闭'), 'close');
-    const body = make('section', dialog), canvas = make('canvas', body), fields = make('aside', body);
-    canvas.width = 1200;
-    canvas.height = 900;
-    const ctx = canvas.getContext('2d');
+    const body = make('section', dialog), plot = make('div', body), canvas = make('canvas', plot), fields = make('aside', body);
+    const view = planViewport(canvas);
+    const nav = make('nav', plot);
+    const fit = button(nav, t('Fit all', '全图'), 'fit');
+    const focus = button(nav, t('Fit preview', '查看预览'), 'focus');
+    const minus = button(nav, '−', 'zoom-out'), plus = button(nav, '+', 'zoom-in');
+    minus.setAttribute('aria-label', t('Zoom out', '缩小'));
+    plus.setAttribute('aria-label', t('Zoom in', '放大'));
+    const pan = button(nav, t('Pan', '平移'), 'pan');
+    const position = make('small', nav);
+    const hint = make('small', plot);
+    hint.className = 'pick-hint';
+    const tools = make('div', plot);
+    tools.className = 'pick-tools';
+    canvas.setAttribute('aria-label', t('Drawing preview. Wheel to zoom, middle-drag to pan.', '图形预览，滚轮缩放，中键拖动平移'));
     const status = make('output', dialog);
     status.setAttribute('aria-live', 'polite');
+    const issuesBox = make('div', dialog);
+    issuesBox.className = 'issue-list';
     const footer = make('footer', dialog);
-    make('small', footer, t('Gray · source   Green · preview   Orange · issue', '灰色为原图，绿色为预览，橙色为问题或分叉'));
+    make('small', footer, t('Gray · drawing   Blue · picked   Green · preview   Orange · issue', '灰色为原图，蓝色为已选，绿色为预览，橙色为问题或分叉'));
     const run = button(footer, t('Preview', '预览检查'), 'preview');
     const apply = button(footer, t('Apply', '确认应用'), 'apply');
     let generation = 0, commit = null;
-    let world;
     let picks;
-    let scene = [], ink = [];
+    const geometry = rows.flatMap((e)=>stroke(e).map((s)=>({
+                ...s,
+                id: e.id
+            })));
+    const rowById = new Map(rows.map((e)=>[
+            e.id,
+            e
+        ]));
+    let scene = geometry, ink = [], accents = [], cursor = [];
+    let mode = '', panning = false;
+    const allowed = new Map();
+    const modes = new Map();
+    const setMode = (key)=>{
+        mode = key;
+        panning = false;
+        cursor = [];
+        pan.setAttribute('aria-pressed', 'false');
+        canvas.style.cursor = 'crosshair';
+        for (const [id, m] of modes)m.button.setAttribute('aria-pressed', String(id === key));
+        hint.textContent = modes.get(key)?.tip ?? '';
+        paint();
+    };
+    function pickMode(id, label, tip) {
+        const b = button(tools, label, 'pick-' + id);
+        modes.set(id, {
+            button: b,
+            tip
+        });
+        b.onclick = ()=>{
+            if ([
+                'layer',
+                'other',
+                'target'
+            ].includes(id)) {
+                scene = geometry;
+                view.fit(scene);
+            } else if (isLayerMode()) {
+                restoreScene();
+                view.fit(scene);
+            }
+            setMode(id);
+        };
+        return b;
+    }
     function paint(extra = ink) {
         ink = extra;
         const all = [
             ...scene,
-            ...ink
+            ...accents,
+            ...ink,
+            ...cursor
         ];
-        let x = Infinity, y = Infinity, u = -Infinity, v = -Infinity;
-        for (const s of all)for (const p of s.points){
-            const r = s.radius ?? 0;
-            x = Math.min(x, p[0] - r);
-            y = Math.min(y, p[1] - r);
-            u = Math.max(u, p[0] + r);
-            v = Math.max(v, p[1] + r);
-        }
-        if (!all.length) {
-            x = y = 0;
-            u = v = 100;
-        }
-        const box = canvas.getBoundingClientRect(), w = box.width || 600, h = box.height || 450;
-        canvas.width = Math.round(w * 2);
-        canvas.height = Math.round(h * 2);
-        const scale = 0.88 * Math.min(w / Math.max(u - x, 1e-5), h / Math.max(v - y, 1e-5));
-        const ox = (w - (u - x) * scale) / 2, oy = (h - (v - y) * scale) / 2;
-        world = (a, b)=>[
-                x + (a - ox) / scale,
-                v - (b - oy) / scale
-            ];
-        ctx.scale(2, 2);
-        const path = (points, closed = false)=>{
-            for (const [i, p] of points.entries()){
-                const a = ox + (p[0] - x) * scale, b = oy + (v - p[1]) * scale;
-                if (i) ctx.lineTo(a, b);
-                else ctx.moveTo(a, b);
-            }
-            if (closed) ctx.closePath();
-        };
-        for (const s of all){
-            ctx.strokeStyle = s.marker ? '#ffac49' : s.highlight ? '#4cebbe' : '#99aec5';
-            ctx.lineWidth = s.highlight || s.marker ? 2.6 : 1.3;
-            ctx.beginPath();
-            if (s.points.length === 1) {
-                const p = s.points[0];
-                ctx.arc(ox + (p[0] - x) * scale, oy + (v - p[1]) * scale, s.radius ? s.radius * scale : s.marker ? 6 : 3, 0, Math.PI * 2);
-            } else path(s.points, s.closed);
-            for (const p of s.holes ?? [])path(p, true);
-            if (s.closed && s.highlight) {
-                ctx.fillStyle = '#50edbc30';
-                ctx.fill('evenodd');
-            }
-            ctx.stroke();
-        }
+        focus.disabled = !ink.length && !accents.length;
+        view.draw(all);
     }
+    function fitView() {
+        view.fit([
+            ...scene,
+            ...ink
+        ]);
+        paint();
+    }
+    fit.onclick = fitView;
+    focus.onclick = ()=>{
+        view.fit(ink.length ? ink : accents);
+        paint();
+    };
+    minus.onclick = ()=>{
+        view.zoom(0.65);
+        paint();
+    };
+    plus.onclick = ()=>{
+        view.zoom(1.55);
+        paint();
+    };
+    pan.onclick = ()=>{
+        if (panning) {
+            setMode(mode);
+            return;
+        }
+        panning = true;
+        cursor = [];
+        paint();
+        canvas.style.cursor = 'grab';
+        pan.setAttribute('aria-pressed', 'true');
+        hint.textContent = t('Drag to pan. Click Pan again to pick.', '拖动平移，再次点击“平移”恢复点选。');
+    };
+    canvas.onwheel = (e)=>{
+        e.preventDefault();
+        view.zoom(e.deltaY < 0 ? 1.25 : 0.8, e.offsetX, e.offsetY);
+        paint();
+    };
     function reset() {
         generation++;
         commit = null;
         apply.disabled = true;
         status.textContent = '';
+        issuesBox.replaceChildren();
+        cursor = [];
+        accents = [];
+        for (const item of fields.querySelectorAll('[data-problem]'))item.removeAttribute('data-problem');
+        updateAccents();
         paint([]);
     }
     const current = ()=>options.getDocument() === doc && doc.revision === revision && dialog.open && !signal?.aborted;
@@ -206,14 +284,56 @@ export function openPlanToolsPanel(options) {
             pointCount: t('Point count', '点数异常'),
             excluded: t('Excluded area', '互斥区重叠')
         };
-        status.textContent = t('Issues', '问题数') + ' ' + issues.length + '\n' + issues.map((i)=>[
+        status.textContent = t('Issues', '问题数') + ' ' + issues.length;
+        const describe = (i)=>[
                 labels[i.kind],
-                i.ids.join(', '),
+                i.ids.map((id)=>rowById.get(id)?.handle ?? id).join(', '),
                 '(' + i.location.join(', ') + ')',
                 i.area != null ? 'A=' + i.area : '',
                 i.distance != null ? 'd=' + i.distance : '',
                 i.count != null ? 'n=' + i.count : ''
-            ].filter(Boolean).join(' · ')).join('\n');
+            ].filter(Boolean).join(' · ');
+        if (issues.length) status.textContent += ' · ' + [
+            ...new Set(issues.map((i)=>labels[i.kind]))
+        ].join(' / ');
+        const renderPage = (offset = 0)=>{
+            const end = Math.min(offset + 100, issues.length);
+            for(let n = offset; n < end; n++){
+                const i = issues[n];
+                const item = button(issuesBox, n + 1 + ' · ' + describe(i), 'issue');
+                item.title = t('Zoom to affected entities', '定位问题并突出涉及的图元');
+                item.onclick = ()=>{
+                    issuesBox.querySelector('[aria-current]')?.removeAttribute('aria-current');
+                    item.setAttribute('aria-current', 'true');
+                    const affected = geometry.filter((s)=>s.id && i.ids.includes(s.id));
+                    accents = [
+                        ...affected.map((s)=>({
+                                ...s,
+                                accent: true
+                            })),
+                        {
+                            points: [
+                                i.location
+                            ],
+                            marker: true,
+                            accent: true,
+                            label: String(n + 1)
+                        }
+                    ];
+                    view.fit(affected, i.location);
+                    paint();
+                    hint.textContent = describe(i);
+                };
+            }
+            if (end < issues.length) {
+                const next = button(issuesBox, t('More issues', '更多问题'), 'more');
+                next.onclick = ()=>{
+                    next.remove();
+                    renderPage(end);
+                };
+            }
+        };
+        renderPage();
         paint([
             ...ink,
             ...issues.map((i)=>({
@@ -248,10 +368,12 @@ export function openPlanToolsPanel(options) {
         if (initial && entries.some((r)=>r[0] === initial)) el.value = initial;
         el.dataset.plan = key;
         inputs.set(key, el);
+        allowed.set(key, new Set(entries.map((r)=>r[0])));
         return el;
     }
     const preferred = options.selection ?? [];
-    const choices = (filter)=>rows.filter(filter).sort((a, b)=>Number(preferred.includes(b.id)) - Number(preferred.includes(a.id))).map((e)=>[
+    const preferredSet = new Set(preferred);
+    const choices = (filter)=>rows.filter(filter).sort((a, b)=>Number(preferredSet.has(b.id)) - Number(preferredSet.has(a.id))).map((e)=>[
                 e.id,
                 e.type + ' · ' + e.handle + ' · ' + e.id
             ]);
@@ -259,6 +381,137 @@ export function openPlanToolsPanel(options) {
             e.id,
             e.name ?? e.id
         ]);
+    const instances = new Set(model.arrays.flatMap((a)=>a.instances));
+    const selectable = new Set(rows.filter((e)=>!instances.has(e.id)).map((e)=>e.id));
+    const layerName = new Map(layers.map((e)=>[
+            e.id,
+            e.name ?? e.id
+        ]));
+    const setInput = (key, v)=>{
+        inputs.get(key).value = String(v);
+    };
+    const isLayerMode = ()=>[
+            'layer',
+            'other',
+            'target'
+        ].includes(mode);
+    const defaultMode = ()=>modes.keys().next().value ?? '';
+    function restoreScene() {
+        const layer = inputs.get('layer')?.value;
+        scene = layer ? geometry.filter((s)=>{
+            const l = rowById.get(s.id).payload.layerId;
+            return l === layer || operation.value === '37' && l === inputs.get('other')?.value;
+        }) : geometry;
+    }
+    function updateAccents() {
+        accents = [];
+        if (inputs.has('edge')) {
+            const s = geometry.find((s)=>s.id === value('id'));
+            const j = Number(value('edge')) - 1;
+            if (s?.points[j]) accents.push({
+                points: [
+                    s.points[j],
+                    s.points[(j + 1) % s.points.length]
+                ],
+                accent: true,
+                label: '#' + (j + 1)
+            });
+        }
+        for (const [key, el] of inputs)if (key.startsWith('ref') || key === 'source') {
+            const s = geometry.find((s)=>s.id === el.value);
+            if (s) accents.push({
+                ...s,
+                accent: true,
+                label: key === 'source' ? t('Source', '原件') : 'ABCD'[Number(key.slice(3))]
+            });
+        }
+        if (inputs.get('arrayKind')?.value === 'polar') {
+            const p = [
+                Number(value('cx')),
+                Number(value('cy'))
+            ];
+            if (p.every(Number.isFinite)) accents.push({
+                points: [
+                    p
+                ],
+                accent: true,
+                label: t('Centre', '中心')
+            });
+        }
+        if (inputs.get('points')?.value.trim()) {
+            try {
+                const points = readPoints();
+                accents.push({
+                    points,
+                    closed: operation.value === '40' && points.length >= 3,
+                    ghost: true
+                });
+                for (const p of points)accents.push({
+                    points: [
+                        p
+                    ],
+                    accent: true
+                });
+            } catch  {}
+        }
+    }
+    function selectableAt(id) {
+        const row = rowById.get(id);
+        if (isLayerMode()) return true;
+        if (mode === 'edge') return [
+            'LWPOLYLINE',
+            'POLYLINE'
+        ].includes(row.type) && !!row.payload.closed;
+        if (mode === 'points') return [
+            'LWPOLYLINE',
+            'POLYLINE',
+            'LINE'
+        ].includes(row.type);
+        if (mode === 'source' || mode.startsWith('ref')) return allowed.get(mode)?.has(id) ?? false;
+        return true;
+    }
+    function pickObject(p, hit) {
+        if (mode === 'points') {
+            picks?.(hit?.point ?? p);
+            return;
+        }
+        if (mode === 'centre') {
+            const q = hit?.point ?? p;
+            setInput('cx', q[0]);
+            setInput('cy', q[1]);
+            reset();
+            return;
+        }
+        if (!mode) return;
+        if (!hit) {
+            hint.textContent = t('Click closer to an eligible object.', '请靠近可选对象的轮廓或圆心点取。');
+            return;
+        }
+        const row = rowById.get(hit.id);
+        if (isLayerMode()) {
+            const layerId = row.payload.layerId;
+            if (!layerId) return;
+            setInput(mode, layerId);
+            inputs.get(mode).dispatchEvent(new Event('change', {
+                bubbles: true
+            }));
+            restoreScene();
+            reset();
+            view.fit(scene);
+            setMode(defaultMode());
+            hint.textContent = t('Picked layer ', '选中图层 ') + (layerName.get(layerId) ?? layerId);
+        } else if (mode === 'edge') {
+            setInput('id', hit.id);
+            setInput('edge', hit.index + 1);
+            reset();
+            hint.textContent = t('Drag the highlighted edge or set ΔX and ΔY.', '拖动高亮边，或填写 ΔX、ΔY。');
+        } else if (mode === 'source' || mode.startsWith('ref')) {
+            setInput(mode, hit.id);
+            const next = mode.startsWith('ref') ? 'ref' + (Number(mode.slice(3)) + 1) : 'source';
+            reset();
+            setMode(modes.has(next) ? next : defaultMode());
+        }
+    }
     const cNames = {
         equalLength: t('Equal length', '等长'),
         equalRadius: t('Equal radius', '等半径'),
@@ -279,10 +532,17 @@ export function openPlanToolsPanel(options) {
     let arrayId = '', constraintKind = 'equalLength';
     function configure() {
         fields.replaceChildren();
+        modes.clear();
+        tools.replaceChildren();
+        accents = [];
+        cursor = [];
         inputs.clear();
+        allowed.clear();
         picks = undefined;
         const op = Number(operation.value);
-        scene = rows.flatMap(stroke);
+        gesture = undefined;
+        scene = geometry;
+        view.fit(scene);
         reset();
         if (op <= 40) {
             const layer = select('layer', t('Source layer', '检查或避让图层'), op === 37 ? layerOptions : [
@@ -294,12 +554,24 @@ export function openPlanToolsPanel(options) {
             ]);
             make('small', fields, t('Straight XY segments and polylines. Closed polylines define parcels.', '支持 XY 直线与直段多段线。面取闭合多段线。'));
             layer.onchange = ()=>{
-                scene = rows.filter((e)=>!layer.value || op === 37 || e.payload.layerId === layer.value).flatMap(stroke);
+                restoreScene();
+                if (op === 38) {
+                    const list = inputs.get('id');
+                    for (const option of list.options)option.disabled = !!layer.value && rowById.get(option.value)?.payload.layerId !== layer.value;
+                    if (list.selectedOptions[0]?.disabled) list.value = [
+                        ...list.options
+                    ].find((o)=>!o.disabled)?.value ?? '';
+                }
+                view.fit(scene);
                 reset();
             };
             if (op !== 37 && op !== 40) input('tol', t('Tolerance', '容差'), op === 39 ? 1 : 0.1);
             if (op === 37) {
-                select('other', t('Other layer', '参照图层'), layerOptions, layers[1]?.id);
+                const other = select('other', t('Other layer', '参照图层'), layerOptions, layers[1]?.id);
+                other.onchange = ()=>{
+                    restoreScene();
+                    view.fit(scene);
+                };
                 select('rule', t('Rule', '规则'), [
                     [
                         'onePoint',
@@ -316,6 +588,7 @@ export function openPlanToolsPanel(options) {
                 ]);
             }
             if (op === 38) {
+                pickMode('edge', t('Pick edge', '点取共边'), t('Click a shared edge or drag it to preview.', '单击共边选中，拖动共边可预览位移。'));
                 select('id', t('Parcel', '源面'), choices((e)=>[
                         'LWPOLYLINE',
                         'POLYLINE'
@@ -325,6 +598,7 @@ export function openPlanToolsPanel(options) {
                 input('dy', 'ΔY', 0);
             }
             if (op === 39 || op === 40) {
+                pickMode('points', op === 39 ? t('Trace', '点取路径') : t('Sketch', '点取顶点'), op === 39 ? t('Click start and end on the network.', '在线网上点取起点和终点。') : t('Click vertices, then preview the clipped area.', '依次点取顶点，完成后点击预览检查。'));
                 const text = input('points', op === 39 ? t('Click start and end, or enter X,Y per row', '点击起终点或逐行输入 X,Y') : t('Click vertices, or enter X,Y per row', '点击轮廓顶点或逐行输入 X,Y'), '', true);
                 const route = op === 39 ? select('route', t('Route', '候选路径'), [
                     [
@@ -333,6 +607,11 @@ export function openPlanToolsPanel(options) {
                     ]
                 ]) : null;
                 select('target', t('Draw on layer', '生成到图层'), layerOptions, doc.getTable('layers').currentId ?? undefined);
+                const back = button(fields, t('Undo last pick', '撤回上一点'), 'back');
+                back.onclick = ()=>{
+                    text.value = text.value.trim().split('\n').slice(0, -1).join('\n');
+                    reset();
+                };
                 const clear = button(fields, t('Clear picks', '清空点选'), 'clear');
                 clear.onclick = ()=>{
                     text.value = '';
@@ -343,18 +622,15 @@ export function openPlanToolsPanel(options) {
                     text.value += (text.value ? '\n' : '') + p.join(',');
                     reset();
                     const points = readPoints();
-                    paint([
-                        {
-                            points,
-                            highlight: true
-                        }
-                    ]);
                     if (route) {
                         route.value = '0';
                         if (points.length === 2) run.click();
                     }
                 };
             }
+            pickMode('layer', t('Pick layer', '点取图层'), t('Click an object to use its layer.', '点击图元，使用它所在的图层。'));
+            if (op === 37) pickMode('other', t('Pick reference', '点取参照层'), t('Click an object on the reference layer.', '点击参照图层中的图元。'));
+            if (op === 39 || op === 40) pickMode('target', t('Pick output', '点取输出层'), t('Click an object on the output layer.', '点击输出图层中的图元。'));
         } else if (op <= 43) {
             const kind = select('kind', t('Constraint', '约束'), Object.entries(cNames), constraintKind);
             kind.onchange = ()=>{
@@ -369,12 +645,28 @@ export function openPlanToolsPanel(options) {
                 'horizontal',
                 'vertical'
             ].includes(k) ? 1 : 2;
-            const target = choices((e)=>[
-                    'LINE',
-                    'POINT',
+            for(let i = 0; i < count; i++){
+                const types = [
+                    'radius',
+                    'equalRadius'
+                ].includes(k) ? [
                     'CIRCLE'
-                ].includes(e.type));
-            for(let i = 0; i < count; i++)select('ref' + i, 'ABCD'[i], target, preferred[i] ?? target[i]?.[0]);
+                ] : [
+                    'fix',
+                    'distance',
+                    'coincident'
+                ].includes(k) || k === 'symmetric' && i < 2 ? [
+                    'POINT',
+                    'LINE',
+                    'CIRCLE'
+                ] : [
+                    'LINE'
+                ];
+                const target = choices((e)=>selectable.has(e.id) && types.includes(e.type));
+                const letter = 'ABCD'[i];
+                select('ref' + i, letter, target, target.find((item)=>item[0] === preferred[i])?.[0] ?? target[i]?.[0]);
+                pickMode('ref' + i, t('Pick ', '点取 ') + letter, t('Click an object for ', '在图上点取 ') + letter + ' · ' + types.join(' / '));
+            }
             if ([
                 'angle',
                 'distance',
@@ -384,6 +676,9 @@ export function openPlanToolsPanel(options) {
             const add = button(fields, t('Add equation', '加入约束组'), 'add');
             add.onclick = ()=>{
                 try {
+                    if (Array.from({
+                        length: count
+                    }, (_, i)=>value('ref' + i)).some((id)=>!id)) throw Error(t('Select valid references first.', '请先选取可用的约束对象。'));
                     let n = 1;
                     while(model.constraints.some((c)=>c.id === 'C' + n))n++;
                     model.constraints.push({
@@ -427,7 +722,7 @@ export function openPlanToolsPanel(options) {
             let n = 1;
             while(model.arrays.some((a)=>a.id === 'A' + n))n++;
             input('name', t('Name', '名称'), arrayId || 'A' + n).disabled = !!old;
-            select('source', t('Original', '原件'), choices((e)=>[
+            select('source', t('Original', '原件'), choices((e)=>selectable.has(e.id) && [
                     'LINE',
                     'CIRCLE',
                     'POINT',
@@ -445,6 +740,10 @@ export function openPlanToolsPanel(options) {
                 ]
             ], old?.kind);
             const update = ()=>{
+                modes.clear();
+                tools.replaceChildren();
+                if (!old) pickMode('source', t('Pick original', '点取原件'), t('Click a line, polyline, point or circle.', '点击直线、多段线、点、圆周或圆心选取原件。'));
+                if (kind.value === 'polar') pickMode('centre', t('Pick centre', '点取中心'), t('Click the rotation centre.', '在图上点取旋转中心。'));
                 while(fields.lastElementChild !== kind.parentElement)fields.lastElementChild.remove();
                 if (kind.value === 'polar') {
                     const p = old?.kind === 'polar' ? old : null;
@@ -470,9 +769,17 @@ export function openPlanToolsPanel(options) {
                     ]
                 ]);
             };
-            kind.onchange = update;
+            kind.onchange = ()=>{
+                update();
+                reset();
+                setMode(defaultMode());
+            };
             update();
         }
+        restoreScene();
+        view.fit(scene);
+        updateAccents();
+        setMode(defaultMode());
     }
     const readPoints = ()=>value('points').trim().split(/\r?\n/).map((s)=>{
             const pair = s.trim().split(/[,，\s]+/);
@@ -548,6 +855,10 @@ export function openPlanToolsPanel(options) {
                         marker: true
                     })));
             }
+            if (strokes.length) view.fit([
+                ...scene,
+                ...strokes
+            ]);
             paint(strokes);
             showIssues(p.issues);
             status.textContent = t('Objects', '图元') + ' ' + (p.create.length + p.update.length) + ' · ' + status.textContent;
@@ -579,9 +890,23 @@ export function openPlanToolsPanel(options) {
                     });
             } else {
                 const list = structuredClone(model.constraints);
+                if (!list.length && !readPlanModel(doc).constraints.length) throw Error(t('Add an equation before previewing.', '请先点击“加入约束组”，再预览求解。'));
                 const s = solvePlanConstraints(rows, list);
                 status.textContent = s.converged ? t('Degrees of freedom ', '自由度 ') + s.degreesOfFreedom + ' · ' + t('Redundant ', '冗余 ') + (s.redundant.join(', ') || '—') : t('Conflict ', '冲突 ') + s.conflicts.join(', ') + ' · ' + t('Try removing ', '建议解除 ') + (s.release.join(', ') || '—');
-                if (!s.converged) return;
+                const problems = new Set(s.converged ? s.redundant : s.conflicts);
+                const involved = new Set(list.filter((c)=>problems.has(c.id)).flatMap((c)=>c.entities));
+                fields.querySelectorAll('[data-plan=remove]').forEach((b, i)=>{
+                    if (problems.has(list[i].id)) b.setAttribute('data-problem', '');
+                });
+                if (!s.converged) {
+                    const marks = geometry.filter((s)=>s.id && involved.has(s.id)).map((s)=>({
+                            ...s,
+                            marker: true
+                        }));
+                    if (marks.length) view.fit(marks);
+                    paint(marks);
+                    return;
+                }
                 write = (d)=>d.transact('Plan constraints', (tx)=>setPlanConstraints(tx, list), {
                         expectedRevision: revision
                     });
@@ -592,6 +917,10 @@ export function openPlanToolsPanel(options) {
                 const e = branch.getObject(id);
                 return e ? stroke(e) : [];
             });
+            view.fit([
+                ...scene,
+                ...changed
+            ]);
             paint(changed.map((s)=>({
                     ...s,
                     highlight: true
@@ -600,6 +929,7 @@ export function openPlanToolsPanel(options) {
             commit = ()=>write(doc);
         }
         apply.disabled = !commit || !options.canEdit?.() || !current();
+        if (commit && !options.canEdit?.()) status.textContent += ' · ' + t('Read-only preview', '只读预览');
     }
     operation.onchange = configure;
     fields.oninput = ()=>reset();
@@ -607,18 +937,154 @@ export function openPlanToolsPanel(options) {
         reset();
         if (e.target.dataset.plan === 'route') run.click();
     };
-    canvas.onclick = (e)=>picks?.(world(e.offsetX, e.offsetY));
-    run.onclick = ()=>{
-        void preview().catch((e)=>{
+    let gesture;
+    const location = (e)=>view.world(e.offsetX, e.offsetY);
+    const near = (p)=>view.hit(scene, p, selectableAt, mode === 'points' || mode === 'centre');
+    canvas.onpointerdown = (e)=>{
+        if (gesture || ![
+            0,
+            1
+        ].includes(e.button)) return;
+        const start = location(e);
+        gesture = {
+            pointerId: e.pointerId,
+            x: e.offsetX,
+            y: e.offsetY,
+            start,
+            hit: near(start),
+            pan: panning || e.button === 1 || e.shiftKey
+        };
+        canvas.setPointerCapture(e.pointerId);
+        if (gesture.pan) canvas.style.cursor = 'grabbing';
+    };
+    canvas.onpointermove = (e)=>{
+        const p = location(e);
+        position.textContent = p.map((n)=>Number(n.toFixed(5))).join(', ');
+        if (gesture?.pan) {
+            view.pan(e.offsetX - gesture.x, e.offsetY - gesture.y);
+            gesture.x = e.offsetX;
+            gesture.y = e.offsetY;
+            paint();
+            return;
+        }
+        if (panning) return;
+        cursor = [];
+        const hit = gesture?.hit ?? near(p);
+        if (mode === 'edge' && hit?.endpoints) {
+            const points = hit.endpoints;
+            if (gesture) {
+                const [dx, dy] = [
+                    p[0] - gesture.start[0],
+                    p[1] - gesture.start[1]
+                ];
+                cursor = [
+                    {
+                        points: points.map(([x, y])=>[
+                                x + dx,
+                                y + dy
+                            ]),
+                        highlight: true
+                    }
+                ];
+            } else cursor = [
+                {
+                    points,
+                    accent: true,
+                    label: '#' + (hit.index + 1)
+                }
+            ];
+        } else if (mode === 'points') {
+            const q = hit?.point ?? p;
+            cursor = [
+                {
+                    points: [
+                        q
+                    ],
+                    marker: true
+                }
+            ];
+            if (value('points').trim()) try {
+                const previous = readPoints();
+                if (operation.value === '40' || previous.length === 1) cursor.push({
+                    points: [
+                        previous.at(-1),
+                        q
+                    ],
+                    ghost: true
+                });
+            } catch  {}
+        } else if (hit) {
+            const item = scene.find((s)=>s.id === hit.id);
+            const e = rowById.get(hit.id);
+            if (item) cursor = [
+                {
+                    ...item,
+                    accent: true,
+                    label: isLayerMode() ? layerName.get(e.payload.layerId ?? '') ?? '' : e.handle
+                }
+            ];
+        }
+        paint();
+    };
+    canvas.onpointerup = (e)=>{
+        if (!gesture || gesture.pointerId !== e.pointerId) return;
+        const drag = gesture;
+        gesture = undefined;
+        cursor = [];
+        const draggingEdge = mode === 'edge';
+        canvas.style.cursor = panning ? 'grab' : 'crosshair';
+        if (drag.pan) {
+            paint();
+            return;
+        }
+        const p = location(e);
+        try {
+            pickObject(p, drag.hit);
+            if (draggingEdge && drag.hit && Math.hypot(e.offsetX - drag.x, e.offsetY - drag.y) > 3) {
+                setInput('dx', Number((p[0] - drag.start[0]).toPrecision(12)));
+                setInput('dy', Number((p[1] - drag.start[1]).toPrecision(12)));
+                run.click();
+            }
+        } catch (e) {
             status.textContent = String(e);
+        }
+        paint();
+    };
+    canvas.onpointercancel = ()=>{
+        gesture = undefined;
+        cursor = [];
+        paint();
+    };
+    canvas.onpointerleave = ()=>{
+        if (!gesture) {
+            cursor = [];
+            paint();
+        }
+    };
+    const observer = new ResizeObserver(()=>{
+        if (dialog.open) paint();
+    });
+    observer.observe(canvas);
+    run.onclick = ()=>{
+        const pending = preview();
+        const token = generation;
+        void pending.catch((e)=>{
+            if (token === generation) status.textContent = String(e);
         });
     };
     apply.onclick = async ()=>{
-        if (!commit || !options.canEdit?.()) return;
+        if (!commit) return;
+        if (!options.canEdit?.()) {
+            apply.disabled = true;
+            status.textContent = t('Read-only preview', '只读预览');
+            return;
+        }
         try {
             requireCurrent();
             apply.disabled = true;
-            await commit();
+            const write = commit;
+            commit = null;
+            await write();
             options.onApplied?.();
             dialog.close();
         } catch (e) {
@@ -628,6 +1094,7 @@ export function openPlanToolsPanel(options) {
     close.onclick = ()=>dialog.close();
     const remove = ()=>{
         generation++;
+        observer.disconnect();
         dialog.remove();
         signal?.removeEventListener('abort', remove);
     };

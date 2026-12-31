@@ -1,4 +1,11 @@
-import { revisionCloudAreas, reviewBaseRevision, type BaseRevisionReview } from './base-review.js'
+import type { BaseReviewOptions } from './base-review.js'
+import { fitControlPoints, parseSurveyPairs } from './delivery.js'
+import {
+  cloudVertices,
+  revisionCloudAreas,
+  reviewBaseRevision,
+  type BaseRevisionReview,
+} from './base-review.js'
 import { KJCanvasRenderer } from './canvas-renderer.js'
 import { createDXFFileAdapter } from './dxf-adapter.js'
 import type { KJDocument } from './document.js'
@@ -13,7 +20,7 @@ export interface KJBaseReviewPanelOptions {
   theme?: 'dark' | 'light'
   signal?: AbortSignal
   /** Omit to make this a read-only viewer. */
-  onClouds?: (review:BaseRevisionReview,signal:AbortSignal)=>Promise<void>
+  onClouds?: (review: BaseRevisionReview, signal: AbortSignal, indices: number[]) => Promise<void>
   onApply?: (review: BaseRevisionReview, ids: string[], signal: AbortSignal) => Promise<void>
 }
 const css = `
@@ -32,7 +39,13 @@ dialog.kj-base::backdrop{background:#05162977}
 .kj-base .views canvas[hidden]{display:none}
 .kj-base canvas{display:block;width:100%;height:clamp(260px,49vh,560px);border-radius:8px;cursor:grab;background:#09131e;touch-action:none}
 .kj-base aside{display:flex;flex-direction:column;gap:8px;min-width:0}
-.kj-base aside div{max-height:32vh;overflow:auto}
+.kj-base aside div{max-height:25vh;overflow:auto}
+.kj-base details summary{cursor:pointer;font-weight:600;padding:6px 0}
+.kj-base .changes{border-top:1px solid #8190a555}
+.kj-base .changes div{max-height:17vh}
+.kj-base .changes label button:first-child{flex:0 0 32px;text-align:center}
+.kj-base .changes [aria-pressed=true]{color:#fff;background:#1459b1}
+.kj-base .changes button{font-size:13px}
 .kj-base aside label{display:flex;gap:6px;align-items:center;border-bottom:1px solid #8190a533}
 .kj-base aside button{text-align:left;border:0;overflow-wrap:anywhere;flex-grow:1}
 .kj-base p,.kj-base output{display:block;font-size:13px;overflow-wrap:anywhere;margin:8px 0}
@@ -85,14 +98,33 @@ export function openBaseReviewPanel(options: KJBaseReviewPanelOptions): HTMLDial
       '当前图为新版。请选择旧版 DXF，核对对齐方向和每条批注的落点后再写入。',
     ),
   )
+  const alignment = make('details', dialog)
+  make('summary', alignment, t('Align with control points', '用控制点辅助配准'))
+  make(
+    'p',
+    alignment,
+    t(
+      'Old X, old Y, new X, new Y per row. At least two pairs. Prefix a row with # to exclude it. Clear to use automatic alignment.',
+      '每行输入旧 X、旧 Y、新 X、新 Y，至少两组。行首加 # 排除该点。清空后恢复自动配准。',
+    ),
+  )
+  const pairs = make('textarea', alignment)
+  pairs.rows = 3
+  pairs.cols = 39
+  pairs.setAttribute('aria-label', t('Control point pairs', '控制点对'))
+  const recalc = make('button', alignment, t('Recalculate alignment', '重新配准'))
+  recalc.type = 'button'
+  recalc.disabled = true
   const summary = make('output', dialog)
   const section = make('section', dialog),
-    views=make('div',section),prior=make('canvas',views),canvas=make('canvas',views),
+    views = make('div', section),
+    prior = make('canvas', views),
+    canvas = make('canvas', views),
     aside = make('aside', section)
-  views.className='views'
-  prior.hidden=true
-  prior.setAttribute('aria-label',t('Old base','旧版底图'))
-  canvas.setAttribute('aria-label',t('Current base','当前底图'))
+  views.className = 'views'
+  prior.hidden = true
+  prior.setAttribute('aria-label', t('Old base', '旧版底图'))
+  canvas.setAttribute('aria-label', t('Current base', '当前底图'))
   make('strong', aside, t('Previous text', '旧版文字'))
   const filter = make('input', aside)
   filter.type = 'search'
@@ -100,14 +132,20 @@ export function openBaseReviewPanel(options: KJBaseReviewPanelOptions): HTMLDial
   filter.setAttribute('aria-label', filter.placeholder)
   const hint = make('small', aside),
     list = make('div', aside)
+  const changes = make('details', aside)
+  changes.className = 'changes'
+  changes.hidden = true
+  const changeSummary = make('summary', changes)
+  const groupList = make('div', changes)
+  const cloudSelection = new Set<number>()
   const status = make('output', dialog)
   status.setAttribute('role', 'status')
   const footer = make('footer', dialog)
-  const split=make('button',footer,t('Side by side','左右并排'))
-  const cloud=make('button',footer,t('Mark changes','圈出差异'))
-  split.type=cloud.type='button'
-  split.disabled=cloud.disabled=true
-  cloud.hidden=!options.onClouds
+  const split = make('button', footer, t('Side by side', '左右并排'))
+  const cloud = make('button', footer, t('Mark changes', '圈出差异'))
+  split.type = cloud.type = 'button'
+  split.disabled = cloud.disabled = true
+  cloud.hidden = !options.onClouds
   const fit = make('button', footer, t('Fit', '全图'))
   make(
     'small',
@@ -126,23 +164,39 @@ export function openBaseReviewPanel(options: KJBaseReviewPanelOptions): HTMLDial
     busy = false,
     scene: KJReadonlyObjectRecord[] = [],
     renderer: KJCanvasRenderer | undefined
-  let comparison:KJCanvasRenderer|undefined, oldScene:KJReadonlyObjectRecord[]=[],update:()=>void=()=>{}
+  let comparison: KJCanvasRenderer | undefined,
+    oldScene: KJReadonlyObjectRecord[] = [],
+    update: () => void = () => {}
   let current: BaseRevisionReview | undefined
   const chosen = new Set<string>()
   const clear = () => {
+    changes.hidden = true
+    changes.ontoggle = null
+    groupList.replaceChildren()
+    cloudSelection.clear()
     chosen.clear()
     current = undefined
-    scene = [];oldScene=[];prior.hidden=true;split.disabled=cloud.disabled=true;update=()=>{};split.textContent=t('Side by side','左右并排')
+    scene = []
+    oldScene = []
+    prior.hidden = true
+    split.disabled = cloud.disabled = true
+    update = () => {}
+    split.textContent = t('Side by side', '左右并排')
     list.replaceChildren()
     summary.textContent = hint.textContent = status.textContent = ''
     filter.value = ''
     filter.oninput = null
+    pairs.value = ''
+    recalc.disabled = true
+    pairs.oninput = null
+    recalc.onclick = null
     apply.disabled = true
   }
   const remove = () => {
     controller.abort()
     generation++
-    comparison?.dispose();comparison=undefined
+    comparison?.dispose()
+    comparison = undefined
     renderer?.dispose()
     renderer = undefined
     signal?.removeEventListener('abort', remove)
@@ -173,25 +227,35 @@ export function openBaseReviewPanel(options: KJBaseReviewPanelOptions): HTMLDial
     renderer?.setDocument(after, { fit: true })
   }
   reset()
-  const sync=()=>{
-    if(prior.hidden||!renderer||!comparison)return
-    Object.assign(comparison.camera,renderer.camera)
+  const sync = () => {
+    if (prior.hidden || !renderer || !comparison) return
+    Object.assign(comparison.camera, renderer.camera)
     comparison.render()
   }
-  const compareResize=new ResizeObserver(sync)
+  const compareResize = new ResizeObserver(sync)
   compareResize.observe(canvas)
-  controller.signal.addEventListener('abort',()=>compareResize.disconnect(),{once:true})
-  fit.onclick=()=>{renderer?.fit();sync()}
-  split.onclick=()=>{
-    if(!current)return
-    prior.hidden=!prior.hidden
-    if(!prior.hidden&&!comparison){
-      comparison=new KJCanvasRenderer(prior,{grid:false,theme:'dark',sceneProvider:{listEntities:()=>oldScene}})
+  controller.signal.addEventListener('abort', () => compareResize.disconnect(), { once: true })
+  fit.onclick = () => {
+    renderer?.fit()
+    sync()
+  }
+  split.onclick = () => {
+    if (!current) return
+    prior.hidden = !prior.hidden
+    if (!prior.hidden && !comparison) {
+      comparison = new KJCanvasRenderer(prior, {
+        grid: false,
+        theme: 'dark',
+        sceneProvider: { listEntities: () => oldScene },
+      })
       comparison.setDocument(after)
     }
-    split.textContent=prior.hidden?t('Side by side','左右并排'):t('Overlay','叠加对比')
-    renderer?.resize();if(!prior.hidden)comparison?.resize()
-    update();renderer?.fit();sync()
+    split.textContent = prior.hidden ? t('Side by side', '左右并排') : t('Overlay', '叠加对比')
+    renderer?.resize()
+    if (!prior.hidden) comparison?.resize()
+    update()
+    renderer?.fit()
+    sync()
   }
   let drag: [number, number] | null = null
   canvas.onpointerdown = (e) => {
@@ -213,18 +277,38 @@ export function openBaseReviewPanel(options: KJBaseReviewPanelOptions): HTMLDial
     renderer?.zoomAt(Math.exp(Math.max(-0.55, Math.min(0.55, -e.deltaY * 0.002))), [
       e.offsetX,
       e.offsetY,
-    ]);sync()
+    ])
+    sync()
   }
-  prior.onwheel=canvas.onwheel;prior.onpointerdown=(e)=>{prior.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY]};prior.onpointermove=canvas.onpointermove;prior.onlostpointercapture=canvas.onlostpointercapture
+  prior.onwheel = canvas.onwheel
+  prior.onpointerdown = (e) => {
+    prior.setPointerCapture(e.pointerId)
+    drag = [e.clientX, e.clientY]
+  }
+  prior.onpointermove = canvas.onpointermove
+  prior.onlostpointercapture = canvas.onlostpointercapture
   function run(before: KJDocument) {
     if (stale()) throw Error(t('Reopen this review.', '请重新打开核对窗口。'))
+    recalc.disabled = false
     const labels = before.listEntities({ ownerId: before.modelSpaceId, type: 'TEXT' })
-    const search = () => {
+    const search = (preserveGroups = false) => {
+      list.inert = changes.inert = false
+      const kept =
+        preserveGroups &&
+        current &&
+        current.beforeRevision === before.revision &&
+        current.afterRevision === after!.revision
+          ? new Set(cloudSelection)
+          : null
       clearTimeout(timer)
+      changes.hidden = true
+      changes.ontoggle = null
+      groupList.replaceChildren()
+      cloudSelection.clear()
       chosen.clear()
       apply.disabled = true
       current = undefined
-      split.disabled=cloud.disabled=true
+      split.disabled = cloud.disabled = true
       list.replaceChildren()
       hint.textContent = ''
       summary.textContent = ''
@@ -240,11 +324,32 @@ export function openBaseReviewPanel(options: KJBaseReviewPanelOptions): HTMLDial
           ),
       )
       try {
+        let controls: BaseReviewOptions['controls']
+        let residual = ''
+        if (pairs.value.trim()) {
+          const table = parseSurveyPairs(pairs.value)
+          const fitted = fitControlPoints(table)
+          const used = table.filter((p) => !p.disabled)
+          const p = used[0]!.source
+          const dist = (q: readonly [number, number]) => Math.hypot(q[0] - p[0], q[1] - p[1])
+          const q = used.reduce(
+            (far, item) => (dist(item.source) > dist(far) ? item.source : far),
+            p,
+          )
+          controls = [
+            [p, q],
+            [fitted.map(p), fitted.map(q)],
+          ]
+          residual = '  ·  RMS ' + fitted.rms.toPrecision(5)
+        }
         const r = reviewBaseRevision(before, after!, {
+          ...(controls ? { controls } : {}),
           noteIds: selected.length > 256 ? [] : selected.map((e) => e.id),
         })
         if (r.status !== 'review') {
-          prior.hidden=true;split.textContent=t('Side by side','左右并排');reset()
+          prior.hidden = true
+          split.textContent = t('Side by side', '左右并排')
+          reset()
           summary.textContent =
             r.status === 'ambiguous'
               ? t('Multiple alignments. No transfer.', '存在多个可能的对齐方向，已停止迁移。')
@@ -253,19 +358,20 @@ export function openBaseReviewPanel(options: KJBaseReviewPanelOptions): HTMLDial
         }
         current = r
         const [a, b, x, y] = r.m
-        summary.textContent = [
-          t('Matched', '重合') + ' ' + r.support,
-          t('Old only', '旧版独有') + ' ' + r.removed.length,
-          t('New only', '新版独有') + ' ' + r.added.length,
-          t('Uncertain groups', '待核对组') + ' ' + r.uncertain.length,
-          t('Outside XY comparison (old/new)', '未纳入几何核对（旧/新）') +
-            ' ' +
-            r.unsupportedOld.length +
-            '/' +
-            r.unsupportedNew.length,
-          ((Math.atan2(b, a) * 180) / Math.PI).toFixed(3) + '°',
-          '×' + Math.hypot(a, b).toPrecision(6),
-        ].join('  ·  ')
+        summary.textContent =
+          [
+            t('Matched', '重合') + ' ' + r.support,
+            t('Old only', '旧版独有') + ' ' + r.removed.length,
+            t('New only', '新版独有') + ' ' + r.added.length,
+            t('Uncertain groups', '待核对组') + ' ' + r.uncertain.length,
+            t('Outside XY comparison (old/new)', '未纳入几何核对（旧/新）') +
+              ' ' +
+              r.unsupportedOld.length +
+              '/' +
+              r.unsupportedNew.length,
+            ((Math.atan2(b, a) * 180) / Math.PI).toFixed(3) + '°',
+            '×' + Math.hypot(a, b).toPrecision(6),
+          ].join('  ·  ') + residual
         hint.textContent =
           selected.length > 256
             ? t('Over 256 results. Narrow the search.', '超过 256 条，请缩小搜索范围。')
@@ -294,19 +400,111 @@ export function openBaseReviewPanel(options: KJBaseReviewPanelOptions): HTMLDial
             },
           }
         })
-        const excluded=new Set([...r.unsupportedNew,...r.added])
-        oldScene=[...background.filter(e=>!excluded.has(e.id)),...removed]
-        split.disabled=false
-        cloud.disabled=true
-        if(options.onClouds){
-          try{
-            const count=revisionCloudAreas(r).length
-            cloud.textContent=t('Mark changes','圈出差异')+' ('+count+')'
-            cloud.disabled=!count||stale()
-          }catch{cloud.title=t('Cannot group these changes','当前差异无法分组')}
+        const excluded = new Set([...r.unsupportedNew, ...r.added])
+        oldScene = [...background.filter((e) => !excluded.has(e.id)), ...removed]
+        split.disabled = false
+        cloud.disabled = true
+        const previewClouds: KJReadonlyObjectRecord[] = []
+        let showClouds = false
+        if (options.onClouds) {
+          try {
+            const areas = revisionCloudAreas(r)
+            changes.hidden = areas.length === 0
+            changes.open = false
+            changes.ontoggle = () => {
+              showClouds = changes.open
+              update()
+            }
+            const selectAll = make('button', groupList)
+            selectAll.type = 'button'
+            const boxes: HTMLButtonElement[] = []
+            const refresh = () => {
+              const count = cloudSelection.size
+              cloud.textContent = t('Mark changes', '圈出差异') + ' (' + count + ')'
+              changeSummary.textContent =
+                t('Revision clouds', '修订云线') + ' · ' + count + '/' + areas.length
+              cloud.disabled = !count || busy || current !== r || stale()
+              selectAll.textContent =
+                count === areas.length ? t('Clear selection', '全部取消') : t('Select all', '全选')
+              for (const [i, btn] of boxes.entries()) {
+                const checked = cloudSelection.has(i)
+                btn.setAttribute('aria-pressed', String(checked))
+                btn.textContent = checked ? '✓' : '○'
+              }
+            }
+            selectAll.onclick = () => {
+              if (cloudSelection.size === areas.length) cloudSelection.clear()
+              else areas.forEach((_, i) => cloudSelection.add(i))
+              refresh()
+              update()
+            }
+            areas.forEach(({ bounds, ids }, i) => {
+              const [l, b, u, v] = bounds
+              const row = make('label', groupList)
+              const box = make('button', row),
+                locate = make(
+                  'button',
+                  row,
+                  t('Change ', '变更 ') + (i + 1) + ' · ' + ids.length + t(' objects', ' 个对象'),
+                )
+              box.type = locate.type = 'button'
+              box.dataset.cloudGroup = String(i)
+              box.setAttribute(
+                'aria-label',
+                t('Include group ', '圈选第 ') + (i + 1) + t('', ' 组'),
+              )
+              locate.title = t('Zoom to change', '定位变更')
+              boxes.push(box)
+              if (!kept || kept.has(i)) cloudSelection.add(i)
+              box.onclick = () => {
+                if (!cloudSelection.delete(i)) cloudSelection.add(i)
+                refresh()
+                update()
+              }
+              locate.onclick = (ev) => {
+                ev.preventDefault()
+                if (!renderer) return
+                Object.assign(renderer.camera, {
+                  centerX: l + (u - l) / 2,
+                  centerY: b + (v - b) / 2,
+                  scale: Math.max(
+                    1e-7,
+                    Math.min(
+                      1e7,
+                      (0.72 * canvas.clientWidth) / (u - l),
+                      (0.72 * canvas.clientHeight) / (v - b),
+                    ),
+                  ),
+                })
+                renderer.render()
+                sync()
+              }
+              const original = ids[0]!
+              const ref = (original.startsWith('-') ? before : after!).getObject(original.slice(1))!
+              previewClouds.push({
+                ...ref,
+                id: 'preview/cloud/' + i,
+                type: 'LWPOLYLINE',
+                ownerId: after!.modelSpaceId,
+                payload: {
+                  closed: true,
+                  vertices: cloudVertices(bounds),
+                  layerId: after!.getTable('layers')!.currentId!,
+                  trueColor: '#ffc450',
+                },
+              })
+            })
+            refresh()
+          } catch (e) {
+            changes.hidden = true
+            cloud.disabled = true
+            cloud.title = String(e)
+          }
         }
         const redraw = () => {
-          scene = prior.hidden?[...background,...removed]:[...background]
+          scene = prior.hidden ? [...background, ...removed] : [...background]
+          if (showClouds && current === r)
+            for (const i of cloudSelection) scene.push(previewClouds[i]!)
           for (const note of r.notes)
             if (chosen.has(note.id)) {
               const e = before.getObject(note.id)!
@@ -325,9 +523,11 @@ export function openBaseReviewPanel(options: KJBaseReviewPanelOptions): HTMLDial
               })
             }
           apply.disabled = !chosen.size || !onApply || stale() || busy
-          renderer?.setSceneProvider({ listEntities: () => scene });comparison?.setSceneProvider({listEntities:()=>oldScene});sync()
+          renderer?.setSceneProvider({ listEntities: () => scene })
+          comparison?.setSceneProvider({ listEntities: () => oldScene })
+          sync()
         }
-        update=redraw
+        update = redraw
         for (const n of r.notes) {
           const row = make('label', list),
             input = make('input', row)
@@ -350,7 +550,8 @@ export function openBaseReviewPanel(options: KJBaseReviewPanelOptions): HTMLDial
                 centerY: n.position[1],
                 scale: Math.max(1e-7, Math.min(1e7, 16 / n.height)),
               })
-              renderer.render();sync()
+              renderer.render()
+              sync()
             }
           }
         }
@@ -368,13 +569,33 @@ export function openBaseReviewPanel(options: KJBaseReviewPanelOptions): HTMLDial
       }
     }
     let timer: ReturnType<typeof setTimeout> | undefined
+    const invalidate = () => {
+      clearTimeout(timer)
+      current = undefined
+      cloud.disabled = split.disabled = apply.disabled = true
+      changes.hidden = true
+      update = () => {}
+      list.replaceChildren()
+      prior.hidden = true
+      reset()
+      summary.textContent = ''
+      status.textContent = t('Recalculate alignment to review changes.', '请重新配准并核对差异。')
+    }
+    pairs.oninput = invalidate
+    recalc.onclick = () => {
+      if (!busy) {
+        search()
+        renderer?.fit()
+        sync()
+      }
+    }
     filter.oninput = () => {
       clearTimeout(timer)
-      apply.disabled = true
-      current = undefined
+      apply.disabled = cloud.disabled = true
+      list.inert = changes.inert = true
       const token = generation
       timer = setTimeout(() => {
-        if (generation === token) search()
+        if (generation === token) search(true)
       }, 240)
     }
     search()
@@ -398,13 +619,36 @@ export function openBaseReviewPanel(options: KJBaseReviewPanelOptions): HTMLDial
       if (token === generation) status.textContent = String(e)
     }
   }
-  cloud.onclick=async()=>{
-    if(!current||busy||!options.onClouds||stale())return
-    if(!dom.defaultView?.confirm(t('Add all revision clouds to a new layer?','将所有差异云线写入新图层？')))return
-    busy=true;pick.disabled=close.disabled=filter.disabled=apply.disabled=cloud.disabled=split.disabled=true
-    list.inert=true
-    try{await options.onClouds(current,controller.signal);dialog.close()}
-    catch(e){status.textContent=String(e);busy=false;list.inert=false;pick.disabled=close.disabled=filter.disabled=split.disabled=false;update()}
+  cloud.onclick = async () => {
+    if (!current || busy || !cloudSelection.size || !options.onClouds || stale()) return
+    if (
+      !dom.defaultView?.confirm(
+        t('Add selected revision clouds to a new layer?', '将勾选的修订云线写入新图层？') +
+          ' (' +
+          cloudSelection.size +
+          ')',
+      )
+    )
+      return
+    busy = true
+    pick.disabled =
+      close.disabled =
+      filter.disabled =
+      apply.disabled =
+      cloud.disabled =
+      split.disabled =
+        true
+    alignment.inert = changes.inert = list.inert = true
+    try {
+      await options.onClouds(current, controller.signal, [...cloudSelection])
+      dialog.close()
+    } catch (e) {
+      status.textContent = String(e)
+      busy = false
+      alignment.inert = changes.inert = list.inert = false
+      pick.disabled = close.disabled = filter.disabled = split.disabled = false
+      update()
+    }
   }
   apply.onclick = async () => {
     if (!current || busy || !onApply || !chosen.size) return
@@ -414,7 +658,7 @@ export function openBaseReviewPanel(options: KJBaseReviewPanelOptions): HTMLDial
     }
     busy = true
     pick.disabled = close.disabled = filter.disabled = apply.disabled = true
-    list.inert = true
+    alignment.inert = changes.inert = list.inert = true
     try {
       await onApply(current, [...chosen], controller.signal)
       dialog.close()
@@ -422,7 +666,7 @@ export function openBaseReviewPanel(options: KJBaseReviewPanelOptions): HTMLDial
       status.textContent = String(e)
       busy = false
       pick.disabled = close.disabled = filter.disabled = false
-      list.inert = false
+      alignment.inert = changes.inert = list.inert = false
     }
   }
   if (options.previous)

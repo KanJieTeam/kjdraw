@@ -98,6 +98,10 @@ export interface RevisionCloudArea {
 }
 /** Group intersecting padded change envelopes. A removed ID is prefixed with '-' and an added ID with '+'. */
 export declare function revisionCloudAreas(review: BaseRevisionReview, margin?: number): RevisionCloudArea[];
+export declare function cloudVertices([x, y, u, v]: RevisionCloudArea['bounds']): {
+    point: number[];
+    bulge: number;
+}[];
 export declare function addRevisionClouds(after: KJDocument, review: BaseRevisionReview, opts: {
     approved: boolean;
     indices?: readonly number[];

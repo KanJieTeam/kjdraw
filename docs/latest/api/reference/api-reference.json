@@ -3,7 +3,7 @@
   "package": "@kanjieteam/kjdraw",
   "version": "1.3.1",
   "source": "packages/kjdraw-sdk/types",
-  "sourceDigest": "sha256:83ed487ebb31e2f1d46ada8c372d40dfe1382606d05a9f447973efdd2f7cd703",
+  "sourceDigest": "sha256:e4e54216978fa4b578bd408ef30c79d39873e677980e48b51fec9c0396dbb5f4",
   "modules": [
     {
       "exportPath": "./planar-boundaries",
@@ -7233,6 +7233,13 @@
           "anchor": "root-function-closestpointonsegment2"
         },
         {
+          "name": "cloudVertices",
+          "kind": "function",
+          "declaration": "export declare function cloudVertices([x, y, u, v]: RevisionCloudArea['bounds']): {\n    point: number[];\n    bulge: number;\n}[];",
+          "source": "base-review.d.ts",
+          "anchor": "root-function-cloudvertices"
+        },
+        {
           "name": "commitAgentTaskComponentInsertApproval",
           "kind": "function",
           "declaration": "export declare function commitAgentTaskComponentInsertApproval(document: KJDocument, tx: KJTransaction, input: unknown): Promise<KJAgentTaskComponentInsertApprovalResult>;",
@@ -8050,6 +8057,13 @@
           "declaration": "export declare function explodeEntity(entity: KJEditingEntity | null | undefined): KJDerivedEntityPayload[];",
           "source": "editing.d.ts",
           "anchor": "root-function-explodeentity"
+        },
+        {
+          "name": "exportBrowserGeoPackage",
+          "kind": "function",
+          "declaration": "export declare function exportBrowserGeoPackage(doc: KJDocument, layerName: string, epsg: number): Uint8Array;",
+          "source": "browser-geopackage.d.ts",
+          "anchor": "root-function-exportbrowsergeopackage"
         },
         {
           "name": "exportCheckedPlanarContours",
@@ -9475,7 +9489,7 @@
         {
           "name": "KJBaseReviewPanelOptions",
           "kind": "interface",
-          "declaration": "export interface KJBaseReviewPanelOptions {\n    root: HTMLElement;\n    getDocument: () => KJDocument | null;\n    previous?: KJDocument;\n    locale?: 'zh-CN' | 'en';\n    theme?: 'dark' | 'light';\n    signal?: AbortSignal;\n    /** Omit to make this a read-only viewer. */\n    onClouds?: (review: BaseRevisionReview, signal: AbortSignal) => Promise<void>;\n    onApply?: (review: BaseRevisionReview, ids: string[], signal: AbortSignal) => Promise<void>;\n}",
+          "declaration": "export interface KJBaseReviewPanelOptions {\n    root: HTMLElement;\n    getDocument: () => KJDocument | null;\n    previous?: KJDocument;\n    locale?: 'zh-CN' | 'en';\n    theme?: 'dark' | 'light';\n    signal?: AbortSignal;\n    /** Omit to make this a read-only viewer. */\n    onClouds?: (review: BaseRevisionReview, signal: AbortSignal, indices: number[]) => Promise<void>;\n    onApply?: (review: BaseRevisionReview, ids: string[], signal: AbortSignal) => Promise<void>;\n}",
           "source": "base-review-panel.d.ts",
           "anchor": "root-interface-kjbasereviewpaneloptions"
         },
@@ -14175,6 +14189,13 @@
           "declaration": "export declare function parseKJModificationCommandValues(id: KJModificationId, tokens: readonly string[], locale?: 'en' | 'zh'): Readonly<Record<string, number | boolean>>;",
           "source": "modification-controls.d.ts",
           "anchor": "root-function-parsekjmodificationcommandvalues"
+        },
+        {
+          "name": "parseSurveyPairs",
+          "kind": "function",
+          "declaration": "export declare function parseSurveyPairs(value: string): SurveyPair[];",
+          "source": "delivery.d.ts",
+          "anchor": "root-function-parsesurveypairs"
         },
         {
           "name": "perpendicular2",

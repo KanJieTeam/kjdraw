@@ -1,5 +1,5 @@
 // Generated from professional-tools.ts by scripts/build-typescript.mjs. Do not edit directly.
-import { exportOfflineDrawing, exportDrawingAtlas, tileDrawing, fitControlPoints, plotWindows } from './delivery.js';
+import { exportOfflineDrawing, exportDrawingAtlas, tileDrawing, fitControlPoints, parseSurveyPairs, plotWindows } from './delivery.js';
 const titles = [
     [
         'Offline HTML',
@@ -49,7 +49,7 @@ const titles = [
         'Tile printing',
         'Frame atlas',
         'Control points',
-        'GeoPackage CLI'
+        'Export GeoPackage'
     ],
     [
         '单文件离线交互看图',
@@ -156,7 +156,9 @@ export function createToolDock(o) {
         const header = element(dialog, 'header');
         const title = element(header, 'h2', names[n - 1]);
         element(header, 'button', t('Close', '关闭')).onclick = ()=>dialog.close();
+        const closed = new AbortController();
         const remove = ()=>{
+            closed.abort();
             dialog.remove();
             signal.removeEventListener('abort', remove);
         };
@@ -243,9 +245,19 @@ export function createToolDock(o) {
             render();
             return dialog;
         }
-        if (n === 4 || n === 48) {
-            element(dialog, 'p', n === 4 ? t('Install the optional Windows thumbnail component from tools/windows-thumbnail in the source distribution.', '请在源码目录 tools/windows-thumbnail 查看可选的 Windows 缩略图组件安装说明。') : t('Export one planar layer. Coordinates must already be in the chosen CRS.', '导出单个平面图层，输入坐标必须已经使用指定的坐标系。'));
-            if (n === 48) element(dialog, 'code', 'node node_modules/@kanjieteam/kjdraw/bin/kjdraw-geopackage.mjs drawing.dxf layer.gpkg 3857 "Roads"');
+        if (n === 4) {
+            element(dialog, 'p', t('Optional Windows x64 component. Build and preview registration on your PC. The browser cannot install a shell extension.', 'Windows x64 独立组件。请在本机编译并预览注册变更。浏览器无法直接安装系统扩展。'));
+            const more = element(dialog, 'a', t('Windows setup, checks and removal', '查看 Windows 安装、检查和卸载说明'));
+            more.href = 'https://github.com/KanJieTeam/kjdraw/tree/v1.3.1/tools/windows-thumbnail';
+            const sample = element(dialog, 'pre');
+            sample.textContent = [
+                '.\\tools\\windows-thumbnail\\build.ps1',
+                '.\\tools\\windows-thumbnail\\bin\\ThumbnailSetup.exe status',
+                '.\\tools\\windows-thumbnail\\bin\\ThumbnailSetup.exe install'
+            ].join('\n');
+            element(dialog, 'small', t('Run in PowerShell at the source root. The final command only previews changes.', '在源码根目录的 PowerShell 中运行。最后一条命令只预览变更。'));
+            more.target = '_blank';
+            more.rel = 'noopener noreferrer';
             return dialog;
         }
         const form = element(dialog, 'div');
@@ -254,40 +266,134 @@ export function createToolDock(o) {
             input.value = value;
             return input;
         };
+        const choice = (caption, items)=>{
+            const label = element(form, 'label', caption);
+            const select = element(label, 'select');
+            select.setAttribute('aria-label', caption);
+            for (const [value, text] of items)element(select, 'option', text).value = value;
+            return select;
+        };
+        const layerChoice = (frames)=>{
+            const counts = new Map();
+            if (doc) for (const e of doc.listEntities({
+                ownerId: doc.modelSpaceId
+            })){
+                if (frames && !(e.type === 'LWPOLYLINE' && e.payload.closed)) continue;
+                const id = String(e.payload.layerId);
+                counts.set(id, (counts.get(id) ?? 0) + 1);
+            }
+            const items = [];
+            for (const layer of doc?.getTable('layers')?.records ?? []){
+                if (layer.name && counts.has(layer.id)) items.push([
+                    layer.name,
+                    layer.name + ' · ' + counts.get(layer.id)
+                ]);
+            }
+            return choice(frames ? t('Frame layer', '图框图层') : t('Source layer', '源图层'), items.length ? items : [
+                [
+                    '',
+                    t('No matching layer', '无可用图层')
+                ]
+            ]);
+        };
         let execute;
-        const download = (text, name)=>{
-            if (!dialog.open || !doc || o.getDocument() !== doc || doc.revision !== revision) throw Error(t('Reopen this tool', '图纸已更新，请重新打开工具'));
+        const download = (text, name, type = 'text/html;charset=utf-8')=>{
+            if (!dialog.open || n !== 47 && (!doc || o.getDocument() !== doc || doc.revision !== revision)) throw Error(t('Reopen this tool', '图纸已更新，请重新打开工具'));
             const link = element(dialog, 'a');
             link.download = name;
             link.href = URL.createObjectURL(new Blob([
                 text
             ], {
-                type: 'text/html;charset=utf-8'
+                type
             }));
             link.click();
             link.remove();
             setTimeout(()=>URL.revokeObjectURL(link.href), 30000);
         };
-        if (n === 47) {
+        if (n === 48) {
+            const layer = layerChoice(false);
+            const epsg = choice(t('Coordinate system', '坐标系'), [
+                [
+                    '',
+                    t('Confirm source CRS', '请选择原图坐标系')
+                ],
+                [
+                    '3857',
+                    'EPSG:3857 · Web Mercator'
+                ],
+                [
+                    '4326',
+                    'EPSG:4326 · WGS 84'
+                ]
+            ]);
+            element(form, 'p', t('Exports one layer. Use only coordinates already in this CRS. No reprojection. Points, lines and straight lightweight polylines only.', '导出单个图层。请选择原图已有的坐标系，不做重投影。支持点、直线及直段轻量多段线。'));
+            execute = async ()=>{
+                if (!epsg.value || !layer.value) throw Error(t('Select layer and source CRS', '请选择图层和原坐标系'));
+                const name = layer.value, code = Number(epsg.value);
+                const { exportBrowserGeoPackage } = await import('./browser-geopackage.js');
+                if (!dialog.open || !doc || doc !== o.getDocument() || doc.revision !== revision) throw Error(t('Reopen this tool', '请重新打开工具'));
+                const data = exportBrowserGeoPackage(doc, name, code);
+                download(data.slice().buffer, 'KJDraw-' + code + '.gpkg', 'application/geopackage+sqlite3');
+                return name + ' · EPSG:' + code + ' · ' + data.byteLength + ' B';
+            };
+        } else if (n === 47) {
             element(form, 'p', t('One pair per line. Source X, Y, target X, Y. Prefix a row with # to exclude it from the fit and check its error.', '每行输入原 X、原 Y、新 X、新 Y，逗号分隔。行首加 # 可排除该点并核查残差。'));
             const vals = element(form, 'textarea');
             vals.setAttribute('aria-label', title.textContent);
+            vals.placeholder = '0, 0, 120, 300\n10, 0, 130, 300\n10, 5, 130, 305';
+            const file = element(form, 'input');
+            file.type = 'file';
+            file.accept = '.csv,.txt,.tsv';
+            file.setAttribute('aria-label', t('Import control points', '导入控制点'));
+            const save = element(form, 'button', t('Download residuals CSV', '下载残差 CSV'));
+            let csv = '';
+            save.disabled = true;
+            const invalidate = ()=>{
+                save.disabled = true;
+                csv = '';
+                status.textContent = '';
+            };
+            vals.oninput = invalidate;
+            file.onchange = async ()=>{
+                const source = file.files?.[0];
+                if (!source) return;
+                invalidate();
+                if (source.size > 1000000) {
+                    status.textContent = t('File exceeds 1 MB', '文件超过 1 MB');
+                    return;
+                }
+                try {
+                    const content = await source.text();
+                    if (file.files?.[0] === source) {
+                        vals.value = content;
+                        invalidate();
+                    }
+                } catch (e) {
+                    status.textContent = String(e);
+                }
+            };
+            save.onclick = ()=>{
+                if (csv) download(csv, 'KJDraw-residuals.csv', 'text/csv;charset=utf-8');
+            };
             execute = async ()=>{
-                const result = fitControlPoints(vals.value.trim().split(/\r?\n/).map((line)=>{
-                    const [x, y, u, v, ...extra] = line.trim().replace(/^#\s*/, '').split(/[,，\s]+/).map(Number);
-                    if (extra.length || v == null) throw Error(t('Expected four values per pair', '每行需要四个数值'));
-                    return {
-                        source: [
-                            x,
-                            y
-                        ],
-                        target: [
-                            u,
-                            v
-                        ],
-                        disabled: line.trim().startsWith('#')
-                    };
-                }));
+                invalidate();
+                const pairs = parseSurveyPairs(vals.value);
+                const result = fitControlPoints(pairs);
+                csv = [
+                    'x,y,targetX,targetY,used,dx,dy,error',
+                    ...pairs.map((pair, i)=>{
+                        const { used, rx, ry, error } = result.residuals[i];
+                        return [
+                            ...pair.source,
+                            ...pair.target,
+                            Number(used),
+                            rx,
+                            ry,
+                            error
+                        ].join(',');
+                    })
+                ].join('\r\n');
+                save.disabled = false;
                 return [
                     'RMS ' + result.rms.toPrecision(6),
                     '× ' + result.scale + '  ' + (result.rotation * 180 / Math.PI).toFixed(6) + '°',
@@ -302,25 +408,110 @@ export function createToolDock(o) {
                 return result.report.status;
             };
         } else {
-            const value = n === 45 ? field(t('Paper mm per drawing unit', '每图纸单位对应纸上毫米'), '1') : field(t('Closed polyline frame layer', '闭合多段线图框图层'), '');
-            element(form, 'p', t('A4 landscape. Print at actual size with no margins.', 'A4 横向。请按实际大小打印，关闭页边距和页眉页脚。'));
-            execute = async ()=>{
-                if (n === 46 && !value.value.trim()) throw Error(t('Enter the frame layer', '请输入图框图层'));
-                const opts = {
-                    widthMm: 297,
-                    heightMm: 210
+            const paper = choice(t('Paper size', '纸张'), [
+                [
+                    'A4',
+                    'A4 · 297 × 210 mm'
+                ],
+                [
+                    'A3',
+                    'A3 · 420 × 297 mm'
+                ],
+                [
+                    'A2',
+                    'A2 · 594 × 420 mm'
+                ],
+                [
+                    'A1',
+                    'A1 · 841 × 594 mm'
+                ],
+                [
+                    'A0',
+                    'A0 · 1189 × 841 mm'
+                ]
+            ]);
+            const orientation = choice(t('Orientation', '方向'), [
+                [
+                    'wide',
+                    t('Landscape', '横向')
+                ],
+                [
+                    'tall',
+                    t('Portrait', '纵向')
+                ]
+            ]);
+            const value = n === 45 ? field(t('Paper mm per drawing unit', '每图纸单位对应纸上毫米'), '1') : layerChoice(true);
+            const overlap = n === 45 ? field(t('Overlap (mm)', '重叠宽度（毫米）'), '5') : null;
+            element(form, 'p', t('Print at actual size, without margins or headers.', '按实际尺寸打印，关闭页边距和页眉页脚。'));
+            let extent;
+            const prepare = ()=>{
+                if (!doc || doc !== o.getDocument() || doc.revision !== revision) throw Error(t('Reopen this tool', '请重新打开工具'));
+                const sizes = {
+                    A4: [
+                        297,
+                        210
+                    ],
+                    A3: [
+                        420,
+                        297
+                    ],
+                    A2: [
+                        594,
+                        420
+                    ],
+                    A1: [
+                        841,
+                        594
+                    ],
+                    A0: [
+                        1189,
+                        841
+                    ]
                 };
-                const frames = n === 45 ? tileDrawing(plotWindows(doc)[0].bounds, {
+                const [w, h] = sizes[paper.value];
+                const opts = orientation.value === 'tall' ? {
+                    widthMm: h,
+                    heightMm: w
+                } : {
+                    widthMm: w,
+                    heightMm: h
+                };
+                if (!value.value.trim() || overlap && !overlap.value.trim()) throw Error(t('Complete the sheet settings', '请补齐图册参数'));
+                const frames = n === 45 ? tileDrawing((extent ??= plotWindows(doc)[0]).bounds, {
                     ...opts,
                     mmPerUnit: Number(value.value),
-                    overlapMm: 5
-                }) : plotWindows(doc, value.value.trim());
+                    overlapMm: Number(overlap.value)
+                }) : plotWindows(doc, value.value);
+                if (frames.length > 128) throw Error(t('Limit this set to 128 sheets', '图册最多 128 页'));
+                return {
+                    frames,
+                    opts
+                };
+            };
+            const preview = element(form, 'output');
+            const count = ()=>{
+                try {
+                    const { frames, opts } = prepare();
+                    preview.textContent = frames.length + t(' sheets', ' 页') + ' · ' + opts.widthMm + ' × ' + opts.heightMm + ' mm';
+                } catch (e) {
+                    preview.textContent = String(e);
+                }
+            };
+            for (const input of [
+                paper,
+                orientation,
+                value,
+                overlap
+            ])if (input) input.onchange = count;
+            count();
+            execute = async ()=>{
+                const { frames, opts } = prepare();
                 const result = await exportDrawingAtlas(doc, frames, {
                     ...opts,
                     ...n === 45 ? {
                         mmPerUnit: Number(value.value)
                     } : {},
-                    signal
+                    signal: closed.signal
                 });
                 download(result.html, 'KJDraw-atlas.html');
                 return result.sheets.map((s)=>s.name + ' · ' + s.report.status).join('\n');
@@ -335,7 +526,11 @@ export function createToolDock(o) {
             try {
                 status.textContent = await execute();
             } catch (e) {
-                status.textContent = String(e);
+                const details = e?.details?.diagnostics;
+                status.textContent = Array.isArray(details) && details.length ? [
+                    String(e),
+                    ...details.slice(0, 5).map((d)=>d.type + ' · ' + d.entityId + ' · ' + d.reason)
+                ].join('\n') : String(e);
             } finally{
                 action.disabled = false;
             }

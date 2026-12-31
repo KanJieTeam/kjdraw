@@ -979,9 +979,9 @@ export class KJDrawWorkbench {
       root: this.root, getDocument: active, locale: this.#locale, theme: this.#theme, signal: this.#abort.signal,
       ...(previous ? { previous } : {}),
       ...(!this.#readOnly && !this.paperPreview ? {
-        onClouds: async (review,signal)=>{
+        onClouds: async (review,signal,indices)=>{
           if(active()!==drawing||!drawing||this.#readOnly)throw Error('Reopen the review')
-          await addRevisionClouds(drawing,review,{approved:true,signal})
+          await addRevisionClouds(drawing,review,{approved:true,signal,indices})
           this.#refreshViewport()
         },
         onApply: async (review, ids, signal) => {

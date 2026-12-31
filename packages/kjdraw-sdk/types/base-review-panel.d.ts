@@ -8,7 +8,7 @@ export interface KJBaseReviewPanelOptions {
     theme?: 'dark' | 'light';
     signal?: AbortSignal;
     /** Omit to make this a read-only viewer. */
-    onClouds?: (review: BaseRevisionReview, signal: AbortSignal) => Promise<void>;
+    onClouds?: (review: BaseRevisionReview, signal: AbortSignal, indices: number[]) => Promise<void>;
     onApply?: (review: BaseRevisionReview, ids: string[], signal: AbortSignal) => Promise<void>;
 }
 /** The active document is the incoming base. Open an older DXF locally for reference. */

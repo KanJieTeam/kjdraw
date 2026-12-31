@@ -98,3 +98,4 @@ export * from './format-tools.js';
 export * from './plan-tools.js';
 export * from './drafting-extras.js';
 export * from './delivery.js';
+export { exportBrowserGeoPackage } from './browser-geopackage.js';

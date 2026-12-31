@@ -446,7 +446,16 @@ export async function transferReviewNotes(
       const layer = tx.upsertTableRecord('layers', {
         name,
         type: 'LAYER',
-        payload: { linetypeId:after.getTable('linetypes')!.records.find(r=>r.name?.toUpperCase()==='CONTINUOUS')!.id, color: 4, visible: true, frozen: false, locked: false, plottable: true },
+        payload: {
+          linetypeId: after
+            .getTable('linetypes')!
+            .records.find((r) => r.name?.toUpperCase() === 'CONTINUOUS')!.id,
+          color: 4,
+          visible: true,
+          frozen: false,
+          locked: false,
+          plottable: true,
+        },
       })
       return chosen.map(
         ({ text, position, height, rotation }) =>
@@ -463,64 +472,133 @@ export async function transferReviewNotes(
   )
 }
 
-export interface RevisionCloudArea { bounds: readonly [number,number,number,number]; ids: readonly string[] }
-/** Group intersecting padded change envelopes. A removed ID is prefixed with '-' and an added ID with '+'. */
-export function revisionCloudAreas(review:BaseRevisionReview,margin?:number):RevisionCloudArea[] {
- const session=sessions.get(review)
- if(!session||review.status!=='review'||session.after.revision!==review.afterRevision||session.before.revision!==review.beforeRevision) fail('Reopen the review')
- const [a,b,dx,dy]=review.m
- const items=[...review.removed.map(id=>({id,old:true})),...review.added.map(id=>({id,old:false}))]
- if(items.length>2048)fail('Limit clouds to 2048 changed objects')
- const boxes=items.map(({id,old})=>{
- const doc=old?session.before:session.after
- const e=doc.getObject(id)!
- const p=old?{...e, payload:transformEntityPayload(e.type,e.payload,[a,b,-b,a,dx,dy])}:e
- const bounds=displayedEntityBounds(session.after,p)
- if(!bounds)fail('Cannot bound changed geometry')
- return {bounds,ids:[(old?'-':'+')+id]}
- })
- const typical=boxes.map(({bounds:[x,y,u,v]})=>Math.max(u-x,v-y)).sort((a,b)=>a-b)
- const pad=margin??(typical[Math.floor(typical.length/2)]??1)*.08
- if(!(pad>0&&Number.isFinite(pad)))fail('Invalid cloud margin')
- const regions:RevisionCloudArea[]=[]
- for(const {bounds:[x,y,u,v],ids} of boxes){
- let left=x-pad,bottom=y-pad,right=u+pad,top=v+pad
- let i=regions.length
- while(i>0){
- const candidate=regions[--i]!,[l,d,r,t]=candidate.bounds
- if(l>right||r<left||d>top||t<bottom)continue
- regions.splice(i,1)
- left=Math.min(left,l);right=Math.max(right,r);top=Math.max(top,t);bottom=Math.min(bottom,d)
- ids.push(...candidate.ids)
- i=regions.length
- }
- regions.push({bounds:[left,bottom,right,top],ids})
- }
- return regions
+export interface RevisionCloudArea {
+  bounds: readonly [number, number, number, number]
+  ids: readonly string[]
 }
-export async function addRevisionClouds(after:KJDocument,review:BaseRevisionReview,opts:{approved:boolean;indices?:readonly number[];margin?:number;signal?:AbortSignal}){
- const session=sessions.get(review)
- if(!opts.approved||session?.after!==after)fail('Confirm the target and revision first')
- const areas=revisionCloudAreas(review,opts.margin)
- const ids=opts.indices??areas.map((_,i)=>i)
- if(!ids.length||new Set(ids).size!==ids.length||ids.some(i=>!Number.isInteger(i)||!areas[i]))fail('Select valid change groups')
- const selected=ids.map(i=>areas[i]!)
- return after.transact('Revision clouds',tx=>{
- opts.signal?.throwIfAborted()
- if(session.before.revision!==review.beforeRevision)fail('Reopen the review')
- const used=new Set(after.listObjects({type:'LAYER'}).map(r=>r.name?.toUpperCase()))
- let name='KJ_CHANGES'
- for(let i=2;used.has(name);i++)name='KJ_CHANGES_'+i
- const layer=tx.upsertTableRecord('layers',{name,type:'LAYER',payload:{linetypeId:after.getTable('linetypes')!.records.find(r=>r.name?.toUpperCase()==='CONTINUOUS')!.id,color:1,visible:true,frozen:false,locked:false,plottable:true}})
- return selected.map(({bounds:[x,y,u,v]})=>{
- const vertices=[]
- const corners=[[x,y],[u,y],[u,v],[x,v],[x,y]] as const
- for(let i=0;i<4;i++){
- const [a,b]=corners[i]!,[c,d]=corners[i+1]!
- const n=Math.max(2,Math.ceil(8*Math.hypot(c-a,d-b)/Math.max(u-x,v-y)))
- for(let j=0;j<n;j++)vertices.push({point:[a+(c-a)*j/n,b+(d-b)*j/n,0],bulge:0.36})
- }
- return tx.createEntity('LWPOLYLINE',{vertices,closed:true,layerId:layer.id}).id
- })
- },{expectedRevision:review.afterRevision,source:'base-review'})
+/** Group intersecting padded change envelopes. A removed ID is prefixed with '-' and an added ID with '+'. */
+export function revisionCloudAreas(
+  review: BaseRevisionReview,
+  margin?: number,
+): RevisionCloudArea[] {
+  const session = sessions.get(review)
+  if (
+    !session ||
+    review.status !== 'review' ||
+    session.after.revision !== review.afterRevision ||
+    session.before.revision !== review.beforeRevision
+  )
+    fail('Reopen the review')
+  const [a, b, dx, dy] = review.m
+  const items = [
+    ...review.removed.map((id) => ({ id, old: true })),
+    ...review.added.map((id) => ({ id, old: false })),
+  ]
+  if (items.length > 2048) fail('Limit clouds to 2048 changed objects')
+  const boxes = items.map(({ id, old }) => {
+    const doc = old ? session.before : session.after
+    const e = doc.getObject(id)!
+    const p = old
+      ? { ...e, payload: transformEntityPayload(e.type, e.payload, [a, b, -b, a, dx, dy]) }
+      : e
+    const bounds = displayedEntityBounds(session.after, p)
+    if (!bounds) fail('Cannot bound changed geometry')
+    return { bounds, ids: [(old ? '-' : '+') + id] }
+  })
+  const typical = boxes
+    .map(({ bounds: [x, y, u, v] }) => Math.max(u - x, v - y))
+    .sort((a, b) => a - b)
+  const pad = margin ?? (typical[Math.floor(typical.length / 2)] ?? 1) * 0.08
+  if (!(pad > 0 && Number.isFinite(pad))) fail('Invalid cloud margin')
+  const regions: RevisionCloudArea[] = []
+  for (const {
+    bounds: [x, y, u, v],
+    ids,
+  } of boxes) {
+    let left = x - pad,
+      bottom = y - pad,
+      right = u + pad,
+      top = v + pad
+    let i = regions.length
+    while (i > 0) {
+      const candidate = regions[--i]!,
+        [l, d, r, t] = candidate.bounds
+      if (l > right || r < left || d > top || t < bottom) continue
+      regions.splice(i, 1)
+      left = Math.min(left, l)
+      right = Math.max(right, r)
+      top = Math.max(top, t)
+      bottom = Math.min(bottom, d)
+      ids.push(...candidate.ids)
+      i = regions.length
+    }
+    regions.push({ bounds: [left, bottom, right, top], ids })
+  }
+  return regions
+}
+export function cloudVertices([x, y, u, v]: RevisionCloudArea['bounds']) {
+  if (![x, y, u, v, u - x, v - y].every(Number.isFinite) || x >= u || y >= v)
+    fail('Invalid cloud bounds')
+  const vertices = []
+  const corners = [
+    [x, y],
+    [u, y],
+    [u, v],
+    [x, v],
+    [x, y],
+  ] as const
+  for (let i = 0; i < 4; i++) {
+    const [a, b] = corners[i]!,
+      [c, d] = corners[i + 1]!
+    const n = Math.max(2, Math.ceil((8 * Math.hypot(c - a, d - b)) / Math.max(u - x, v - y)))
+    for (let j = 0; j < n; j++)
+      vertices.push({ point: [a + ((c - a) * j) / n, b + ((d - b) * j) / n, 0], bulge: 0.36 })
+  }
+  return vertices
+}
+export async function addRevisionClouds(
+  after: KJDocument,
+  review: BaseRevisionReview,
+  opts: { approved: boolean; indices?: readonly number[]; margin?: number; signal?: AbortSignal },
+) {
+  const session = sessions.get(review)
+  if (!opts.approved || session?.after !== after) fail('Confirm the target and revision first')
+  const areas = revisionCloudAreas(review, opts.margin)
+  const ids = opts.indices ?? areas.map((_, i) => i)
+  if (
+    !ids.length ||
+    new Set(ids).size !== ids.length ||
+    ids.some((i) => !Number.isInteger(i) || !areas[i])
+  )
+    fail('Select valid change groups')
+  const selected = ids.map((i) => areas[i]!)
+  return after.transact(
+    'Revision clouds',
+    (tx) => {
+      opts.signal?.throwIfAborted()
+      if (session.before.revision !== review.beforeRevision) fail('Reopen the review')
+      const used = new Set(after.listObjects({ type: 'LAYER' }).map((r) => r.name?.toUpperCase()))
+      let name = 'KJ_CHANGES'
+      for (let i = 2; used.has(name); i++) name = 'KJ_CHANGES_' + i
+      const layer = tx.upsertTableRecord('layers', {
+        name,
+        type: 'LAYER',
+        payload: {
+          linetypeId: after
+            .getTable('linetypes')!
+            .records.find((r) => r.name?.toUpperCase() === 'CONTINUOUS')!.id,
+          color: 1,
+          visible: true,
+          frozen: false,
+          locked: false,
+          plottable: true,
+        },
+      })
+      return selected.map(({ bounds: [x, y, u, v] }) => {
+        const vertices = cloudVertices([x, y, u, v])
+        return tx.createEntity('LWPOLYLINE', { vertices, closed: true, layerId: layer.id }).id
+      })
+    },
+    { expectedRevision: review.afterRevision, source: 'base-review' },
+  )
 }

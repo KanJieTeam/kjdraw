@@ -1,5 +1,6 @@
 // Generated from base-review-panel.ts by scripts/build-typescript.mjs. Do not edit directly.
-import { revisionCloudAreas, reviewBaseRevision } from './base-review.js';
+import { fitControlPoints, parseSurveyPairs } from './delivery.js';
+import { cloudVertices, revisionCloudAreas, reviewBaseRevision } from './base-review.js';
 import { KJCanvasRenderer } from './canvas-renderer.js';
 import { createDXFFileAdapter } from './dxf-adapter.js';
 import { transformEntityPayload } from './geometry/transform.js';
@@ -19,7 +20,13 @@ dialog.kj-base::backdrop{background:#05162977}
 .kj-base .views canvas[hidden]{display:none}
 .kj-base canvas{display:block;width:100%;height:clamp(260px,49vh,560px);border-radius:8px;cursor:grab;background:#09131e;touch-action:none}
 .kj-base aside{display:flex;flex-direction:column;gap:8px;min-width:0}
-.kj-base aside div{max-height:32vh;overflow:auto}
+.kj-base aside div{max-height:25vh;overflow:auto}
+.kj-base details summary{cursor:pointer;font-weight:600;padding:6px 0}
+.kj-base .changes{border-top:1px solid #8190a555}
+.kj-base .changes div{max-height:17vh}
+.kj-base .changes label button:first-child{flex:0 0 32px;text-align:center}
+.kj-base .changes [aria-pressed=true]{color:#fff;background:#1459b1}
+.kj-base .changes button{font-size:13px}
 .kj-base aside label{display:flex;gap:6px;align-items:center;border-bottom:1px solid #8190a533}
 .kj-base aside button{text-align:left;border:0;overflow-wrap:anywhere;flex-grow:1}
 .kj-base p,.kj-base output{display:block;font-size:13px;overflow-wrap:anywhere;margin:8px 0}
@@ -63,6 +70,16 @@ export function openBaseReviewPanel(options) {
     pick.setAttribute('aria-label', t('Previous DXF', '旧版 DXF'));
     const close = make('button', header, t('Close', '关闭'));
     make('p', dialog, t('Current drawing = new base. Choose the previous DXF. Check alignment and note positions before applying.', '当前图为新版。请选择旧版 DXF，核对对齐方向和每条批注的落点后再写入。'));
+    const alignment = make('details', dialog);
+    make('summary', alignment, t('Align with control points', '用控制点辅助配准'));
+    make('p', alignment, t('Old X, old Y, new X, new Y per row. At least two pairs. Prefix a row with # to exclude it. Clear to use automatic alignment.', '每行输入旧 X、旧 Y、新 X、新 Y，至少两组。行首加 # 排除该点。清空后恢复自动配准。'));
+    const pairs = make('textarea', alignment);
+    pairs.rows = 3;
+    pairs.cols = 39;
+    pairs.setAttribute('aria-label', t('Control point pairs', '控制点对'));
+    const recalc = make('button', alignment, t('Recalculate alignment', '重新配准'));
+    recalc.type = 'button';
+    recalc.disabled = true;
     const summary = make('output', dialog);
     const section = make('section', dialog), views = make('div', section), prior = make('canvas', views), canvas = make('canvas', views), aside = make('aside', section);
     views.className = 'views';
@@ -75,6 +92,12 @@ export function openBaseReviewPanel(options) {
     filter.placeholder = t('Filter text or layer', '搜索文字或图层');
     filter.setAttribute('aria-label', filter.placeholder);
     const hint = make('small', aside), list = make('div', aside);
+    const changes = make('details', aside);
+    changes.className = 'changes';
+    changes.hidden = true;
+    const changeSummary = make('summary', changes);
+    const groupList = make('div', changes);
+    const cloudSelection = new Set();
     const status = make('output', dialog);
     status.setAttribute('role', 'status');
     const footer = make('footer', dialog);
@@ -99,6 +122,10 @@ export function openBaseReviewPanel(options) {
     let current;
     const chosen = new Set();
     const clear = ()=>{
+        changes.hidden = true;
+        changes.ontoggle = null;
+        groupList.replaceChildren();
+        cloudSelection.clear();
         chosen.clear();
         current = undefined;
         scene = [];
@@ -111,6 +138,10 @@ export function openBaseReviewPanel(options) {
         summary.textContent = hint.textContent = status.textContent = '';
         filter.value = '';
         filter.oninput = null;
+        pairs.value = '';
+        recalc.disabled = true;
+        pairs.oninput = null;
+        recalc.onclick = null;
         apply.disabled = true;
     };
     const remove = ()=>{
@@ -233,12 +264,19 @@ export function openBaseReviewPanel(options) {
     prior.onlostpointercapture = canvas.onlostpointercapture;
     function run(before) {
         if (stale()) throw Error(t('Reopen this review.', '请重新打开核对窗口。'));
+        recalc.disabled = false;
         const labels = before.listEntities({
             ownerId: before.modelSpaceId,
             type: 'TEXT'
         });
-        const search = ()=>{
+        const search = (preserveGroups = false)=>{
+            list.inert = changes.inert = false;
+            const kept = preserveGroups && current && current.beforeRevision === before.revision && current.afterRevision === after.revision ? new Set(cloudSelection) : null;
             clearTimeout(timer);
+            changes.hidden = true;
+            changes.ontoggle = null;
+            groupList.replaceChildren();
+            cloudSelection.clear();
             chosen.clear();
             apply.disabled = true;
             current = undefined;
@@ -253,7 +291,31 @@ export function openBaseReviewPanel(options) {
                     before.getObject(e.payload.layerId ?? '')?.name
                 ].some((s)=>String(s ?? '').toLowerCase().includes(query)));
             try {
+                let controls;
+                let residual = '';
+                if (pairs.value.trim()) {
+                    const table = parseSurveyPairs(pairs.value);
+                    const fitted = fitControlPoints(table);
+                    const used = table.filter((p)=>!p.disabled);
+                    const p = used[0].source;
+                    const dist = (q)=>Math.hypot(q[0] - p[0], q[1] - p[1]);
+                    const q = used.reduce((far, item)=>dist(item.source) > dist(far) ? item.source : far, p);
+                    controls = [
+                        [
+                            p,
+                            q
+                        ],
+                        [
+                            fitted.map(p),
+                            fitted.map(q)
+                        ]
+                    ];
+                    residual = '  ·  RMS ' + fitted.rms.toPrecision(5);
+                }
                 const r = reviewBaseRevision(before, after, {
+                    ...controls ? {
+                        controls
+                    } : {},
                     noteIds: selected.length > 256 ? [] : selected.map((e)=>e.id)
                 });
                 if (r.status !== 'review') {
@@ -273,7 +335,7 @@ export function openBaseReviewPanel(options) {
                     t('Outside XY comparison (old/new)', '未纳入几何核对（旧/新）') + ' ' + r.unsupportedOld.length + '/' + r.unsupportedNew.length,
                     (Math.atan2(b, a) * 180 / Math.PI).toFixed(3) + '°',
                     '×' + Math.hypot(a, b).toPrecision(6)
-                ].join('  ·  ');
+                ].join('  ·  ') + residual;
                 hint.textContent = selected.length > 256 ? t('Over 256 results. Narrow the search.', '超过 256 条，请缩小搜索范围。') : r.notes.length + ' ' + t('available', '条可选') + ' · ' + r.skipped.length + ' ' + t('unsupported or occupied', '条不支持或位置已占用');
                 const added = new Set(r.added);
                 const background = base.map((e)=>({
@@ -313,13 +375,84 @@ export function openBaseReviewPanel(options) {
                 ];
                 split.disabled = false;
                 cloud.disabled = true;
+                const previewClouds = [];
+                let showClouds = false;
                 if (options.onClouds) {
                     try {
-                        const count = revisionCloudAreas(r).length;
-                        cloud.textContent = t('Mark changes', '圈出差异') + ' (' + count + ')';
-                        cloud.disabled = !count || stale();
-                    } catch  {
-                        cloud.title = t('Cannot group these changes', '当前差异无法分组');
+                        const areas = revisionCloudAreas(r);
+                        changes.hidden = areas.length === 0;
+                        changes.open = false;
+                        changes.ontoggle = ()=>{
+                            showClouds = changes.open;
+                            update();
+                        };
+                        const selectAll = make('button', groupList);
+                        selectAll.type = 'button';
+                        const boxes = [];
+                        const refresh = ()=>{
+                            const count = cloudSelection.size;
+                            cloud.textContent = t('Mark changes', '圈出差异') + ' (' + count + ')';
+                            changeSummary.textContent = t('Revision clouds', '修订云线') + ' · ' + count + '/' + areas.length;
+                            cloud.disabled = !count || busy || current !== r || stale();
+                            selectAll.textContent = count === areas.length ? t('Clear selection', '全部取消') : t('Select all', '全选');
+                            for (const [i, btn] of boxes.entries()){
+                                const checked = cloudSelection.has(i);
+                                btn.setAttribute('aria-pressed', String(checked));
+                                btn.textContent = checked ? '✓' : '○';
+                            }
+                        };
+                        selectAll.onclick = ()=>{
+                            if (cloudSelection.size === areas.length) cloudSelection.clear();
+                            else areas.forEach((_, i)=>cloudSelection.add(i));
+                            refresh();
+                            update();
+                        };
+                        areas.forEach(({ bounds, ids }, i)=>{
+                            const [l, b, u, v] = bounds;
+                            const row = make('label', groupList);
+                            const box = make('button', row), locate = make('button', row, t('Change ', '变更 ') + (i + 1) + ' · ' + ids.length + t(' objects', ' 个对象'));
+                            box.type = locate.type = 'button';
+                            box.dataset.cloudGroup = String(i);
+                            box.setAttribute('aria-label', t('Include group ', '圈选第 ') + (i + 1) + t('', ' 组'));
+                            locate.title = t('Zoom to change', '定位变更');
+                            boxes.push(box);
+                            if (!kept || kept.has(i)) cloudSelection.add(i);
+                            box.onclick = ()=>{
+                                if (!cloudSelection.delete(i)) cloudSelection.add(i);
+                                refresh();
+                                update();
+                            };
+                            locate.onclick = (ev)=>{
+                                ev.preventDefault();
+                                if (!renderer) return;
+                                Object.assign(renderer.camera, {
+                                    centerX: l + (u - l) / 2,
+                                    centerY: b + (v - b) / 2,
+                                    scale: Math.max(1e-7, Math.min(1e7, 0.72 * canvas.clientWidth / (u - l), 0.72 * canvas.clientHeight / (v - b)))
+                                });
+                                renderer.render();
+                                sync();
+                            };
+                            const original = ids[0];
+                            const ref = (original.startsWith('-') ? before : after).getObject(original.slice(1));
+                            previewClouds.push({
+                                ...ref,
+                                id: 'preview/cloud/' + i,
+                                type: 'LWPOLYLINE',
+                                ownerId: after.modelSpaceId,
+                                payload: {
+                                    closed: true,
+                                    vertices: cloudVertices(bounds),
+                                    layerId: after.getTable('layers').currentId,
+                                    trueColor: '#ffc450'
+                                }
+                            });
+                        });
+                        refresh();
+                    } catch (e) {
+                        changes.hidden = true;
+                        cloud.disabled = true;
+                        cloud.title = String(e);
                     }
                 }
                 const redraw = ()=>{
@@ -329,6 +462,7 @@ export function openBaseReviewPanel(options) {
                     ] : [
                         ...background
                     ];
+                    if (showClouds && current === r) for (const i of cloudSelection)scene.push(previewClouds[i]);
                     for (const note of r.notes)if (chosen.has(note.id)) {
                         const e = before.getObject(note.id);
                         scene.push({
@@ -392,13 +526,33 @@ export function openBaseReviewPanel(options) {
             }
         };
         let timer;
+        const invalidate = ()=>{
+            clearTimeout(timer);
+            current = undefined;
+            cloud.disabled = split.disabled = apply.disabled = true;
+            changes.hidden = true;
+            update = ()=>{};
+            list.replaceChildren();
+            prior.hidden = true;
+            reset();
+            summary.textContent = '';
+            status.textContent = t('Recalculate alignment to review changes.', '请重新配准并核对差异。');
+        };
+        pairs.oninput = invalidate;
+        recalc.onclick = ()=>{
+            if (!busy) {
+                search();
+                renderer?.fit();
+                sync();
+            }
+        };
         filter.oninput = ()=>{
             clearTimeout(timer);
-            apply.disabled = true;
-            current = undefined;
+            apply.disabled = cloud.disabled = true;
+            list.inert = changes.inert = true;
             const token = generation;
             timer = setTimeout(()=>{
-                if (generation === token) search();
+                if (generation === token) search(true);
             }, 240);
         };
         search();
@@ -422,18 +576,20 @@ export function openBaseReviewPanel(options) {
         }
     };
     cloud.onclick = async ()=>{
-        if (!current || busy || !options.onClouds || stale()) return;
-        if (!dom.defaultView?.confirm(t('Add all revision clouds to a new layer?', '将所有差异云线写入新图层？'))) return;
+        if (!current || busy || !cloudSelection.size || !options.onClouds || stale()) return;
+        if (!dom.defaultView?.confirm(t('Add selected revision clouds to a new layer?', '将勾选的修订云线写入新图层？') + ' (' + cloudSelection.size + ')')) return;
         busy = true;
         pick.disabled = close.disabled = filter.disabled = apply.disabled = cloud.disabled = split.disabled = true;
-        list.inert = true;
+        alignment.inert = changes.inert = list.inert = true;
         try {
-            await options.onClouds(current, controller.signal);
+            await options.onClouds(current, controller.signal, [
+                ...cloudSelection
+            ]);
             dialog.close();
         } catch (e) {
             status.textContent = String(e);
             busy = false;
-            list.inert = false;
+            alignment.inert = changes.inert = list.inert = false;
             pick.disabled = close.disabled = filter.disabled = split.disabled = false;
             update();
         }
@@ -446,7 +602,7 @@ export function openBaseReviewPanel(options) {
         }
         busy = true;
         pick.disabled = close.disabled = filter.disabled = apply.disabled = true;
-        list.inert = true;
+        alignment.inert = changes.inert = list.inert = true;
         try {
             await onApply(current, [
                 ...chosen
@@ -456,7 +612,7 @@ export function openBaseReviewPanel(options) {
             status.textContent = String(e);
             busy = false;
             pick.disabled = close.disabled = filter.disabled = false;
-            list.inert = false;
+            alignment.inert = changes.inert = list.inert = false;
         }
     };
     if (options.previous) try {

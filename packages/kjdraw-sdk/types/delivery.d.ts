@@ -5,6 +5,7 @@ export interface SurveyPair {
     target: XY;
     disabled?: boolean;
 }
+export declare function parseSurveyPairs(value: string): SurveyPair[];
 /** Least-squares planar similarity. Residuals and RMS use target units. No outlier is silently removed. */
 export declare function fitControlPoints(input: readonly SurveyPair[]): {
     scale: number;

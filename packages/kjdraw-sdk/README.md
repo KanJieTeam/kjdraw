@@ -134,6 +134,9 @@ For text-only clients, `agent-compact-tool-surface` selects relevant tools and `
 
 ## Working with existing files
 
+- [Compare two bases](https://kanjieteam.github.io/kjdraw/examples/base-review/) to preview revision clouds and carry selected notes onto a new drawing.
+- [Edit linked dimensions](https://kanjieteam.github.io/kjdraw/examples/parameter-drive/) or open [drawing tools](https://github.com/KanJieTeam/kjdraw/blob/main/docs/base-review.md) for offline review, tiled printing and GeoPackage export.
+
 - [Open a large DXF in the embedded editor](https://github.com/KanJieTeam/kjdraw/blob/main/docs/large-dxf.md#embedded-editors) with a one-file budget and cancellation.
 - [Edit selected TEXT records on the original bytes](https://github.com/KanJieTeam/kjdraw/blob/main/docs/dxf-preserve.md) and download a separate copy.
 - [Try local drawing recovery](https://kanjieteam.github.io/kjdraw/examples/components/) and reopen the last saved KJD checkpoint.
