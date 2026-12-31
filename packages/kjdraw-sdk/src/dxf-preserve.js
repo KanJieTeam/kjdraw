@@ -60,6 +60,7 @@ async function scan(bytes, edits, readback) {
     let needVersion = false, needSection = false, entities = false, header = false, eof = false;
     let target;
     let subclass = '', textClasses = 0;
+    let sortPairPending = false;
     let handles = 0, values = 0, from = 0, to = 0, complex = false;
     function nextLine() {
         if (cursor >= bytes.length) fail('missing value line');
@@ -115,6 +116,13 @@ async function scan(bytes, edits, readback) {
         nextLine();
         if (eof) fail('data after EOF');
         if (code === 999) continue;
+        if (sortPairPending) {
+            sortPairPending = false;
+            if (code === 5) {
+                if (!/^[0-9A-F]{1,16}$/.test(token())) fail('invalid sort key');
+                continue;
+            }
+        }
         if (needSection) {
             if (code !== 2 || !(section = token())) fail('invalid section name');
             if (section === 'HEADER') {
@@ -153,6 +161,11 @@ async function scan(bytes, edits, readback) {
                 if (version) fail('ambiguous DXF version');
                 needVersion = true;
             }
+        } else if (section === 'OBJECTS' && record === 'SORTENTSTABLE' && code === 100) {
+            subclass = token();
+        } else if (section === 'OBJECTS' && record === 'SORTENTSTABLE' && handles === 1 && subclass === 'ACDBSORTENTSTABLE' && code === 331) {
+            if (!/^[0-9A-F]{1,16}$/.test(token())) fail('invalid sort reference');
+            sortPairPending = true;
         } else if (code === (record === 'DIMSTYLE' ? 105 : 5)) {
             handles++;
             const key = handleKey(token());

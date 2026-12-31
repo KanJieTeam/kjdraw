@@ -17,7 +17,7 @@
     <nav class="top-links"><a href="../">Editor API</a><a href="../../"><span class="lang-en">Guides</span><span class="lang-zh">指南</span></a><a href="../../showcase/"><span class="lang-en">Showcase</span><span class="lang-zh">案例</span></a><a href="https://github.com/KanJieTeam/kjdraw">GitHub</a><button id="language" type="button">中文</button></nav>
   </header>
   <div class="reference-shell">
-    <aside class="reference-sidebar"><div class="version"><span>TYPE REFERENCE</span><strong>v1.3.0</strong></div><nav><a href="#module-planar-boundaries"><code>./planar-boundaries</code></a>
+    <aside class="reference-sidebar"><div class="version"><span>TYPE REFERENCE</span><strong>v1.3.1</strong></div><nav><a href="#module-planar-boundaries"><code>./planar-boundaries</code></a>
 <a href="#module-planar-boundary-edit"><code>./planar-boundary-edit</code></a>
 <a href="#module-planar-contours"><code>./planar-contours</code></a>
 <a href="#module-agent-skill-json"><code>./agent-skill-json</code></a>
@@ -2214,6 +2214,12 @@
       <details class="symbol-declaration" data-symbol="core-function-createemptydocumentstate"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">schema.d.ts</p>
     </article>
+<article class="api-symbol" id="core-function-createentitybatch" data-search="createentitybatch function @kanjieteam/kjdraw/core">
+      <header><div><span class="kind">function</span><h3>createEntityBatch</h3></div><a class="permalink" href="#core-function-createentitybatch" aria-label="Link to createEntityBatch"></a></header>
+      <div class="symbol-import"><code>import { createEntityBatch } from &#39;@kanjieteam/kjdraw/core&#39;</code><button type="button" data-copy-import="import { createEntityBatch } from &#39;@kanjieteam/kjdraw/core&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="core-function-createentitybatch"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">commands.d.ts</p>
+    </article>
 <article class="api-symbol" id="core-function-createid" data-search="createid function @kanjieteam/kjdraw/core">
       <header><div><span class="kind">function</span><h3>createId</h3></div><a class="permalink" href="#core-function-createid" aria-label="Link to createId"></a></header>
       <div class="symbol-import"><code>import { createId } from &#39;@kanjieteam/kjdraw/core&#39;</code><button type="button" data-copy-import="import { createId } from &#39;@kanjieteam/kjdraw/core&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -3552,6 +3558,12 @@
       <details class="symbol-declaration" data-symbol="core-interface-kjentitybatchspec"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">commands.d.ts</p>
     </article>
+<article class="api-symbol" id="core-interface-kjentitycopyoptions" data-search="kjentitycopyoptions interface @kanjieteam/kjdraw/core">
+      <header><div><span class="kind">interface</span><h3>KJEntityCopyOptions</h3></div><a class="permalink" href="#core-interface-kjentitycopyoptions" aria-label="Link to KJEntityCopyOptions"></a></header>
+      <div class="symbol-import"><code>import type { KJEntityCopyOptions } from &#39;@kanjieteam/kjdraw/core&#39;</code><button type="button" data-copy-import="import type { KJEntityCopyOptions } from &#39;@kanjieteam/kjdraw/core&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="core-interface-kjentitycopyoptions"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">document.d.ts</p>
+    </article>
 <article class="api-symbol" id="core-interface-kjentitygrip" data-search="kjentitygrip interface @kanjieteam/kjdraw/core">
       <header><div><span class="kind">interface</span><h3>KJEntityGrip</h3></div><a class="permalink" href="#core-interface-kjentitygrip" aria-label="Link to KJEntityGrip"></a></header>
       <div class="symbol-import"><code>import type { KJEntityGrip } from &#39;@kanjieteam/kjdraw/core&#39;</code><button type="button" data-copy-import="import type { KJEntityGrip } from &#39;@kanjieteam/kjdraw/core&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -4092,11 +4104,29 @@
       <details class="symbol-declaration" data-symbol="core-interface-kjpopenresult"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">project-package.d.ts</p>
     </article>
+<article class="api-symbol" id="core-interface-kjppackageplan" data-search="kjppackageplan interface @kanjieteam/kjdraw/core">
+      <header><div><span class="kind">interface</span><h3>KjpPackagePlan</h3></div><a class="permalink" href="#core-interface-kjppackageplan" aria-label="Link to KjpPackagePlan"></a></header>
+      <div class="symbol-import"><code>import type { KjpPackagePlan } from &#39;@kanjieteam/kjdraw/core&#39;</code><button type="button" data-copy-import="import type { KjpPackagePlan } from &#39;@kanjieteam/kjdraw/core&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="core-interface-kjppackageplan"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">project-package.d.ts</p>
+    </article>
+<article class="api-symbol" id="core-interface-kjpprepareoptions" data-search="kjpprepareoptions interface @kanjieteam/kjdraw/core">
+      <header><div><span class="kind">interface</span><h3>KjpPrepareOptions</h3></div><a class="permalink" href="#core-interface-kjpprepareoptions" aria-label="Link to KjpPrepareOptions"></a></header>
+      <div class="symbol-import"><code>import type { KjpPrepareOptions } from &#39;@kanjieteam/kjdraw/core&#39;</code><button type="button" data-copy-import="import type { KjpPrepareOptions } from &#39;@kanjieteam/kjdraw/core&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="core-interface-kjpprepareoptions"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">project-package.d.ts</p>
+    </article>
 <article class="api-symbol" id="core-interface-kjpreadlimits" data-search="kjpreadlimits interface @kanjieteam/kjdraw/core">
       <header><div><span class="kind">interface</span><h3>KjpReadLimits</h3></div><a class="permalink" href="#core-interface-kjpreadlimits" aria-label="Link to KjpReadLimits"></a></header>
       <div class="symbol-import"><code>import type { KjpReadLimits } from &#39;@kanjieteam/kjdraw/core&#39;</code><button type="button" data-copy-import="import type { KjpReadLimits } from &#39;@kanjieteam/kjdraw/core&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="core-interface-kjpreadlimits"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">project-package.d.ts</p>
+    </article>
+<article class="api-symbol" id="core-interface-kjprogressivecopyoptions" data-search="kjprogressivecopyoptions interface @kanjieteam/kjdraw/core">
+      <header><div><span class="kind">interface</span><h3>KJProgressiveCopyOptions</h3></div><a class="permalink" href="#core-interface-kjprogressivecopyoptions" aria-label="Link to KJProgressiveCopyOptions"></a></header>
+      <div class="symbol-import"><code>import type { KJProgressiveCopyOptions } from &#39;@kanjieteam/kjdraw/core&#39;</code><button type="button" data-copy-import="import type { KJProgressiveCopyOptions } from &#39;@kanjieteam/kjdraw/core&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="core-interface-kjprogressivecopyoptions"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">document.d.ts</p>
     </article>
 <article class="api-symbol" id="core-interface-kjprojectcommandrecord" data-search="kjprojectcommandrecord interface @kanjieteam/kjdraw/core">
       <header><div><span class="kind">interface</span><h3>KJProjectCommandRecord</h3></div><a class="permalink" href="#core-interface-kjprojectcommandrecord" aria-label="Link to KJProjectCommandRecord"></a></header>
@@ -4758,6 +4788,12 @@
       <details class="symbol-declaration" data-symbol="core-type-polylinevertex"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">geometry/measure.d.ts</p>
     </article>
+<article class="api-symbol" id="core-function-preparekjppackage" data-search="preparekjppackage function @kanjieteam/kjdraw/core">
+      <header><div><span class="kind">function</span><h3>prepareKjpPackage</h3></div><a class="permalink" href="#core-function-preparekjppackage" aria-label="Link to prepareKjpPackage"></a></header>
+      <div class="symbol-import"><code>import { prepareKjpPackage } from &#39;@kanjieteam/kjdraw/core&#39;</code><button type="button" data-copy-import="import { prepareKjpPackage } from &#39;@kanjieteam/kjdraw/core&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="core-function-preparekjppackage"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">project-package.d.ts</p>
+    </article>
 <article class="api-symbol" id="core-function-preparesnapindex" data-search="preparesnapindex function @kanjieteam/kjdraw/core">
       <header><div><span class="kind">function</span><h3>prepareSnapIndex</h3></div><a class="permalink" href="#core-function-preparesnapindex" aria-label="Link to prepareSnapIndex"></a></header>
       <div class="symbol-import"><code>import { prepareSnapIndex } from &#39;@kanjieteam/kjdraw/core&#39;</code><button type="button" data-copy-import="import { prepareSnapIndex } from &#39;@kanjieteam/kjdraw/core&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -5412,6 +5448,18 @@
       <details class="symbol-declaration" data-symbol="files-interface-kjpopenresult"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">project-package.d.ts</p>
     </article>
+<article class="api-symbol" id="files-interface-kjppackageplan" data-search="kjppackageplan interface @kanjieteam/kjdraw/files">
+      <header><div><span class="kind">interface</span><h3>KjpPackagePlan</h3></div><a class="permalink" href="#files-interface-kjppackageplan" aria-label="Link to KjpPackagePlan"></a></header>
+      <div class="symbol-import"><code>import type { KjpPackagePlan } from &#39;@kanjieteam/kjdraw/files&#39;</code><button type="button" data-copy-import="import type { KjpPackagePlan } from &#39;@kanjieteam/kjdraw/files&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="files-interface-kjppackageplan"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">project-package.d.ts</p>
+    </article>
+<article class="api-symbol" id="files-interface-kjpprepareoptions" data-search="kjpprepareoptions interface @kanjieteam/kjdraw/files">
+      <header><div><span class="kind">interface</span><h3>KjpPrepareOptions</h3></div><a class="permalink" href="#files-interface-kjpprepareoptions" aria-label="Link to KjpPrepareOptions"></a></header>
+      <div class="symbol-import"><code>import type { KjpPrepareOptions } from &#39;@kanjieteam/kjdraw/files&#39;</code><button type="button" data-copy-import="import type { KjpPrepareOptions } from &#39;@kanjieteam/kjdraw/files&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="files-interface-kjpprepareoptions"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">project-package.d.ts</p>
+    </article>
 <article class="api-symbol" id="files-interface-kjpreadlimits" data-search="kjpreadlimits interface @kanjieteam/kjdraw/files">
       <header><div><span class="kind">interface</span><h3>KjpReadLimits</h3></div><a class="permalink" href="#files-interface-kjpreadlimits" aria-label="Link to KjpReadLimits"></a></header>
       <div class="symbol-import"><code>import type { KjpReadLimits } from &#39;@kanjieteam/kjdraw/files&#39;</code><button type="button" data-copy-import="import type { KjpReadLimits } from &#39;@kanjieteam/kjdraw/files&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -5452,6 +5500,12 @@
       <header><div><span class="kind">function</span><h3>openKjpPackage</h3></div><a class="permalink" href="#files-function-openkjppackage" aria-label="Link to openKjpPackage"></a></header>
       <div class="symbol-import"><code>import { openKjpPackage } from &#39;@kanjieteam/kjdraw/files&#39;</code><button type="button" data-copy-import="import { openKjpPackage } from &#39;@kanjieteam/kjdraw/files&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="files-function-openkjppackage"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">project-package.d.ts</p>
+    </article>
+<article class="api-symbol" id="files-function-preparekjppackage" data-search="preparekjppackage function @kanjieteam/kjdraw/files">
+      <header><div><span class="kind">function</span><h3>prepareKjpPackage</h3></div><a class="permalink" href="#files-function-preparekjppackage" aria-label="Link to prepareKjpPackage"></a></header>
+      <div class="symbol-import"><code>import { prepareKjpPackage } from &#39;@kanjieteam/kjdraw/files&#39;</code><button type="button" data-copy-import="import { prepareKjpPackage } from &#39;@kanjieteam/kjdraw/files&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="files-function-preparekjppackage"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">project-package.d.ts</p>
     </article>
   </div>
@@ -5802,6 +5856,12 @@
       <details class="symbol-declaration" data-symbol="root-function-add2"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">geometry/vector2.d.ts</p>
     </article>
+<article class="api-symbol" id="root-function-addrevisionclouds" data-search="addrevisionclouds function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>addRevisionClouds</h3></div><a class="permalink" href="#root-function-addrevisionclouds" aria-label="Link to addRevisionClouds"></a></header>
+      <div class="symbol-import"><code>import { addRevisionClouds } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { addRevisionClouds } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-addrevisionclouds"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">base-review.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-type-affinematrix3" data-search="affinematrix3 type @kanjieteam/kjdraw">
       <header><div><span class="kind">type</span><h3>AffineMatrix3</h3></div><a class="permalink" href="#root-type-affinematrix3" aria-label="Link to AffineMatrix3"></a></header>
       <div class="symbol-import"><code>import type { AffineMatrix3 } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { AffineMatrix3 } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -5825,6 +5885,12 @@
       <div class="symbol-import"><code>import { angle2 } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { angle2 } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="root-function-angle2"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">geometry/vector2.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-applydraftingextra" data-search="applydraftingextra function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>applyDraftingExtra</h3></div><a class="permalink" href="#root-function-applydraftingextra" aria-label="Link to applyDraftingExtra"></a></header>
+      <div class="symbol-import"><code>import { applyDraftingExtra } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { applyDraftingExtra } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-applydraftingextra"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">drafting-extras-edit.d.ts</p>
     </article>
 <article class="api-symbol" id="root-function-applydrawingdata" data-search="applydrawingdata function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>applyDrawingData</h3></div><a class="permalink" href="#root-function-applydrawingdata" aria-label="Link to applyDrawingData"></a></header>
@@ -5867,6 +5933,12 @@
       <div class="symbol-import"><code>import { applyPlanarContourEdit } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { applyPlanarContourEdit } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="root-function-applyplanarcontouredit"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">planar-contours.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-applyplanedit" data-search="applyplanedit function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>applyPlanEdit</h3></div><a class="permalink" href="#root-function-applyplanedit" aria-label="Link to applyPlanEdit"></a></header>
+      <div class="symbol-import"><code>import { applyPlanEdit } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { applyPlanEdit } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-applyplanedit"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">plan-tools-topology.d.ts</p>
     </article>
 <article class="api-symbol" id="root-function-applyplateintransaction" data-search="applyplateintransaction function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>applyPlateInTransaction</h3></div><a class="permalink" href="#root-function-applyplateintransaction" aria-label="Link to applyPlateInTransaction"></a></header>
@@ -5928,6 +6000,12 @@
       <details class="symbol-declaration" data-symbol="root-function-assertpluginpermission"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">plugin-contract.d.ts</p>
     </article>
+<article class="api-symbol" id="root-interface-atlasframe" data-search="atlasframe interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>AtlasFrame</h3></div><a class="permalink" href="#root-interface-atlasframe" aria-label="Link to AtlasFrame"></a></header>
+      <div class="symbol-import"><code>import type { AtlasFrame } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { AtlasFrame } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-atlasframe"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">delivery.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-function-auditcommandbindings" data-search="auditcommandbindings function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>auditCommandBindings</h3></div><a class="permalink" href="#root-function-auditcommandbindings" aria-label="Link to auditCommandBindings"></a></header>
       <div class="symbol-import"><code>import { auditCommandBindings } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { auditCommandBindings } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -5963,6 +6041,24 @@
       <div class="symbol-import"><code>import { auditSDKReadiness } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { auditSDKReadiness } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="root-function-auditsdkreadiness"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">capabilities.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-interface-basereviewoptions" data-search="basereviewoptions interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>BaseReviewOptions</h3></div><a class="permalink" href="#root-interface-basereviewoptions" aria-label="Link to BaseReviewOptions"></a></header>
+      <div class="symbol-import"><code>import type { BaseReviewOptions } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { BaseReviewOptions } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-basereviewoptions"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">base-review.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-type-baserevisionreview" data-search="baserevisionreview type @kanjieteam/kjdraw">
+      <header><div><span class="kind">type</span><h3>BaseRevisionReview</h3></div><a class="permalink" href="#root-type-baserevisionreview" aria-label="Link to BaseRevisionReview"></a></header>
+      <div class="symbol-import"><code>import type { BaseRevisionReview } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { BaseRevisionReview } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-type-baserevisionreview"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">base-review.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-bindxref" data-search="bindxref function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>bindXref</h3></div><a class="permalink" href="#root-function-bindxref" aria-label="Link to bindXref"></a></header>
+      <div class="symbol-import"><code>import { bindXref } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { bindXref } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-bindxref"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">format-tools-transfer.d.ts</p>
     </article>
 <article class="api-symbol" id="root-function-breakentitypayloads" data-search="breakentitypayloads function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>breakEntityPayloads</h3></div><a class="permalink" href="#root-function-breakentitypayloads" aria-label="Link to breakEntityPayloads"></a></header>
@@ -6426,6 +6522,12 @@
       <details class="symbol-declaration" data-symbol="root-function-createemptydocumentstate"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">schema.d.ts</p>
     </article>
+<article class="api-symbol" id="root-function-createentitybatch" data-search="createentitybatch function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>createEntityBatch</h3></div><a class="permalink" href="#root-function-createentitybatch" aria-label="Link to createEntityBatch"></a></header>
+      <div class="symbol-import"><code>import { createEntityBatch } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { createEntityBatch } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-createentitybatch"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">commands.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-function-createentitybrowser" data-search="createentitybrowser function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>createEntityBrowser</h3></div><a class="permalink" href="#root-function-createentitybrowser" aria-label="Link to createEntityBrowser"></a></header>
       <div class="symbol-import"><code>import { createEntityBrowser } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { createEntityBrowser } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -6528,6 +6630,12 @@
       <details class="symbol-declaration" data-symbol="root-function-createsha256agentplanbindingprovider"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">agent-plans.d.ts</p>
     </article>
+<article class="api-symbol" id="root-function-createspurgear" data-search="createspurgear function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>createSpurGear</h3></div><a class="permalink" href="#root-function-createspurgear" aria-label="Link to createSpurGear"></a></header>
+      <div class="symbol-import"><code>import { createSpurGear } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { createSpurGear } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-createspurgear"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">drafting-extras-geometry.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-function-createsvgfileadapter" data-search="createsvgfileadapter function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>createSVGFileAdapter</h3></div><a class="permalink" href="#root-function-createsvgfileadapter" aria-label="Link to createSVGFileAdapter"></a></header>
       <div class="symbol-import"><code>import { createSVGFileAdapter } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { createSVGFileAdapter } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -6545,6 +6653,12 @@
       <div class="symbol-import"><code>import { cross2 } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { cross2 } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="root-function-cross2"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">geometry/vector2.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-decodebinarydxf" data-search="decodebinarydxf function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>decodeBinaryDXF</h3></div><a class="permalink" href="#root-function-decodebinarydxf" aria-label="Link to decodeBinaryDXF"></a></header>
+      <div class="symbol-import"><code>import { decodeBinaryDXF } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { decodeBinaryDXF } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-decodebinarydxf"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">format-tools-binary.d.ts</p>
     </article>
 <article class="api-symbol" id="root-function-decodezip64" data-search="decodezip64 function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>decodeZip64</h3></div><a class="permalink" href="#root-function-decodezip64" aria-label="Link to decodeZip64"></a></header>
@@ -6606,6 +6720,12 @@
       <details class="symbol-declaration" data-symbol="root-function-diffdrawings"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">drawing-review.d.ts</p>
     </article>
+<article class="api-symbol" id="root-function-dimensiondrivedefinition" data-search="dimensiondrivedefinition function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>dimensionDriveDefinition</h3></div><a class="permalink" href="#root-function-dimensiondrivedefinition" aria-label="Link to dimensionDriveDefinition"></a></header>
+      <div class="symbol-import"><code>import { dimensionDriveDefinition } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { dimensionDriveDefinition } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-dimensiondrivedefinition"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">dimension-drive.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-function-discarddrawingrecovery" data-search="discarddrawingrecovery function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>discardDrawingRecovery</h3></div><a class="permalink" href="#root-function-discarddrawingrecovery" aria-label="Link to discardDrawingRecovery"></a></header>
       <div class="symbol-import"><code>import { discardDrawingRecovery } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { discardDrawingRecovery } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -6629,6 +6749,18 @@
       <div class="symbol-import"><code>import { dot2 } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { dot2 } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="root-function-dot2"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">geometry/vector2.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-draftingcoordinate" data-search="draftingcoordinate function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>draftingCoordinate</h3></div><a class="permalink" href="#root-function-draftingcoordinate" aria-label="Link to draftingCoordinate"></a></header>
+      <div class="symbol-import"><code>import { draftingCoordinate } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { draftingCoordinate } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-draftingcoordinate"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">drafting-extras-edit.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-draftingsnap" data-search="draftingsnap function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>draftingSnap</h3></div><a class="permalink" href="#root-function-draftingsnap" aria-label="Link to draftingSnap"></a></header>
+      <div class="symbol-import"><code>import { draftingSnap } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { draftingSnap } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-draftingsnap"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">drafting-extras-edit.d.ts</p>
     </article>
 <article class="api-symbol" id="root-const-drawing-diff-colors" data-search="drawing_diff_colors const @kanjieteam/kjdraw">
       <header><div><span class="kind">const</span><h3>DRAWING_DIFF_COLORS</h3></div><a class="permalink" href="#root-const-drawing-diff-colors" aria-label="Link to DRAWING_DIFF_COLORS"></a></header>
@@ -6696,6 +6828,18 @@
       <details class="symbol-declaration" data-symbol="root-type-drawingrule"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">drawing-review.d.ts</p>
     </article>
+<article class="api-symbol" id="root-type-drawingwindow" data-search="drawingwindow type @kanjieteam/kjdraw">
+      <header><div><span class="kind">type</span><h3>DrawingWindow</h3></div><a class="permalink" href="#root-type-drawingwindow" aria-label="Link to DrawingWindow"></a></header>
+      <div class="symbol-import"><code>import type { DrawingWindow } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { DrawingWindow } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-type-drawingwindow"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">delivery.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-drawshxtext" data-search="drawshxtext function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>drawShxText</h3></div><a class="permalink" href="#root-function-drawshxtext" aria-label="Link to drawShxText"></a></header>
+      <div class="symbol-import"><code>import { drawShxText } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { drawShxText } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-drawshxtext"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">format-tools-shx.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-const-dxf-default-read-limits" data-search="dxf_default_read_limits const @kanjieteam/kjdraw">
       <header><div><span class="kind">const</span><h3>DXF_DEFAULT_READ_LIMITS</h3></div><a class="permalink" href="#root-const-dxf-default-read-limits" aria-label="Link to DXF_DEFAULT_READ_LIMITS"></a></header>
       <div class="symbol-import"><code>import { DXF_DEFAULT_READ_LIMITS } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { DXF_DEFAULT_READ_LIMITS } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -6744,6 +6888,12 @@
       <details class="symbol-declaration" data-symbol="root-interface-ellipseradii"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">geometry/curves.d.ts</p>
     </article>
+<article class="api-symbol" id="root-function-encodebinarydxf" data-search="encodebinarydxf function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>encodeBinaryDXF</h3></div><a class="permalink" href="#root-function-encodebinarydxf" aria-label="Link to encodeBinaryDXF"></a></header>
+      <div class="symbol-import"><code>import { encodeBinaryDXF } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { encodeBinaryDXF } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-encodebinarydxf"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">format-tools-binary.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-function-encodezip64" data-search="encodezip64 function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>encodeZip64</h3></div><a class="permalink" href="#root-function-encodezip64" aria-label="Link to encodeZip64"></a></header>
       <div class="symbol-import"><code>import { encodeZip64 } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { encodeZip64 } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -6780,6 +6930,12 @@
       <details class="symbol-declaration" data-symbol="root-function-equal2"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">geometry/vector2.d.ts</p>
     </article>
+<article class="api-symbol" id="root-function-erasenativemultileaders" data-search="erasenativemultileaders function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>eraseNativeMultiLeaders</h3></div><a class="permalink" href="#root-function-erasenativemultileaders" aria-label="Link to eraseNativeMultiLeaders"></a></header>
+      <div class="symbol-import"><code>import { eraseNativeMultiLeaders } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { eraseNativeMultiLeaders } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-erasenativemultileaders"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">native-dxf-compat.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-function-evaluateagentcapabilitycandidates" data-search="evaluateagentcapabilitycandidates function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>evaluateAgentCapabilityCandidates</h3></div><a class="permalink" href="#root-function-evaluateagentcapabilitycandidates" aria-label="Link to evaluateAgentCapabilityCandidates"></a></header>
       <div class="symbol-import"><code>import { evaluateAgentCapabilityCandidates } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { evaluateAgentCapabilityCandidates } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -6804,11 +6960,23 @@
       <details class="symbol-declaration" data-symbol="root-function-exportcheckedplanarcontours"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">planar-export.d.ts</p>
     </article>
+<article class="api-symbol" id="root-function-exportdrawingatlas" data-search="exportdrawingatlas function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>exportDrawingAtlas</h3></div><a class="permalink" href="#root-function-exportdrawingatlas" aria-label="Link to exportDrawingAtlas"></a></header>
+      <div class="symbol-import"><code>import { exportDrawingAtlas } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { exportDrawingAtlas } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-exportdrawingatlas"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">delivery.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-function-exportdrawingsvg" data-search="exportdrawingsvg function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>exportDrawingSvg</h3></div><a class="permalink" href="#root-function-exportdrawingsvg" aria-label="Link to exportDrawingSvg"></a></header>
       <div class="symbol-import"><code>import { exportDrawingSvg } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { exportDrawingSvg } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="root-function-exportdrawingsvg"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">svg-export.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-exportofflinedrawing" data-search="exportofflinedrawing function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>exportOfflineDrawing</h3></div><a class="permalink" href="#root-function-exportofflinedrawing" aria-label="Link to exportOfflineDrawing"></a></header>
+      <div class="symbol-import"><code>import { exportOfflineDrawing } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { exportOfflineDrawing } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-exportofflinedrawing"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">delivery.d.ts</p>
     </article>
 <article class="api-symbol" id="root-function-exportplanarcontourapproximation" data-search="exportplanarcontourapproximation function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>exportPlanarContourApproximation</h3></div><a class="permalink" href="#root-function-exportplanarcontourapproximation" aria-label="Link to exportPlanarContourApproximation"></a></header>
@@ -6876,6 +7044,12 @@
       <details class="symbol-declaration" data-symbol="root-function-findsnapcandidates"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">snapping.d.ts</p>
     </article>
+<article class="api-symbol" id="root-function-fitcontrolpoints" data-search="fitcontrolpoints function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>fitControlPoints</h3></div><a class="permalink" href="#root-function-fitcontrolpoints" aria-label="Link to fitControlPoints"></a></header>
+      <div class="symbol-import"><code>import { fitControlPoints } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { fitControlPoints } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-fitcontrolpoints"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">delivery.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-function-fnv1a64" data-search="fnv1a64 function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>fnv1a64</h3></div><a class="permalink" href="#root-function-fnv1a64" aria-label="Link to fnv1a64"></a></header>
       <div class="symbol-import"><code>import { fnv1a64 } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { fnv1a64 } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -6905,6 +7079,12 @@
       <div class="symbol-import"><code>import { getDocumentSnapSettings } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { getDocumentSnapSettings } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="root-function-getdocumentsnapsettings"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">snapping.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-getdraftingsnaps" data-search="getdraftingsnaps function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>getDraftingSnaps</h3></div><a class="permalink" href="#root-function-getdraftingsnaps" aria-label="Link to getDraftingSnaps"></a></header>
+      <div class="symbol-import"><code>import { getDraftingSnaps } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { getDraftingSnaps } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-getdraftingsnaps"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">drafting-extras-edit.d.ts</p>
     </article>
 <article class="api-symbol" id="root-function-getdwgconversionprovenance" data-search="getdwgconversionprovenance function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>getDwgConversionProvenance</h3></div><a class="permalink" href="#root-function-getdwgconversionprovenance" aria-label="Link to getDwgConversionProvenance"></a></header>
@@ -6984,6 +7164,12 @@
       <details class="symbol-declaration" data-symbol="root-function-importlegacyscene"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">schema.d.ts</p>
     </article>
+<article class="api-symbol" id="root-function-importpaperlayout" data-search="importpaperlayout function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>importPaperLayout</h3></div><a class="permalink" href="#root-function-importpaperlayout" aria-label="Link to importPaperLayout"></a></header>
+      <div class="symbol-import"><code>import { importPaperLayout } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { importPaperLayout } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-importpaperlayout"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">format-tools-transfer.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-function-initializekjcorewasm" data-search="initializekjcorewasm function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>initializeKJCoreWasm</h3></div><a class="permalink" href="#root-function-initializekjcorewasm" aria-label="Link to initializeKJCoreWasm"></a></header>
       <div class="symbol-import"><code>import { initializeKJCoreWasm } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { initializeKJCoreWasm } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -7007,6 +7193,30 @@
       <div class="symbol-import"><code>import { inspectGeologyDrawingRecipe } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { inspectGeologyDrawingRecipe } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="root-function-inspectgeologydrawingrecipe"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">geology-drawing-update.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-inspectplanfaces" data-search="inspectplanfaces function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>inspectPlanFaces</h3></div><a class="permalink" href="#root-function-inspectplanfaces" aria-label="Link to inspectPlanFaces"></a></header>
+      <div class="symbol-import"><code>import { inspectPlanFaces } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { inspectPlanFaces } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-inspectplanfaces"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">plan-tools-topology.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-inspectplanlayers" data-search="inspectplanlayers function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>inspectPlanLayers</h3></div><a class="permalink" href="#root-function-inspectplanlayers" aria-label="Link to inspectPlanLayers"></a></header>
+      <div class="symbol-import"><code>import { inspectPlanLayers } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { inspectPlanLayers } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-inspectplanlayers"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">plan-tools-topology.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-inspectplannetwork" data-search="inspectplannetwork function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>inspectPlanNetwork</h3></div><a class="permalink" href="#root-function-inspectplannetwork" aria-label="Link to inspectPlanNetwork"></a></header>
+      <div class="symbol-import"><code>import { inspectPlanNetwork } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { inspectPlanNetwork } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-inspectplannetwork"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">plan-tools-topology.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-inspectshxfont" data-search="inspectshxfont function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>inspectShxFont</h3></div><a class="permalink" href="#root-function-inspectshxfont" aria-label="Link to inspectShxFont"></a></header>
+      <div class="symbol-import"><code>import { inspectShxFont } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { inspectShxFont } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-inspectshxfont"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">format-tools-shx.d.ts</p>
     </article>
 <article class="api-symbol" id="root-function-instantiatekjcorewasm" data-search="instantiatekjcorewasm function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>instantiateKJCoreWasm</h3></div><a class="permalink" href="#root-function-instantiatekjcorewasm" aria-label="Link to instantiateKJCoreWasm"></a></header>
@@ -7049,6 +7259,12 @@
       <div class="symbol-import"><code>import { invokeGeometryBackend } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { invokeGeometryBackend } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="root-function-invokegeometrybackend"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">geometry/backend.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-isbinarydxf" data-search="isbinarydxf function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>isBinaryDXF</h3></div><a class="permalink" href="#root-function-isbinarydxf" aria-label="Link to isBinaryDXF"></a></header>
+      <div class="symbol-import"><code>import { isBinaryDXF } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { isBinaryDXF } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-isbinarydxf"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">format-tools-binary.d.ts</p>
     </article>
 <article class="api-symbol" id="root-function-isdraftpointinput" data-search="isdraftpointinput function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>isDraftPointInput</h3></div><a class="permalink" href="#root-function-isdraftpointinput" aria-label="Link to isDraftPointInput"></a></header>
@@ -7956,6 +8172,12 @@
       <details class="symbol-declaration" data-symbol="root-type-kjarchitecturewallreference"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">agent-architecture-plan.d.ts</p>
     </article>
+<article class="api-symbol" id="root-interface-kjbasereviewpaneloptions" data-search="kjbasereviewpaneloptions interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>KJBaseReviewPanelOptions</h3></div><a class="permalink" href="#root-interface-kjbasereviewpaneloptions" aria-label="Link to KJBaseReviewPanelOptions"></a></header>
+      <div class="symbol-import"><code>import type { KJBaseReviewPanelOptions } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJBaseReviewPanelOptions } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-kjbasereviewpaneloptions"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">base-review-panel.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-interface-kjblockattributedefinitioninput" data-search="kjblockattributedefinitioninput interface @kanjieteam/kjdraw">
       <header><div><span class="kind">interface</span><h3>KJBlockAttributeDefinitionInput</h3></div><a class="permalink" href="#root-interface-kjblockattributedefinitioninput" aria-label="Link to KJBlockAttributeDefinitionInput"></a></header>
       <div class="symbol-import"><code>import type { KJBlockAttributeDefinitionInput } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJBlockAttributeDefinitionInput } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -8394,6 +8616,12 @@
       <details class="symbol-declaration" data-symbol="root-interface-kjcorewasminitializeoptions"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">geometry/wasm.d.ts</p>
     </article>
+<article class="api-symbol" id="root-class-kjcoreworkerdocumentsession" data-search="kjcoreworkerdocumentsession class @kanjieteam/kjdraw">
+      <header><div><span class="kind">class</span><h3>KJCoreWorkerDocumentSession</h3></div><a class="permalink" href="#root-class-kjcoreworkerdocumentsession" aria-label="Link to KJCoreWorkerDocumentSession"></a></header>
+      <div class="symbol-import"><code>import { KJCoreWorkerDocumentSession } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { KJCoreWorkerDocumentSession } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-class-kjcoreworkerdocumentsession"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">kernel/worker-document.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-interface-kjcreatecommandoptions" data-search="kjcreatecommandoptions interface @kanjieteam/kjdraw">
       <header><div><span class="kind">interface</span><h3>KJCreateCommandOptions</h3></div><a class="permalink" href="#root-interface-kjcreatecommandoptions" aria-label="Link to KJCreateCommandOptions"></a></header>
       <div class="symbol-import"><code>import type { KJCreateCommandOptions } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJCreateCommandOptions } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -8507,6 +8735,12 @@
       <div class="symbol-import"><code>import type { KJDesignRequirement } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJDesignRequirement } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="root-interface-kjdesignrequirement"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">design-relations.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-interface-kjdimensiondrive" data-search="kjdimensiondrive interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>KJDimensionDrive</h3></div><a class="permalink" href="#root-interface-kjdimensiondrive" aria-label="Link to KJDimensionDrive"></a></header>
+      <div class="symbol-import"><code>import type { KJDimensionDrive } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJDimensionDrive } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-kjdimensiondrive"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">dimension-drive.d.ts</p>
     </article>
 <article class="api-symbol" id="root-class-kjdocument" data-search="kjdocument class @kanjieteam/kjdraw">
       <header><div><span class="kind">class</span><h3>KJDocument</h3></div><a class="permalink" href="#root-class-kjdocument" aria-label="Link to KJDocument"></a></header>
@@ -9372,6 +9606,12 @@
       <details class="symbol-declaration" data-symbol="root-interface-kjentitybrowseroptions"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">entity-browser.d.ts</p>
     </article>
+<article class="api-symbol" id="root-interface-kjentitycopyoptions" data-search="kjentitycopyoptions interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>KJEntityCopyOptions</h3></div><a class="permalink" href="#root-interface-kjentitycopyoptions" aria-label="Link to KJEntityCopyOptions"></a></header>
+      <div class="symbol-import"><code>import type { KJEntityCopyOptions } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJEntityCopyOptions } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-kjentitycopyoptions"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">document.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-interface-kjentitygrip" data-search="kjentitygrip interface @kanjieteam/kjdraw">
       <header><div><span class="kind">interface</span><h3>KJEntityGrip</h3></div><a class="permalink" href="#root-interface-kjentitygrip" aria-label="Link to KJEntityGrip"></a></header>
       <div class="symbol-import"><code>import type { KJEntityGrip } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJEntityGrip } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -9479,6 +9719,30 @@
       <div class="symbol-import"><code>import { KJExtensionRegistry } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { KJExtensionRegistry } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="root-class-kjextensionregistry"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">extensions.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-interface-kjextrainput" data-search="kjextrainput interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>KJExtraInput</h3></div><a class="permalink" href="#root-interface-kjextrainput" aria-label="Link to KJExtraInput"></a></header>
+      <div class="symbol-import"><code>import type { KJExtraInput } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJExtraInput } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-kjextrainput"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">drafting-extras-geometry.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-interface-kjextrapreview" data-search="kjextrapreview interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>KJExtraPreview</h3></div><a class="permalink" href="#root-interface-kjextrapreview" aria-label="Link to KJExtraPreview"></a></header>
+      <div class="symbol-import"><code>import type { KJExtraPreview } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJExtraPreview } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-kjextrapreview"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">drafting-extras-edit.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-interface-kjextrasnaps" data-search="kjextrasnaps interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>KJExtraSnaps</h3></div><a class="permalink" href="#root-interface-kjextrasnaps" aria-label="Link to KJExtraSnaps"></a></header>
+      <div class="symbol-import"><code>import type { KJExtraSnaps } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJExtraSnaps } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-kjextrasnaps"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">drafting-extras-edit.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-interface-kjextraspec" data-search="kjextraspec interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>KJExtraSpec</h3></div><a class="permalink" href="#root-interface-kjextraspec" aria-label="Link to KJExtraSpec"></a></header>
+      <div class="symbol-import"><code>import type { KJExtraSpec } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJExtraSpec } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-kjextraspec"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">drafting-extras-geometry.d.ts</p>
     </article>
 <article class="api-symbol" id="root-interface-kjfileadapter" data-search="kjfileadapter interface @kanjieteam/kjdraw">
       <header><div><span class="kind">interface</span><h3>KJFileAdapter</h3></div><a class="permalink" href="#root-interface-kjfileadapter" aria-label="Link to KJFileAdapter"></a></header>
@@ -9803,6 +10067,12 @@
       <div class="symbol-import"><code>import type { KJFormatReadinessRequirement } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJFormatReadinessRequirement } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="root-interface-kjformatreadinessrequirement"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">capabilities.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-interface-kjformattoolsoptions" data-search="kjformattoolsoptions interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>KJFormatToolsOptions</h3></div><a class="permalink" href="#root-interface-kjformattoolsoptions" aria-label="Link to KJFormatToolsOptions"></a></header>
+      <div class="symbol-import"><code>import type { KJFormatToolsOptions } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJFormatToolsOptions } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-kjformattoolsoptions"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">format-tools.d.ts</p>
     </article>
 <article class="api-symbol" id="root-interface-kjgeologyborehole" data-search="kjgeologyborehole interface @kanjieteam/kjdraw">
       <header><div><span class="kind">interface</span><h3>KJGeologyBorehole</h3></div><a class="permalink" href="#root-interface-kjgeologyborehole" aria-label="Link to KJGeologyBorehole"></a></header>
@@ -10644,6 +10914,12 @@
       <details class="symbol-declaration" data-symbol="root-const-kjp-schema"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">project-package.d.ts</p>
     </article>
+<article class="api-symbol" id="root-interface-kjparameterpaneloptions" data-search="kjparameterpaneloptions interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>KJParameterPanelOptions</h3></div><a class="permalink" href="#root-interface-kjparameterpaneloptions" aria-label="Link to KJParameterPanelOptions"></a></header>
+      <div class="symbol-import"><code>import type { KJParameterPanelOptions } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJParameterPanelOptions } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-kjparameterpaneloptions"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">parameter-panel.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-interface-kjpbrowserfile" data-search="kjpbrowserfile interface @kanjieteam/kjdraw">
       <header><div><span class="kind">interface</span><h3>KjpBrowserFile</h3></div><a class="permalink" href="#root-interface-kjpbrowserfile" aria-label="Link to KjpBrowserFile"></a></header>
       <div class="symbol-import"><code>import type { KjpBrowserFile } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KjpBrowserFile } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -10896,11 +11172,77 @@
       <details class="symbol-declaration" data-symbol="root-type-kjplanarframeresult"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">planar-contours.d.ts</p>
     </article>
+<article class="api-symbol" id="root-type-kjplanarray" data-search="kjplanarray type @kanjieteam/kjdraw">
+      <header><div><span class="kind">type</span><h3>KJPlanArray</h3></div><a class="permalink" href="#root-type-kjplanarray" aria-label="Link to KJPlanArray"></a></header>
+      <div class="symbol-import"><code>import type { KJPlanArray } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJPlanArray } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-type-kjplanarray"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">plan-tools-constraints.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-interface-kjplanarreadbackreport" data-search="kjplanarreadbackreport interface @kanjieteam/kjdraw">
       <header><div><span class="kind">interface</span><h3>KJPlanarReadbackReport</h3></div><a class="permalink" href="#root-interface-kjplanarreadbackreport" aria-label="Link to KJPlanarReadbackReport"></a></header>
       <div class="symbol-import"><code>import type { KJPlanarReadbackReport } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJPlanarReadbackReport } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="root-interface-kjplanarreadbackreport"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">planar-contours.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-interface-kjplanconstraint" data-search="kjplanconstraint interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>KJPlanConstraint</h3></div><a class="permalink" href="#root-interface-kjplanconstraint" aria-label="Link to KJPlanConstraint"></a></header>
+      <div class="symbol-import"><code>import type { KJPlanConstraint } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJPlanConstraint } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-kjplanconstraint"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">plan-tools-solve.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-type-kjplanedit" data-search="kjplanedit type @kanjieteam/kjdraw">
+      <header><div><span class="kind">type</span><h3>KJPlanEdit</h3></div><a class="permalink" href="#root-type-kjplanedit" aria-label="Link to KJPlanEdit"></a></header>
+      <div class="symbol-import"><code>import type { KJPlanEdit } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJPlanEdit } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-type-kjplanedit"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">plan-tools-topology.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-interface-kjplanissue" data-search="kjplanissue interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>KJPlanIssue</h3></div><a class="permalink" href="#root-interface-kjplanissue" aria-label="Link to KJPlanIssue"></a></header>
+      <div class="symbol-import"><code>import type { KJPlanIssue } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJPlanIssue } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-kjplanissue"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">plan-tools-topology.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-interface-kjplanmodel" data-search="kjplanmodel interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>KJPlanModel</h3></div><a class="permalink" href="#root-interface-kjplanmodel" aria-label="Link to KJPlanModel"></a></header>
+      <div class="symbol-import"><code>import type { KJPlanModel } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJPlanModel } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-kjplanmodel"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">plan-tools-constraints.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-interface-kjplanpaneloptions" data-search="kjplanpaneloptions interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>KJPlanPanelOptions</h3></div><a class="permalink" href="#root-interface-kjplanpaneloptions" aria-label="Link to KJPlanPanelOptions"></a></header>
+      <div class="symbol-import"><code>import type { KJPlanPanelOptions } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJPlanPanelOptions } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-kjplanpaneloptions"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">plan-tools.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-type-kjplanpoint" data-search="kjplanpoint type @kanjieteam/kjdraw">
+      <header><div><span class="kind">type</span><h3>KJPlanPoint</h3></div><a class="permalink" href="#root-type-kjplanpoint" aria-label="Link to KJPlanPoint"></a></header>
+      <div class="symbol-import"><code>import type { KJPlanPoint } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJPlanPoint } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-type-kjplanpoint"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">plan-tools-topology.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-interface-kjplanpreview" data-search="kjplanpreview interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>KJPlanPreview</h3></div><a class="permalink" href="#root-interface-kjplanpreview" aria-label="Link to KJPlanPreview"></a></header>
+      <div class="symbol-import"><code>import type { KJPlanPreview } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJPlanPreview } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-kjplanpreview"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">plan-tools-topology.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-interface-kjplanroute" data-search="kjplanroute interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>KJPlanRoute</h3></div><a class="permalink" href="#root-interface-kjplanroute" aria-label="Link to KJPlanRoute"></a></header>
+      <div class="symbol-import"><code>import type { KJPlanRoute } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJPlanRoute } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-kjplanroute"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">plan-tools-topology.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-interface-kjplanscope" data-search="kjplanscope interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>KJPlanScope</h3></div><a class="permalink" href="#root-interface-kjplanscope" aria-label="Link to KJPlanScope"></a></header>
+      <div class="symbol-import"><code>import type { KJPlanScope } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJPlanScope } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-kjplanscope"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">plan-tools-topology.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-interface-kjplansolution" data-search="kjplansolution interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>KJPlanSolution</h3></div><a class="permalink" href="#root-interface-kjplansolution" aria-label="Link to KJPlanSolution"></a></header>
+      <div class="symbol-import"><code>import type { KJPlanSolution } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJPlanSolution } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-kjplansolution"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">plan-tools-solve.d.ts</p>
     </article>
 <article class="api-symbol" id="root-interface-kjplugincompatibility" data-search="kjplugincompatibility interface @kanjieteam/kjdraw">
       <header><div><span class="kind">interface</span><h3>KJPluginCompatibility</h3></div><a class="permalink" href="#root-interface-kjplugincompatibility" aria-label="Link to KJPluginCompatibility"></a></header>
@@ -11004,11 +11346,29 @@
       <details class="symbol-declaration" data-symbol="root-interface-kjpopenresult"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">project-package.d.ts</p>
     </article>
+<article class="api-symbol" id="root-interface-kjppackageplan" data-search="kjppackageplan interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>KjpPackagePlan</h3></div><a class="permalink" href="#root-interface-kjppackageplan" aria-label="Link to KjpPackagePlan"></a></header>
+      <div class="symbol-import"><code>import type { KjpPackagePlan } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KjpPackagePlan } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-kjppackageplan"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">project-package.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-interface-kjpprepareoptions" data-search="kjpprepareoptions interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>KjpPrepareOptions</h3></div><a class="permalink" href="#root-interface-kjpprepareoptions" aria-label="Link to KjpPrepareOptions"></a></header>
+      <div class="symbol-import"><code>import type { KjpPrepareOptions } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KjpPrepareOptions } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-kjpprepareoptions"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">project-package.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-interface-kjpreadlimits" data-search="kjpreadlimits interface @kanjieteam/kjdraw">
       <header><div><span class="kind">interface</span><h3>KjpReadLimits</h3></div><a class="permalink" href="#root-interface-kjpreadlimits" aria-label="Link to KjpReadLimits"></a></header>
       <div class="symbol-import"><code>import type { KjpReadLimits } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KjpReadLimits } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="root-interface-kjpreadlimits"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">project-package.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-interface-kjprogressivecopyoptions" data-search="kjprogressivecopyoptions interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>KJProgressiveCopyOptions</h3></div><a class="permalink" href="#root-interface-kjprogressivecopyoptions" aria-label="Link to KJProgressiveCopyOptions"></a></header>
+      <div class="symbol-import"><code>import type { KJProgressiveCopyOptions } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJProgressiveCopyOptions } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-kjprogressivecopyoptions"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">document.d.ts</p>
     </article>
 <article class="api-symbol" id="root-interface-kjprojectcommandrecord" data-search="kjprojectcommandrecord interface @kanjieteam/kjdraw">
       <header><div><span class="kind">interface</span><h3>KJProjectCommandRecord</h3></div><a class="permalink" href="#root-interface-kjprojectcommandrecord" aria-label="Link to KJProjectCommandRecord"></a></header>
@@ -11514,6 +11874,18 @@
       <details class="symbol-declaration" data-symbol="root-interface-kjvalidationresult"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">schema.d.ts</p>
     </article>
+<article class="api-symbol" id="root-interface-kjworkerbatchoptions" data-search="kjworkerbatchoptions interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>KJWorkerBatchOptions</h3></div><a class="permalink" href="#root-interface-kjworkerbatchoptions" aria-label="Link to KJWorkerBatchOptions"></a></header>
+      <div class="symbol-import"><code>import type { KJWorkerBatchOptions } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJWorkerBatchOptions } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-kjworkerbatchoptions"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">kernel/worker-document.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-interface-kjworkerdocumentoptions" data-search="kjworkerdocumentoptions interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>KJWorkerDocumentOptions</h3></div><a class="permalink" href="#root-interface-kjworkerdocumentoptions" aria-label="Link to KJWorkerDocumentOptions"></a></header>
+      <div class="symbol-import"><code>import type { KJWorkerDocumentOptions } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { KJWorkerDocumentOptions } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-kjworkerdocumentoptions"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">kernel/worker-document.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-const-length2" data-search="length2 const @kanjieteam/kjdraw">
       <header><div><span class="kind">const</span><h3>length2</h3></div><a class="permalink" href="#root-const-length2" aria-label="Link to length2"></a></header>
       <div class="symbol-import"><code>import { length2 } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { length2 } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -11568,6 +11940,12 @@
       <details class="symbol-declaration" data-symbol="root-function-liststandardentitytypes"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">standard-entities.d.ts</p>
     </article>
+<article class="api-symbol" id="root-function-locatenativedxfobjects" data-search="locatenativedxfobjects function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>locateNativeDxfObjects</h3></div><a class="permalink" href="#root-function-locatenativedxfobjects" aria-label="Link to locateNativeDxfObjects"></a></header>
+      <div class="symbol-import"><code>import { locateNativeDxfObjects } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { locateNativeDxfObjects } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-locatenativedxfobjects"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">native-dxf-compat.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-function-matchkjdrawbuiltincapability" data-search="matchkjdrawbuiltincapability function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>matchKJDrawBuiltinCapability</h3></div><a class="permalink" href="#root-function-matchkjdrawbuiltincapability" aria-label="Link to matchKJDrawBuiltinCapability"></a></header>
       <div class="symbol-import"><code>import { matchKJDrawBuiltinCapability } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { matchKJDrawBuiltinCapability } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -11579,6 +11957,12 @@
       <div class="symbol-import"><code>import { matrix3 } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { matrix3 } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="root-function-matrix3"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">geometry/matrix3.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-measureshxtext" data-search="measureshxtext function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>measureShxText</h3></div><a class="permalink" href="#root-function-measureshxtext" aria-label="Link to measureShxText"></a></header>
+      <div class="symbol-import"><code>import { measureShxText } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { measureShxText } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-measureshxtext"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">format-tools-shx.d.ts</p>
     </article>
 <article class="api-symbol" id="root-function-mergehatchpatterncatalogs" data-search="mergehatchpatterncatalogs function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>mergeHatchPatternCatalogs</h3></div><a class="permalink" href="#root-function-mergehatchpatterncatalogs" aria-label="Link to mergeHatchPatternCatalogs"></a></header>
@@ -11609,6 +11993,30 @@
       <div class="symbol-import"><code>import { multiply3 } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { multiply3 } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="root-function-multiply3"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">geometry/matrix3.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-interface-nativedxfobjectoptions" data-search="nativedxfobjectoptions interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>NativeDxfObjectOptions</h3></div><a class="permalink" href="#root-interface-nativedxfobjectoptions" aria-label="Link to NativeDxfObjectOptions"></a></header>
+      <div class="symbol-import"><code>import type { NativeDxfObjectOptions } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { NativeDxfObjectOptions } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-nativedxfobjectoptions"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">native-dxf-compat.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-interface-nativedxfobjects" data-search="nativedxfobjects interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>NativeDxfObjects</h3></div><a class="permalink" href="#root-interface-nativedxfobjects" aria-label="Link to NativeDxfObjects"></a></header>
+      <div class="symbol-import"><code>import type { NativeDxfObjects } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { NativeDxfObjects } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-nativedxfobjects"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">native-dxf-compat.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-interface-nativemultileadereraseplan" data-search="nativemultileadereraseplan interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>NativeMultiLeaderErasePlan</h3></div><a class="permalink" href="#root-interface-nativemultileadereraseplan" aria-label="Link to NativeMultiLeaderErasePlan"></a></header>
+      <div class="symbol-import"><code>import type { NativeMultiLeaderErasePlan } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { NativeMultiLeaderErasePlan } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-nativemultileadereraseplan"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">native-dxf-compat.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-nativemultileadereraseplans" data-search="nativemultileadereraseplans function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>nativeMultiLeaderErasePlans</h3></div><a class="permalink" href="#root-function-nativemultileadereraseplans" aria-label="Link to nativeMultiLeaderErasePlans"></a></header>
+      <div class="symbol-import"><code>import { nativeMultiLeaderErasePlans } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { nativeMultiLeaderErasePlans } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-nativemultileadereraseplans"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">native-dxf-compat.d.ts</p>
     </article>
 <article class="api-symbol" id="root-function-nearestpointonentity2" data-search="nearestpointonentity2 function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>nearestPointOnEntity2</h3></div><a class="permalink" href="#root-function-nearestpointonentity2" aria-label="Link to nearestPointOnEntity2"></a></header>
@@ -11676,6 +12084,18 @@
       <details class="symbol-declaration" data-symbol="root-function-offsetentitypayload"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">editing.d.ts</p>
     </article>
+<article class="api-symbol" id="root-function-openbasereviewpanel" data-search="openbasereviewpanel function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>openBaseReviewPanel</h3></div><a class="permalink" href="#root-function-openbasereviewpanel" aria-label="Link to openBaseReviewPanel"></a></header>
+      <div class="symbol-import"><code>import { openBaseReviewPanel } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { openBaseReviewPanel } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-openbasereviewpanel"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">base-review-panel.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-opendraftingextras" data-search="opendraftingextras function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>openDraftingExtras</h3></div><a class="permalink" href="#root-function-opendraftingextras" aria-label="Link to openDraftingExtras"></a></header>
+      <div class="symbol-import"><code>import { openDraftingExtras } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { openDraftingExtras } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-opendraftingextras"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">drafting-extras.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-function-opendrawinginspection" data-search="opendrawinginspection function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>openDrawingInspection</h3></div><a class="permalink" href="#root-function-opendrawinginspection" aria-label="Link to openDrawingInspection"></a></header>
       <div class="symbol-import"><code>import { openDrawingInspection } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { openDrawingInspection } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -11693,6 +12113,12 @@
       <div class="symbol-import"><code>import { openDrawingPrintWindow } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { openDrawingPrintWindow } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="root-function-opendrawingprintwindow"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">print-export.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-openformattools" data-search="openformattools function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>openFormatTools</h3></div><a class="permalink" href="#root-function-openformattools" aria-label="Link to openFormatTools"></a></header>
+      <div class="symbol-import"><code>import { openFormatTools } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { openFormatTools } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-openformattools"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">format-tools.d.ts</p>
     </article>
 <article class="api-symbol" id="root-function-openkjcoredocumentbatches" data-search="openkjcoredocumentbatches function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>openKJCoreDocumentBatches</h3></div><a class="permalink" href="#root-function-openkjcoredocumentbatches" aria-label="Link to openKJCoreDocumentBatches"></a></header>
@@ -11717,6 +12143,18 @@
       <div class="symbol-import"><code>import { openKjpPackage } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { openKjpPackage } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="root-function-openkjppackage"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">project-package.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-openparameterpanel" data-search="openparameterpanel function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>openParameterPanel</h3></div><a class="permalink" href="#root-function-openparameterpanel" aria-label="Link to openParameterPanel"></a></header>
+      <div class="symbol-import"><code>import { openParameterPanel } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { openParameterPanel } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-openparameterpanel"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">parameter-panel.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-openplantoolspanel" data-search="openplantoolspanel function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>openPlanToolsPanel</h3></div><a class="permalink" href="#root-function-openplantoolspanel" aria-label="Link to openPlanToolsPanel"></a></header>
+      <div class="symbol-import"><code>import { openPlanToolsPanel } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { openPlanToolsPanel } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-openplantoolspanel"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">plan-tools.d.ts</p>
     </article>
 <article class="api-symbol" id="root-type-orientation" data-search="orientation type @kanjieteam/kjdraw">
       <header><div><span class="kind">type</span><h3>Orientation</h3></div><a class="permalink" href="#root-type-orientation" aria-label="Link to Orientation"></a></header>
@@ -11778,6 +12216,12 @@
       <details class="symbol-declaration" data-symbol="root-function-plandrawingrepairs"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">drawing-review.d.ts</p>
     </article>
+<article class="api-symbol" id="root-function-plantextconversion" data-search="plantextconversion function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>planTextConversion</h3></div><a class="permalink" href="#root-function-plantextconversion" aria-label="Link to planTextConversion"></a></header>
+      <div class="symbol-import"><code>import { planTextConversion } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { planTextConversion } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-plantextconversion"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">format-tools-text.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-type-plateoperation" data-search="plateoperation type @kanjieteam/kjdraw">
       <header><div><span class="kind">type</span><h3>PlateOperation</h3></div><a class="permalink" href="#root-type-plateoperation" aria-label="Link to PlateOperation"></a></header>
       <div class="symbol-import"><code>import type { PlateOperation } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { PlateOperation } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -11789,6 +12233,12 @@
       <div class="symbol-import"><code>import type { PlateState } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { PlateState } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="root-interface-platestate"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">engineering.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-plotwindows" data-search="plotwindows function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>plotWindows</h3></div><a class="permalink" href="#root-function-plotwindows" aria-label="Link to plotWindows"></a></header>
+      <div class="symbol-import"><code>import { plotWindows } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { plotWindows } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-plotwindows"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">delivery.d.ts</p>
     </article>
 <article class="api-symbol" id="root-type-point2" data-search="point2 type @kanjieteam/kjdraw">
       <header><div><span class="kind">type</span><h3>Point2</h3></div><a class="permalink" href="#root-type-point2" aria-label="Link to Point2"></a></header>
@@ -11838,11 +12288,23 @@
       <details class="symbol-declaration" data-symbol="root-type-polylinevertex"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">geometry/measure.d.ts</p>
     </article>
+<article class="api-symbol" id="root-function-precisioncandidates" data-search="precisioncandidates function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>precisionCandidates</h3></div><a class="permalink" href="#root-function-precisioncandidates" aria-label="Link to precisionCandidates"></a></header>
+      <div class="symbol-import"><code>import { precisionCandidates } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { precisionCandidates } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-precisioncandidates"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">drafting-extras-geometry.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-function-preparegeologydrawingrevision" data-search="preparegeologydrawingrevision function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>prepareGeologyDrawingRevision</h3></div><a class="permalink" href="#root-function-preparegeologydrawingrevision" aria-label="Link to prepareGeologyDrawingRevision"></a></header>
       <div class="symbol-import"><code>import { prepareGeologyDrawingRevision } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { prepareGeologyDrawingRevision } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="root-function-preparegeologydrawingrevision"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">geology-drawing-update.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-preparekjppackage" data-search="preparekjppackage function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>prepareKjpPackage</h3></div><a class="permalink" href="#root-function-preparekjppackage" aria-label="Link to prepareKjpPackage"></a></header>
+      <div class="symbol-import"><code>import { prepareKjpPackage } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { prepareKjpPackage } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-preparekjppackage"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">project-package.d.ts</p>
     </article>
 <article class="api-symbol" id="root-function-preparesnapindex" data-search="preparesnapindex function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>prepareSnapIndex</h3></div><a class="permalink" href="#root-function-preparesnapindex" aria-label="Link to prepareSnapIndex"></a></header>
@@ -11868,6 +12330,12 @@
       <details class="symbol-declaration" data-symbol="root-function-previewalgebraicregion"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">planar-contours.d.ts</p>
     </article>
+<article class="api-symbol" id="root-function-previewdraftingextra" data-search="previewdraftingextra function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>previewDraftingExtra</h3></div><a class="permalink" href="#root-function-previewdraftingextra" aria-label="Link to previewDraftingExtra"></a></header>
+      <div class="symbol-import"><code>import { previewDraftingExtra } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { previewDraftingExtra } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-previewdraftingextra"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">drafting-extras-edit.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-function-previewdxftextpatch" data-search="previewdxftextpatch function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>previewDXFTextPatch</h3></div><a class="permalink" href="#root-function-previewdxftextpatch" aria-label="Link to previewDXFTextPatch"></a></header>
       <div class="symbol-import"><code>import { previewDXFTextPatch } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { previewDXFTextPatch } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -11891,6 +12359,12 @@
       <div class="symbol-import"><code>import { previewPlanarContourEdit } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { previewPlanarContourEdit } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="root-function-previewplanarcontouredit"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">planar-contours.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-previewplanedit" data-search="previewplanedit function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>previewPlanEdit</h3></div><a class="permalink" href="#root-function-previewplanedit" aria-label="Link to previewPlanEdit"></a></header>
+      <div class="symbol-import"><code>import { previewPlanEdit } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { previewPlanEdit } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-previewplanedit"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">plan-tools-topology.d.ts</p>
     </article>
 <article class="api-symbol" id="root-function-projectparameter2" data-search="projectparameter2 function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>projectParameter2</h3></div><a class="permalink" href="#root-function-projectparameter2" aria-label="Link to projectParameter2"></a></header>
@@ -11922,6 +12396,12 @@
       <details class="symbol-declaration" data-symbol="root-function-readgeologydrawingrecipe"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">geology-drawing-update.d.ts</p>
     </article>
+<article class="api-symbol" id="root-function-readhpgl" data-search="readhpgl function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>readHPGL</h3></div><a class="permalink" href="#root-function-readhpgl" aria-label="Link to readHPGL"></a></header>
+      <div class="symbol-import"><code>import { readHPGL } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { readHPGL } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-readhpgl"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">format-tools-hpgl.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-type-readonlydeep" data-search="readonlydeep type @kanjieteam/kjdraw">
       <header><div><span class="kind">type</span><h3>ReadonlyDeep</h3></div><a class="permalink" href="#root-type-readonlydeep" aria-label="Link to ReadonlyDeep"></a></header>
       <div class="symbol-import"><code>import type { ReadonlyDeep } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { ReadonlyDeep } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -11933,6 +12413,12 @@
       <div class="symbol-import"><code>import { readPlanarContourFrame } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { readPlanarContourFrame } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="root-function-readplanarcontourframe"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">planar-contours.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-readplanmodel" data-search="readplanmodel function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>readPlanModel</h3></div><a class="permalink" href="#root-function-readplanmodel" aria-label="Link to readPlanModel"></a></header>
+      <div class="symbol-import"><code>import { readPlanModel } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { readPlanModel } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-readplanmodel"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">plan-tools-constraints.d.ts</p>
     </article>
 <article class="api-symbol" id="root-function-readplate" data-search="readplate function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>readPlate</h3></div><a class="permalink" href="#root-function-readplate" aria-label="Link to readPlate"></a></header>
@@ -12000,6 +12486,18 @@
       <details class="symbol-declaration" data-symbol="root-function-registerplateagent"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">agent-plate.d.ts</p>
     </article>
+<article class="api-symbol" id="root-function-registershxfont" data-search="registershxfont function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>registerShxFont</h3></div><a class="permalink" href="#root-function-registershxfont" aria-label="Link to registerShxFont"></a></header>
+      <div class="symbol-import"><code>import { registerShxFont } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { registerShxFont } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-registershxfont"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">format-tools-shx.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-registerspurgearplugin" data-search="registerspurgearplugin function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>registerSpurGearPlugin</h3></div><a class="permalink" href="#root-function-registerspurgearplugin" aria-label="Link to registerSpurGearPlugin"></a></header>
+      <div class="symbol-import"><code>import { registerSpurGearPlugin } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { registerSpurGearPlugin } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-registerspurgearplugin"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">drafting-extras-geometry.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-function-renderdrawingdiff" data-search="renderdrawingdiff function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>renderDrawingDiff</h3></div><a class="permalink" href="#root-function-renderdrawingdiff" aria-label="Link to renderDrawingDiff"></a></header>
       <div class="symbol-import"><code>import { renderDrawingDiff } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { renderDrawingDiff } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -12029,6 +12527,24 @@
       <div class="symbol-import"><code>import { resolvePolylineEditLocation } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { resolvePolylineEditLocation } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="root-function-resolvepolylineeditlocation"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">editing.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-reviewbaserevision" data-search="reviewbaserevision function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>reviewBaseRevision</h3></div><a class="permalink" href="#root-function-reviewbaserevision" aria-label="Link to reviewBaseRevision"></a></header>
+      <div class="symbol-import"><code>import { reviewBaseRevision } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { reviewBaseRevision } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-reviewbaserevision"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">base-review.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-interface-revisioncloudarea" data-search="revisioncloudarea interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>RevisionCloudArea</h3></div><a class="permalink" href="#root-interface-revisioncloudarea" aria-label="Link to RevisionCloudArea"></a></header>
+      <div class="symbol-import"><code>import type { RevisionCloudArea } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { RevisionCloudArea } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-revisioncloudarea"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">base-review.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-revisioncloudareas" data-search="revisioncloudareas function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>revisionCloudAreas</h3></div><a class="permalink" href="#root-function-revisioncloudareas" aria-label="Link to revisionCloudAreas"></a></header>
+      <div class="symbol-import"><code>import { revisionCloudAreas } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { revisionCloudAreas } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-revisioncloudareas"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">base-review.d.ts</p>
     </article>
 <article class="api-symbol" id="root-function-rotation3" data-search="rotation3 function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>rotation3</h3></div><a class="permalink" href="#root-function-rotation3" aria-label="Link to rotation3"></a></header>
@@ -12096,6 +12612,30 @@
       <details class="symbol-declaration" data-symbol="root-function-selectentitiesinbox"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">selection-geometry.d.ts</p>
     </article>
+<article class="api-symbol" id="root-function-setdraftingsnaps" data-search="setdraftingsnaps function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>setDraftingSnaps</h3></div><a class="permalink" href="#root-function-setdraftingsnaps" aria-label="Link to setDraftingSnaps"></a></header>
+      <div class="symbol-import"><code>import { setDraftingSnaps } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { setDraftingSnaps } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-setdraftingsnaps"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">drafting-extras-edit.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-setplanarray" data-search="setplanarray function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>setPlanArray</h3></div><a class="permalink" href="#root-function-setplanarray" aria-label="Link to setPlanArray"></a></header>
+      <div class="symbol-import"><code>import { setPlanArray } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { setPlanArray } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-setplanarray"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">plan-tools-constraints.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-setplanconstraints" data-search="setplanconstraints function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>setPlanConstraints</h3></div><a class="permalink" href="#root-function-setplanconstraints" aria-label="Link to setPlanConstraints"></a></header>
+      <div class="symbol-import"><code>import { setPlanConstraints } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { setPlanConstraints } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-setplanconstraints"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">plan-tools-constraints.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-shxtextpaths" data-search="shxtextpaths function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>shxTextPaths</h3></div><a class="permalink" href="#root-function-shxtextpaths" aria-label="Link to shxTextPaths"></a></header>
+      <div class="symbol-import"><code>import { shxTextPaths } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { shxTextPaths } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-shxtextpaths"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">format-tools-shx.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-function-signedangle2" data-search="signedangle2 function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>signedAngle2</h3></div><a class="permalink" href="#root-function-signedangle2" aria-label="Link to signedAngle2"></a></header>
       <div class="symbol-import"><code>import { signedAngle2 } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { signedAngle2 } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -12113,6 +12653,12 @@
       <div class="symbol-import"><code>import { SNAPSHOT_SCHEMA } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { SNAPSHOT_SCHEMA } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="root-export-snapshot-schema"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">project-session.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-solveplanconstraints" data-search="solveplanconstraints function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>solvePlanConstraints</h3></div><a class="permalink" href="#root-function-solveplanconstraints" aria-label="Link to solvePlanConstraints"></a></header>
+      <div class="symbol-import"><code>import { solvePlanConstraints } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { solvePlanConstraints } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-solveplanconstraints"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">plan-tools-solve.d.ts</p>
     </article>
 <article class="api-symbol" id="root-interface-splinebackendoptions" data-search="splinebackendoptions interface @kanjieteam/kjdraw">
       <header><div><span class="kind">interface</span><h3>SplineBackendOptions</h3></div><a class="permalink" href="#root-interface-splinebackendoptions" aria-label="Link to SplineBackendOptions"></a></header>
@@ -12144,6 +12690,12 @@
       <details class="symbol-declaration" data-symbol="root-function-splinepoint2"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">geometry/curves.d.ts</p>
     </article>
+<article class="api-symbol" id="root-function-splittext" data-search="splittext function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>splitText</h3></div><a class="permalink" href="#root-function-splittext" aria-label="Link to splitText"></a></header>
+      <div class="symbol-import"><code>import { splitText } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { splitText } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-splittext"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">format-tools-text.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-function-stablehash" data-search="stablehash function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>stableHash</h3></div><a class="permalink" href="#root-function-stablehash" aria-label="Link to stableHash"></a></header>
       <div class="symbol-import"><code>import { stableHash } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { stableHash } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -12174,11 +12726,53 @@
       <details class="symbol-declaration" data-symbol="root-function-summarizedocument"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">roundtrip.d.ts</p>
     </article>
+<article class="api-symbol" id="root-interface-surveypair" data-search="surveypair interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>SurveyPair</h3></div><a class="permalink" href="#root-interface-surveypair" aria-label="Link to SurveyPair"></a></header>
+      <div class="symbol-import"><code>import type { SurveyPair } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { SurveyPair } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-surveypair"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">delivery.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-syncplantools" data-search="syncplantools function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>syncPlanTools</h3></div><a class="permalink" href="#root-function-syncplantools" aria-label="Link to syncPlanTools"></a></header>
+      <div class="symbol-import"><code>import { syncPlanTools } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { syncPlanTools } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-syncplantools"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">plan-tools-constraints.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-tiledrawing" data-search="tiledrawing function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>tileDrawing</h3></div><a class="permalink" href="#root-function-tiledrawing" aria-label="Link to tileDrawing"></a></header>
+      <div class="symbol-import"><code>import { tileDrawing } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { tileDrawing } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-tiledrawing"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">delivery.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-interface-tileoptions" data-search="tileoptions interface @kanjieteam/kjdraw">
+      <header><div><span class="kind">interface</span><h3>TileOptions</h3></div><a class="permalink" href="#root-interface-tileoptions" aria-label="Link to TileOptions"></a></header>
+      <div class="symbol-import"><code>import type { TileOptions } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import type { TileOptions } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-interface-tileoptions"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">delivery.d.ts</p>
+    </article>
 <article class="api-symbol" id="root-function-tohexhandle" data-search="tohexhandle function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>toHexHandle</h3></div><a class="permalink" href="#root-function-tohexhandle" aria-label="Link to toHexHandle"></a></header>
       <div class="symbol-import"><code>import { toHexHandle } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { toHexHandle } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="root-function-tohexhandle"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">utils.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-tracedraftingchain" data-search="tracedraftingchain function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>traceDraftingChain</h3></div><a class="permalink" href="#root-function-tracedraftingchain" aria-label="Link to traceDraftingChain"></a></header>
+      <div class="symbol-import"><code>import { traceDraftingChain } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { traceDraftingChain } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-tracedraftingchain"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">drafting-extras-edit.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-traceplanpaths" data-search="traceplanpaths function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>tracePlanPaths</h3></div><a class="permalink" href="#root-function-traceplanpaths" aria-label="Link to tracePlanPaths"></a></header>
+      <div class="symbol-import"><code>import { tracePlanPaths } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { tracePlanPaths } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-traceplanpaths"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">plan-tools-topology.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-transferreviewnotes" data-search="transferreviewnotes function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>transferReviewNotes</h3></div><a class="permalink" href="#root-function-transferreviewnotes" aria-label="Link to transferReviewNotes"></a></header>
+      <div class="symbol-import"><code>import { transferReviewNotes } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { transferReviewNotes } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-transferreviewnotes"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">base-review.d.ts</p>
     </article>
 <article class="api-symbol" id="root-type-transformedpoint" data-search="transformedpoint type @kanjieteam/kjdraw">
       <header><div><span class="kind">type</span><h3>TransformedPoint</h3></div><a class="permalink" href="#root-type-transformedpoint" aria-label="Link to TransformedPoint"></a></header>
@@ -12239,6 +12833,12 @@
       <div class="symbol-import"><code>import { unregisterGeometryBackend } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { unregisterGeometryBackend } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="root-function-unregistergeometrybackend"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">geometry/backend.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-unregistershxfont" data-search="unregistershxfont function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>unregisterShxFont</h3></div><a class="permalink" href="#root-function-unregistershxfont" aria-label="Link to unregisterShxFont"></a></header>
+      <div class="symbol-import"><code>import { unregisterShxFont } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { unregisterShxFont } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-unregistershxfont"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">format-tools-shx.d.ts</p>
     </article>
 <article class="api-symbol" id="root-function-updatedesignrelations" data-search="updatedesignrelations function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>updateDesignRelations</h3></div><a class="permalink" href="#root-function-updatedesignrelations" aria-label="Link to updateDesignRelations"></a></header>
@@ -12323,6 +12923,12 @@
       <div class="symbol-import"><code>import { vec2 } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { vec2 } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="root-function-vec2"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">geometry/vector2.d.ts</p>
+    </article>
+<article class="api-symbol" id="root-function-vectorizetext" data-search="vectorizetext function @kanjieteam/kjdraw">
+      <header><div><span class="kind">function</span><h3>vectorizeText</h3></div><a class="permalink" href="#root-function-vectorizetext" aria-label="Link to vectorizeText"></a></header>
+      <div class="symbol-import"><code>import { vectorizeText } from &#39;@kanjieteam/kjdraw&#39;</code><button type="button" data-copy-import="import { vectorizeText } from &#39;@kanjieteam/kjdraw&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="root-function-vectorizetext"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">format-tools-text.d.ts</p>
     </article>
 <article class="api-symbol" id="root-function-verifydrawingdxf" data-search="verifydrawingdxf function @kanjieteam/kjdraw">
       <header><div><span class="kind">function</span><h3>verifyDrawingDXF</h3></div><a class="permalink" href="#root-function-verifydrawingdxf" aria-label="Link to verifyDrawingDXF"></a></header>
@@ -12640,6 +13246,18 @@
       <header><div><span class="kind">interface</span><h3>KJDocumentTransactionOptions</h3></div><a class="permalink" href="#document-interface-kjdocumenttransactionoptions" aria-label="Link to KJDocumentTransactionOptions"></a></header>
       <div class="symbol-import"><code>import type { KJDocumentTransactionOptions } from &#39;@kanjieteam/kjdraw/document&#39;</code><button type="button" data-copy-import="import type { KJDocumentTransactionOptions } from &#39;@kanjieteam/kjdraw/document&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="document-interface-kjdocumenttransactionoptions"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">document.d.ts</p>
+    </article>
+<article class="api-symbol" id="document-interface-kjentitycopyoptions" data-search="kjentitycopyoptions interface @kanjieteam/kjdraw/document">
+      <header><div><span class="kind">interface</span><h3>KJEntityCopyOptions</h3></div><a class="permalink" href="#document-interface-kjentitycopyoptions" aria-label="Link to KJEntityCopyOptions"></a></header>
+      <div class="symbol-import"><code>import type { KJEntityCopyOptions } from &#39;@kanjieteam/kjdraw/document&#39;</code><button type="button" data-copy-import="import type { KJEntityCopyOptions } from &#39;@kanjieteam/kjdraw/document&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="document-interface-kjentitycopyoptions"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">document.d.ts</p>
+    </article>
+<article class="api-symbol" id="document-interface-kjprogressivecopyoptions" data-search="kjprogressivecopyoptions interface @kanjieteam/kjdraw/document">
+      <header><div><span class="kind">interface</span><h3>KJProgressiveCopyOptions</h3></div><a class="permalink" href="#document-interface-kjprogressivecopyoptions" aria-label="Link to KJProgressiveCopyOptions"></a></header>
+      <div class="symbol-import"><code>import type { KJProgressiveCopyOptions } from &#39;@kanjieteam/kjdraw/document&#39;</code><button type="button" data-copy-import="import type { KJProgressiveCopyOptions } from &#39;@kanjieteam/kjdraw/document&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="document-interface-kjprogressivecopyoptions"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">document.d.ts</p>
     </article>
   </div>
@@ -14478,6 +15096,18 @@
       <details class="symbol-declaration" data-symbol="project-package-interface-kjpopenresult"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">project-package.d.ts</p>
     </article>
+<article class="api-symbol" id="project-package-interface-kjppackageplan" data-search="kjppackageplan interface @kanjieteam/kjdraw/project-package">
+      <header><div><span class="kind">interface</span><h3>KjpPackagePlan</h3></div><a class="permalink" href="#project-package-interface-kjppackageplan" aria-label="Link to KjpPackagePlan"></a></header>
+      <div class="symbol-import"><code>import type { KjpPackagePlan } from &#39;@kanjieteam/kjdraw/project-package&#39;</code><button type="button" data-copy-import="import type { KjpPackagePlan } from &#39;@kanjieteam/kjdraw/project-package&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="project-package-interface-kjppackageplan"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">project-package.d.ts</p>
+    </article>
+<article class="api-symbol" id="project-package-interface-kjpprepareoptions" data-search="kjpprepareoptions interface @kanjieteam/kjdraw/project-package">
+      <header><div><span class="kind">interface</span><h3>KjpPrepareOptions</h3></div><a class="permalink" href="#project-package-interface-kjpprepareoptions" aria-label="Link to KjpPrepareOptions"></a></header>
+      <div class="symbol-import"><code>import type { KjpPrepareOptions } from &#39;@kanjieteam/kjdraw/project-package&#39;</code><button type="button" data-copy-import="import type { KjpPrepareOptions } from &#39;@kanjieteam/kjdraw/project-package&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="project-package-interface-kjpprepareoptions"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">project-package.d.ts</p>
+    </article>
 <article class="api-symbol" id="project-package-interface-kjpreadlimits" data-search="kjpreadlimits interface @kanjieteam/kjdraw/project-package">
       <header><div><span class="kind">interface</span><h3>KjpReadLimits</h3></div><a class="permalink" href="#project-package-interface-kjpreadlimits" aria-label="Link to KjpReadLimits"></a></header>
       <div class="symbol-import"><code>import type { KjpReadLimits } from &#39;@kanjieteam/kjdraw/project-package&#39;</code><button type="button" data-copy-import="import type { KjpReadLimits } from &#39;@kanjieteam/kjdraw/project-package&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
@@ -14494,6 +15124,12 @@
       <header><div><span class="kind">function</span><h3>openKjpPackage</h3></div><a class="permalink" href="#project-package-function-openkjppackage" aria-label="Link to openKjpPackage"></a></header>
       <div class="symbol-import"><code>import { openKjpPackage } from &#39;@kanjieteam/kjdraw/project-package&#39;</code><button type="button" data-copy-import="import { openKjpPackage } from &#39;@kanjieteam/kjdraw/project-package&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
       <details class="symbol-declaration" data-symbol="project-package-function-openkjppackage"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
+      <p class="source-path">project-package.d.ts</p>
+    </article>
+<article class="api-symbol" id="project-package-function-preparekjppackage" data-search="preparekjppackage function @kanjieteam/kjdraw/project-package">
+      <header><div><span class="kind">function</span><h3>prepareKjpPackage</h3></div><a class="permalink" href="#project-package-function-preparekjppackage" aria-label="Link to prepareKjpPackage"></a></header>
+      <div class="symbol-import"><code>import { prepareKjpPackage } from &#39;@kanjieteam/kjdraw/project-package&#39;</code><button type="button" data-copy-import="import { prepareKjpPackage } from &#39;@kanjieteam/kjdraw/project-package&#39;"><span class="lang-en">Copy import</span><span class="lang-zh">复制导入</span></button></div>
+      <details class="symbol-declaration" data-symbol="project-package-function-preparekjppackage"><summary><span class="lang-en">Type declaration</span><span class="lang-zh">类型声明</span></summary></details>
       <p class="source-path">project-package.d.ts</p>
     </article>
   </div>

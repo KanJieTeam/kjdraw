@@ -3,6 +3,7 @@ import type { KJAgentPlanRecord, KJAgentPlanRegistryOptions } from './agent-plan
 import { buildSDKCapabilityManifest } from './capabilities.js';
 import { KJCommandRegistry } from './commands.js';
 import type { KJCommandArguments, KJCommandDefinition, KJRegisteredCommand } from './commands.js';
+import type { KJCoreWorkerDocumentSession } from './kernel/worker-document.js';
 import { KJDocument } from './document.js';
 import type { KJCoreDocumentAuthority, KJCoreDocumentBatches } from './kernel/wasm-document.js';
 import type { KJDocumentAuthority, KJDocumentConstructorOptions } from './document.js';
@@ -159,6 +160,14 @@ export declare class KJDrawSDK {
     get activeDocument(): KJDocument | null;
     get activeSelection(): KJSelectionSet | null;
     getSelectionManager(documentId?: string | null): KJSelectionManager | null;
+    /** Bind only after the worker's readback agrees with the attached revision.
+     * The batch variant sends JSON page strings on demand, never live records. */
+    bindDeferredDocumentAuthorityAsync(documentId: string, open: (source: string) => Promise<KJCoreWorkerDocumentSession>, options?: {
+        objectBatches?: false;
+    }): Promise<KJDocument>;
+    bindDeferredDocumentAuthorityAsync(documentId: string, open: (source: KJCoreDocumentBatches) => Promise<KJCoreWorkerDocumentSession>, options: {
+        objectBatches: true;
+    }): Promise<KJDocument>;
     setDocumentAuthority(authority: KJDocumentAuthorityProvider): KJDocumentAuthorityProvider;
     setSolidAuthority(authority: Readonly<KJCoreSolidBackend>): Readonly<KJCoreSolidBackend>;
     setActiveDocument(inputId: string): KJDocument;

@@ -1,8 +1,8 @@
 {
   "schema": "com.kanjie.kjdraw.api-search-index@1",
   "package": "@kanjieteam/kjdraw",
-  "version": "1.3.0",
-  "sourceDigest": "sha256:faf2a03cc42b67cb2b9d19c6fad31a460c82b6edac18a4d1fdb2030edc614c14",
+  "version": "1.3.1",
+  "sourceDigest": "sha256:83ed487ebb31e2f1d46ada8c372d40dfe1382606d05a9f447973efdd2f7cd703",
   "entries": [
     {
       "name": "KJPlanarBoundary",
@@ -2629,6 +2629,14 @@
       "summary": "export declare function createEmptyDocumentState(options?: KJDocumentOptions): KJDocumentState;"
     },
     {
+      "name": "createEntityBatch",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/core",
+      "href": "./api/reference/#core-function-createentitybatch",
+      "anchor": "core-function-createentitybatch",
+      "summary": "export declare function createEntityBatch({ document, transaction }: Pick<KJCommandContext, 'document' | 'transaction'>, args?: KJCommandArguments): KJObjectRecord[];"
+    },
+    {
       "name": "createId",
       "kind": "function",
       "module": "@kanjieteam/kjdraw/core",
@@ -3442,7 +3450,7 @@
       "module": "@kanjieteam/kjdraw/core",
       "href": "./api/reference/#core-interface-kjcommandarguments",
       "anchor": "core-interface-kjcommandarguments",
-      "summary": "export interface KJCommandArguments extends Record<string, unknown> { targetHistoryId?: string; resources?: KJEntityBatchResources; layout?: KJEntityBatchLayout; systemVariables?: { readonly PDMODE?: number; readonly PDS"
+      "summary": "export interface KJCommandArguments extends Record<string, unknown> { replaceIds?: readonly string[]; targetHistoryId?: string; resources?: KJEntityBatchResources; layout?: KJEntityBatchLayout; systemVariables?: { readon"
     },
     {
       "name": "KJCommandBeforeExecuteEvent",
@@ -3698,7 +3706,7 @@
       "module": "@kanjieteam/kjdraw/core",
       "href": "./api/reference/#core-interface-kjcoredocumentbatchstream",
       "anchor": "core-interface-kjcoredocumentbatchstream",
-      "summary": "export interface KJCoreDocumentBatchStream extends Omit<KJCoreDocumentBatches, 'batches'> { batches: Iterable<KJCoreDocumentInput> | AsyncIterable<KJCoreDocumentInput>; }"
+      "summary": "export interface KJCoreDocumentBatchStream extends Omit<KJCoreDocumentBatches, 'batches'> { batches: Iterable<WorkerPage> | AsyncIterable<WorkerPage>; }"
     },
     {
       "name": "KJCoreDocumentExports",
@@ -4210,7 +4218,7 @@
       "module": "@kanjieteam/kjdraw/core",
       "href": "./api/reference/#core-const-kjdraw-version",
       "anchor": "core-const-kjdraw-version",
-      "summary": "export declare const KJDRAW_VERSION: '1.3.0';"
+      "summary": "export declare const KJDRAW_VERSION: '1.3.1';"
     },
     {
       "name": "KJDrawError",
@@ -4411,6 +4419,14 @@
       "href": "./api/reference/#core-interface-kjentitybatchspec",
       "anchor": "core-interface-kjentitybatchspec",
       "summary": "export interface KJEntityBatchSpec extends Record<string, unknown> { type?: string; payload?: KJObjectPayload; options?: KJObjectSpec; attributeSequence?: KJEntityBatchAttributeSequence; layerName?: string; layer?: { col"
+    },
+    {
+      "name": "KJEntityCopyOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw/core",
+      "href": "./api/reference/#core-interface-kjentitycopyoptions",
+      "anchor": "core-interface-kjentitycopyoptions",
+      "summary": "export interface KJEntityCopyOptions extends Omit<KJDocumentQuery, 'kind'> { /** Exclude top-level payload fields before allocating the detached copy. */ omitPayloadFields?: readonly string[]; }"
     },
     {
       "name": "KJEntityGrip",
@@ -4970,7 +4986,7 @@
       "module": "@kanjieteam/kjdraw/core",
       "href": "./api/reference/#core-type-kjpdrawingsource",
       "anchor": "core-type-kjpdrawingsource",
-      "summary": "export type KjpDrawingSource = KJDocument | Parameters<typeof KJDocument.open>[0];"
+      "summary": "export type KjpDrawingSource = KJDocument | ArrayBuffer | ArrayBufferView | Parameters<typeof KJDocument.open>[0];"
     },
     {
       "name": "KjpEntryInput",
@@ -5133,12 +5149,36 @@
       "summary": "export interface KjpOpenResult { manifest: KjpManifest; drawings: Map<string, KJDocument>; activeDocument: KJDocument; commands: unknown[]; entries: Map<string, Uint8Array>; }"
     },
     {
+      "name": "KjpPackagePlan",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw/core",
+      "href": "./api/reference/#core-interface-kjppackageplan",
+      "anchor": "core-interface-kjppackageplan",
+      "summary": "export interface KjpPackagePlan { readonly byteLength: number; readonly manifest: KjpManifest; chunks(): AsyncIterable<Uint8Array>; }"
+    },
+    {
+      "name": "KjpPrepareOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw/core",
+      "href": "./api/reference/#core-interface-kjpprepareoptions",
+      "anchor": "core-interface-kjpprepareoptions",
+      "summary": "export interface KjpPrepareOptions { signal?: AbortSignal; /** Persist the KJD as metadata with its empty objects map populated by the ordered batches. */ stageDrawing?: (source: { metadata: string; batches: Iterable<str"
+    },
+    {
       "name": "KjpReadLimits",
       "kind": "interface",
       "module": "@kanjieteam/kjdraw/core",
       "href": "./api/reference/#core-interface-kjpreadlimits",
       "anchor": "core-interface-kjpreadlimits",
       "summary": "export interface KjpReadLimits { maxEntries: number; maxUncompressedBytes: number; maxEntryBytes: number; maxArchiveBytes: number; }"
+    },
+    {
+      "name": "KJProgressiveCopyOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw/core",
+      "href": "./api/reference/#core-interface-kjprogressivecopyoptions",
+      "anchor": "core-interface-kjprogressivecopyoptions",
+      "summary": "export interface KJProgressiveCopyOptions extends KJEntityCopyOptions { signal?: AbortSignal; batchSize?: number; }"
     },
     {
       "name": "KJProjectCommandRecord",
@@ -6021,6 +6061,14 @@
       "summary": "export type PolylineVertex = readonly unknown[] | BulgedPolylineVertex;"
     },
     {
+      "name": "prepareKjpPackage",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/core",
+      "href": "./api/reference/#core-function-preparekjppackage",
+      "anchor": "core-function-preparekjppackage",
+      "summary": "export declare function prepareKjpPackage(options?: KjpCreateOptions, prepare?: KjpPrepareOptions): Promise<KjpPackagePlan>;"
+    },
+    {
       "name": "prepareSnapIndex",
       "kind": "function",
       "module": "@kanjieteam/kjdraw/core",
@@ -6826,7 +6874,7 @@
       "module": "@kanjieteam/kjdraw/files",
       "href": "./api/reference/#files-type-kjpdrawingsource",
       "anchor": "files-type-kjpdrawingsource",
-      "summary": "export type KjpDrawingSource = KJDocument | Parameters<typeof KJDocument.open>[0];"
+      "summary": "export type KjpDrawingSource = KJDocument | ArrayBuffer | ArrayBufferView | Parameters<typeof KJDocument.open>[0];"
     },
     {
       "name": "KjpEntryInput",
@@ -6885,6 +6933,22 @@
       "summary": "export interface KjpOpenResult { manifest: KjpManifest; drawings: Map<string, KJDocument>; activeDocument: KJDocument; commands: unknown[]; entries: Map<string, Uint8Array>; }"
     },
     {
+      "name": "KjpPackagePlan",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw/files",
+      "href": "./api/reference/#files-interface-kjppackageplan",
+      "anchor": "files-interface-kjppackageplan",
+      "summary": "export interface KjpPackagePlan { readonly byteLength: number; readonly manifest: KjpManifest; chunks(): AsyncIterable<Uint8Array>; }"
+    },
+    {
+      "name": "KjpPrepareOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw/files",
+      "href": "./api/reference/#files-interface-kjpprepareoptions",
+      "anchor": "files-interface-kjpprepareoptions",
+      "summary": "export interface KjpPrepareOptions { signal?: AbortSignal; /** Persist the KJD as metadata with its empty objects map populated by the ordered batches. */ stageDrawing?: (source: { metadata: string; batches: Iterable<str"
+    },
+    {
       "name": "KjpReadLimits",
       "kind": "interface",
       "module": "@kanjieteam/kjdraw/files",
@@ -6939,6 +7003,14 @@
       "href": "./api/reference/#files-function-openkjppackage",
       "anchor": "files-function-openkjppackage",
       "summary": "export declare function openKjpPackage(source: KjpSource, options?: KjpOpenOptions): Promise<KjpOpenResult>;"
+    },
+    {
+      "name": "prepareKjpPackage",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/files",
+      "href": "./api/reference/#files-function-preparekjppackage",
+      "anchor": "files-function-preparekjppackage",
+      "summary": "export declare function prepareKjpPackage(options?: KjpCreateOptions, prepare?: KjpPrepareOptions): Promise<KjpPackagePlan>;"
     },
     {
       "name": "canonicalizeAgentPlanBinding",
@@ -7365,6 +7437,14 @@
       "summary": "export declare function add2(a: Point2Input, b: Point2Input): Point2;"
     },
     {
+      "name": "addRevisionClouds",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-addrevisionclouds",
+      "anchor": "root-function-addrevisionclouds",
+      "summary": "export declare function addRevisionClouds(after: KJDocument, review: BaseRevisionReview, opts: { approved: boolean; indices?: readonly number[]; margin?: number; signal?: AbortSignal; }): Promise<string[]>;"
+    },
+    {
       "name": "AffineMatrix3",
       "kind": "type",
       "module": "@kanjieteam/kjdraw",
@@ -7395,6 +7475,14 @@
       "href": "./api/reference/#root-function-angle2",
       "anchor": "root-function-angle2",
       "summary": "export declare function angle2(value: Point2Input): number;"
+    },
+    {
+      "name": "applyDraftingExtra",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-applydraftingextra",
+      "anchor": "root-function-applydraftingextra",
+      "summary": "export declare function applyDraftingExtra(doc: KJDocument, input: KJExtraInput, expectedRevision: number, active?: () => boolean): Promise<string[]>;"
     },
     {
       "name": "applyDrawingData",
@@ -7451,6 +7539,14 @@
       "href": "./api/reference/#root-function-applyplanarcontouredit",
       "anchor": "root-function-applyplanarcontouredit",
       "summary": "export declare function applyPlanarContourEdit(document: KJDocument, input: KJPlanarContourEditRequest, options?: KJPlanarContourApplyOptions): Promise<KJPlanarContourEditResult>;"
+    },
+    {
+      "name": "applyPlanEdit",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-applyplanedit",
+      "anchor": "root-function-applyplanedit",
+      "summary": "export declare function applyPlanEdit(doc: KJDocument, preview: KJPlanPreview): Promise<string[]>;"
     },
     {
       "name": "applyPlateInTransaction",
@@ -7533,6 +7629,14 @@
       "summary": "export declare function assertPluginPermission(grant: KJPluginGrant | null | undefined, permission: KJPluginPermission): void;"
     },
     {
+      "name": "AtlasFrame",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-atlasframe",
+      "anchor": "root-interface-atlasframe",
+      "summary": "export interface AtlasFrame { name: string; bounds: DrawingWindow; }"
+    },
+    {
       "name": "auditCommandBindings",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -7579,6 +7683,30 @@
       "href": "./api/reference/#root-function-auditsdkreadiness",
       "anchor": "root-function-auditsdkreadiness",
       "summary": "export declare function auditSDKReadiness(sdk: KJCapabilitySDK, profile?: KJSDKReadinessProfile): Readonly<{ profileId: string; passed: boolean; status: \"blocked\" | \"passed\"; findings: readonly KJReadinessFinding[]; mani"
+    },
+    {
+      "name": "BaseReviewOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-basereviewoptions",
+      "anchor": "root-interface-basereviewoptions",
+      "summary": "export interface BaseReviewOptions { /** Distance in the new drawing's units. */ tolerance?: number; /** Optional user-provided corresponding point pairs, old then new. */ controls?: readonly [Segment, Segment]; }"
+    },
+    {
+      "name": "BaseRevisionReview",
+      "kind": "type",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-type-baserevisionreview",
+      "anchor": "root-type-baserevisionreview",
+      "summary": "export type BaseRevisionReview = ReturnType<typeof reviewBaseRevision>;"
+    },
+    {
+      "name": "bindXref",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-bindxref",
+      "anchor": "root-function-bindxref",
+      "summary": "export declare function bindXref(target: KJDocument, xrefId: string, source: KJDocument): Promise<{ layoutId: string | null; insertId: string | null; blockRecordId: string; entityCount: number; idMap: { [k: string]: stri"
     },
     {
       "name": "breakEntityPayloads",
@@ -8197,6 +8325,14 @@
       "summary": "export declare function createEmptyDocumentState(options?: KJDocumentOptions): KJDocumentState;"
     },
     {
+      "name": "createEntityBatch",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-createentitybatch",
+      "anchor": "root-function-createentitybatch",
+      "summary": "export declare function createEntityBatch({ document, transaction }: Pick<KJCommandContext, 'document' | 'transaction'>, args?: KJCommandArguments): KJObjectRecord[];"
+    },
+    {
       "name": "createEntityBrowser",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -8333,6 +8469,14 @@
       "summary": "export declare function createSha256AgentPlanBindingProvider(): KJAgentPlanBindingProvider;"
     },
     {
+      "name": "createSpurGear",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-createspurgear",
+      "anchor": "root-function-createspurgear",
+      "summary": "export declare function createSpurGear(center: P, module: number, teeth: number): KJExtraSpec;"
+    },
+    {
       "name": "createSVGFileAdapter",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -8355,6 +8499,14 @@
       "href": "./api/reference/#root-function-cross2",
       "anchor": "root-function-cross2",
       "summary": "export declare function cross2(a: Point2Input, b: Point2Input): number;"
+    },
+    {
+      "name": "decodeBinaryDXF",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-decodebinarydxf",
+      "anchor": "root-function-decodebinarydxf",
+      "summary": "export declare function decodeBinaryDXF(source: Bytes, limits?: { maxBytes?: number; maxTags?: number; }): string;"
     },
     {
       "name": "decodeZip64",
@@ -8437,6 +8589,14 @@
       "summary": "export declare function diffDrawings(before: KJDocument, after: KJDocument): DrawingDiff;"
     },
     {
+      "name": "dimensionDriveDefinition",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-dimensiondrivedefinition",
+      "anchor": "root-function-dimensiondrivedefinition",
+      "summary": "export declare function dimensionDriveDefinition(document: KJDocument, options: KJDimensionDrive): KJDesignDefinition;"
+    },
+    {
       "name": "discardDrawingRecovery",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -8467,6 +8627,22 @@
       "href": "./api/reference/#root-function-dot2",
       "anchor": "root-function-dot2",
       "summary": "export declare function dot2(a: Point2Input, b: Point2Input): number;"
+    },
+    {
+      "name": "draftingCoordinate",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-draftingcoordinate",
+      "anchor": "root-function-draftingcoordinate",
+      "summary": "export declare function draftingCoordinate(doc: KJDocument, raw: string): string;"
+    },
+    {
+      "name": "draftingSnap",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-draftingsnap",
+      "anchor": "root-function-draftingsnap",
+      "summary": "export declare function draftingSnap(cursor: KJSnapPointInput, options: KJSnapOptions & { document: KJDocument; }, sdk?: Pick<KJDrawSDK, 'snap'>): Readonly<KJSnapCandidate> | undefined;"
     },
     {
       "name": "DRAWING_DIFF_COLORS",
@@ -8557,6 +8733,22 @@
       "summary": "export type DrawingRule = (entities: readonly Entity[]) => Iterable<DrawingIssue>;"
     },
     {
+      "name": "DrawingWindow",
+      "kind": "type",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-type-drawingwindow",
+      "anchor": "root-type-drawingwindow",
+      "summary": "export type DrawingWindow = readonly [number, number, number, number];"
+    },
+    {
+      "name": "drawShxText",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-drawshxtext",
+      "anchor": "root-function-drawshxtext",
+      "summary": "export declare function drawShxText(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, style: Style, text: string, x: number, y: number, pixelHeight: number): boolean;"
+    },
+    {
       "name": "DXF_DEFAULT_READ_LIMITS",
       "kind": "const",
       "module": "@kanjieteam/kjdraw",
@@ -8621,6 +8813,14 @@
       "summary": "export interface EllipseRadii { major: number; minor: number; }"
     },
     {
+      "name": "encodeBinaryDXF",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-encodebinarydxf",
+      "anchor": "root-function-encodebinarydxf",
+      "summary": "export declare function encodeBinaryDXF(ascii: string): Uint8Array;"
+    },
+    {
       "name": "encodeZip64",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -8669,6 +8869,14 @@
       "summary": "export declare function equal2(a: Point2Input, b: Point2Input, tolerance?: KJTolerance): boolean;"
     },
     {
+      "name": "eraseNativeMultiLeaders",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-erasenativemultileaders",
+      "anchor": "root-function-erasenativemultileaders",
+      "summary": "export declare function eraseNativeMultiLeaders(source: string, ids: Iterable<string>): string;"
+    },
+    {
       "name": "evaluateAgentCapabilityCandidates",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -8701,12 +8909,28 @@
       "summary": "export declare function exportCheckedPlanarContours(input: KJPlanarContourRequest, format: 'DXF' | 'KJD', units: string, options?: KJContourBackendOptions): Promise<KJCheckedContourExport>;"
     },
     {
+      "name": "exportDrawingAtlas",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-exportdrawingatlas",
+      "anchor": "root-function-exportdrawingatlas",
+      "summary": "export declare function exportDrawingAtlas(doc: KJDocument, frames: readonly AtlasFrame[], o?: { widthMm?: number; heightMm?: number; mmPerUnit?: number; signal?: AbortSignal; }): Promise<{ sheets: { name: string; svg: s"
+    },
+    {
       "name": "exportDrawingSvg",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
       "href": "./api/reference/#root-function-exportdrawingsvg",
       "anchor": "root-function-exportdrawingsvg",
       "summary": "export declare function exportDrawingSvg(document: KJDocument, options: KJSvgExportOptions): KJSvgDrawingExport;"
+    },
+    {
+      "name": "exportOfflineDrawing",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-exportofflinedrawing",
+      "anchor": "root-function-exportofflinedrawing",
+      "summary": "export declare function exportOfflineDrawing(doc: KJDocument, window?: DrawingWindow): Promise<{ html: string; report: import(\"./svg-export.js\").KJSvgExportReport; }>;"
     },
     {
       "name": "exportPlanarContourApproximation",
@@ -8797,6 +9021,14 @@
       "summary": "export declare function findSnapCandidates(document: KJDocument, cursorInput: KJSnapPointInput, options?: KJSnapOptions): readonly Readonly<KJSnapCandidate>[];"
     },
     {
+      "name": "fitControlPoints",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-fitcontrolpoints",
+      "anchor": "root-function-fitcontrolpoints",
+      "summary": "export declare function fitControlPoints(input: readonly SurveyPair[]): { scale: number; rotation: number; map: ([x, y]: XY) => XY; residuals: { rx: number; ry: number; error: number; used: boolean; }[]; rms: number; };"
+    },
+    {
       "name": "fnv1a64",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -8835,6 +9067,14 @@
       "href": "./api/reference/#root-function-getdocumentsnapsettings",
       "anchor": "root-function-getdocumentsnapsettings",
       "summary": "export declare function getDocumentSnapSettings(document: KJDocument): Readonly<KJDocumentSnapSettings>;"
+    },
+    {
+      "name": "getDraftingSnaps",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-getdraftingsnaps",
+      "anchor": "root-function-getdraftingsnaps",
+      "summary": "export declare function getDraftingSnaps(doc: KJDocument): KJExtraSnaps;"
     },
     {
       "name": "getDwgConversionProvenance",
@@ -8941,6 +9181,14 @@
       "summary": "export declare function importLegacyScene(legacy?: KJLegacyScene): KJDocumentState;"
     },
     {
+      "name": "importPaperLayout",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-importpaperlayout",
+      "anchor": "root-function-importpaperlayout",
+      "summary": "export declare function importPaperLayout(target: KJDocument, source: KJDocument, layoutId: string): Promise<{ layoutId: string | null; insertId: string | null; blockRecordId: string; entityCount: number; idMap: { [k: st"
+    },
+    {
       "name": "initializeKJCoreWasm",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -8971,6 +9219,38 @@
       "href": "./api/reference/#root-function-inspectgeologydrawingrecipe",
       "anchor": "root-function-inspectgeologydrawingrecipe",
       "summary": "export declare function inspectGeologyDrawingRecipe(document: KJDocument, drawingId: string, options: KJGeologyDrawingRevisionOptions): ReadonlyDeep<KJGeologyDrawingInspection>;"
+    },
+    {
+      "name": "inspectPlanFaces",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-inspectplanfaces",
+      "anchor": "root-function-inspectplanfaces",
+      "summary": "export declare function inspectPlanFaces(rows: readonly Row[], scope?: KJPlanScope): Promise<KJPlanIssue[]>;"
+    },
+    {
+      "name": "inspectPlanLayers",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-inspectplanlayers",
+      "anchor": "root-function-inspectplanlayers",
+      "summary": "export declare function inspectPlanLayers(rows: readonly Row[], scope: KJPlanScope & { layerId: string; otherLayerId: string; rule: 'onePoint' | 'containsPoint' | 'exclusive'; }): Promise<KJPlanIssue[]>;"
+    },
+    {
+      "name": "inspectPlanNetwork",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-inspectplannetwork",
+      "anchor": "root-function-inspectplannetwork",
+      "summary": "export declare function inspectPlanNetwork(rows: readonly Row[], scope?: KJPlanScope): Promise<KJPlanIssue[]>;"
+    },
+    {
+      "name": "inspectShxFont",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-inspectshxfont",
+      "anchor": "root-function-inspectshxfont",
+      "summary": "export declare function inspectShxFont(filename: string, input: ArrayBuffer | Uint8Array): { name: string; capHeight: number; glyphCount: number; unicode: boolean; sample: number; paths: Point[][]; };"
     },
     {
       "name": "instantiateKJCoreWasm",
@@ -9027,6 +9307,14 @@
       "href": "./api/reference/#root-function-invokegeometrybackend",
       "anchor": "root-function-invokegeometrybackend",
       "summary": "export declare function invokeGeometryBackend<Result>(operation: string, args: readonly unknown[], fallback: () => Result): Result;"
+    },
+    {
+      "name": "isBinaryDXF",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-isbinarydxf",
+      "anchor": "root-function-isbinarydxf",
+      "summary": "export declare function isBinaryDXF(source: Bytes): boolean;"
     },
     {
       "name": "isDraftPointInput",
@@ -10237,6 +10525,14 @@
       "summary": "export type KJArchitectureWallReference = 'north' | 'south' | 'east' | 'west' | string;"
     },
     {
+      "name": "KJBaseReviewPanelOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjbasereviewpaneloptions",
+      "anchor": "root-interface-kjbasereviewpaneloptions",
+      "summary": "export interface KJBaseReviewPanelOptions { root: HTMLElement; getDocument: () => KJDocument | null; previous?: KJDocument; locale?: 'zh-CN' | 'en'; theme?: 'dark' | 'light'; signal?: AbortSignal; /** Omit to make this a"
+    },
+    {
       "name": "KJBlockAttributeDefinitionInput",
       "kind": "interface",
       "module": "@kanjieteam/kjdraw",
@@ -10354,7 +10650,7 @@
       "module": "@kanjieteam/kjdraw",
       "href": "./api/reference/#root-interface-kjcommandarguments",
       "anchor": "root-interface-kjcommandarguments",
-      "summary": "export interface KJCommandArguments extends Record<string, unknown> { targetHistoryId?: string; resources?: KJEntityBatchResources; layout?: KJEntityBatchLayout; systemVariables?: { readonly PDMODE?: number; readonly PDS"
+      "summary": "export interface KJCommandArguments extends Record<string, unknown> { replaceIds?: readonly string[]; targetHistoryId?: string; resources?: KJEntityBatchResources; layout?: KJEntityBatchLayout; systemVariables?: { readon"
     },
     {
       "name": "KJCommandBeforeExecuteEvent",
@@ -10698,7 +10994,7 @@
       "module": "@kanjieteam/kjdraw",
       "href": "./api/reference/#root-interface-kjcoredocumentbatchstream",
       "anchor": "root-interface-kjcoredocumentbatchstream",
-      "summary": "export interface KJCoreDocumentBatchStream extends Omit<KJCoreDocumentBatches, 'batches'> { batches: Iterable<KJCoreDocumentInput> | AsyncIterable<KJCoreDocumentInput>; }"
+      "summary": "export interface KJCoreDocumentBatchStream extends Omit<KJCoreDocumentBatches, 'batches'> { batches: Iterable<WorkerPage> | AsyncIterable<WorkerPage>; }"
     },
     {
       "name": "KJCoreDocumentExports",
@@ -10819,6 +11115,14 @@
       "href": "./api/reference/#root-interface-kjcorewasminitializeoptions",
       "anchor": "root-interface-kjcorewasminitializeoptions",
       "summary": "export interface KJCoreWasmInitializeOptions { wasmUrl?: string | URL; moduleUrl?: string; imports?: WebAssembly.Imports; strict?: boolean; }"
+    },
+    {
+      "name": "KJCoreWorkerDocumentSession",
+      "kind": "class",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-class-kjcoreworkerdocumentsession",
+      "anchor": "root-class-kjcoreworkerdocumentsession",
+      "summary": "export declare class KJCoreWorkerDocumentSession { #private; readonly objectDeltaVersion: number; constructor(options: KJWorkerDocumentOptions); get closed(): boolean; get revision(): number; get supportsObjectDelta(): b"
     },
     {
       "name": "KJCreateCommandOptions",
@@ -10971,6 +11275,14 @@
       "href": "./api/reference/#root-interface-kjdesignrequirement",
       "anchor": "root-interface-kjdesignrequirement",
       "summary": "export interface KJDesignRequirement { name: string; expression: KJDesignExpression; min: number; max: number; }"
+    },
+    {
+      "name": "KJDimensionDrive",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjdimensiondrive",
+      "anchor": "root-interface-kjdimensiondrive",
+      "summary": "export interface KJDimensionDrive { driverId: string; name?: string; min?: number; max?: number; dependents?: readonly { id: string; relationship: 'parallel' | 'perpendicular' | 'concentric' | 'externalTangent' | 'lineTa"
     },
     {
       "name": "KJDocument",
@@ -11674,7 +11986,7 @@
       "module": "@kanjieteam/kjdraw",
       "href": "./api/reference/#root-const-kjdraw-version",
       "anchor": "root-const-kjdraw-version",
-      "summary": "export declare const KJDRAW_VERSION: '1.3.0';"
+      "summary": "export declare const KJDRAW_VERSION: '1.3.1';"
     },
     {
       "name": "KJDrawBuiltinCapabilityDescriptor",
@@ -12125,6 +12437,14 @@
       "summary": "export interface KJEntityBrowserOptions { locale?: 'en' | 'zh-CN'; theme?: 'light' | 'dark'; }"
     },
     {
+      "name": "KJEntityCopyOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjentitycopyoptions",
+      "anchor": "root-interface-kjentitycopyoptions",
+      "summary": "export interface KJEntityCopyOptions extends Omit<KJDocumentQuery, 'kind'> { /** Exclude top-level payload fields before allocating the detached copy. */ omitPayloadFields?: readonly string[]; }"
+    },
+    {
       "name": "KJEntityGrip",
       "kind": "interface",
       "module": "@kanjieteam/kjdraw",
@@ -12267,6 +12587,38 @@
       "href": "./api/reference/#root-class-kjextensionregistry",
       "anchor": "root-class-kjextensionregistry",
       "summary": "export declare class KJExtensionRegistry { #private; constructor(points?: readonly string[]); register(point: string, definition: KJExtensionDefinition, { owner, replace }?: KJExtensionRegistrationOptions): () => boolean"
+    },
+    {
+      "name": "KJExtraInput",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjextrainput",
+      "anchor": "root-interface-kjextrainput",
+      "summary": "export interface KJExtraInput { tool: number; ids?: readonly string[]; points?: readonly P[]; /** All angles in this panel are in degrees. */ angle?: number; spin?: number; length?: number; radius?: number; count?: numbe"
+    },
+    {
+      "name": "KJExtraPreview",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjextrapreview",
+      "anchor": "root-interface-kjextrapreview",
+      "summary": "export interface KJExtraPreview { revision: number; spaceId: string; selection: string[]; branches: string[]; alternatives: KJExtraSpec[]; create: KJExtraSpec[]; change: { id: string; spec: KJExtraSpec; matrix?: AffineMa"
+    },
+    {
+      "name": "KJExtraSnaps",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjextrasnaps",
+      "anchor": "root-interface-kjextrasnaps",
+      "summary": "export interface KJExtraSnaps { /** A missing layer inherits OSMODE. An empty mode list disables snapping on this layer. */ layers?: Record<string, readonly KJSnapMode[]>; distance?: number | null; divisions?: number | n"
+    },
+    {
+      "name": "KJExtraSpec",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjextraspec",
+      "anchor": "root-interface-kjextraspec",
+      "summary": "export interface KJExtraSpec { type: string; payload: KJObjectPayload; }"
     },
     {
       "name": "KJFileAdapter",
@@ -12699,6 +13051,14 @@
       "href": "./api/reference/#root-interface-kjformatreadinessrequirement",
       "anchor": "root-interface-kjformatreadinessrequirement",
       "summary": "export interface KJFormatReadinessRequirement { format: string; operation: 'read' | 'write'; versions: readonly string[]; certification?: string; }"
+    },
+    {
+      "name": "KJFormatToolsOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjformattoolsoptions",
+      "anchor": "root-interface-kjformattoolsoptions",
+      "summary": "export interface KJFormatToolsOptions { root: HTMLElement | ShadowRoot; getDocument(): KJDocument | null; getSelection(): readonly string[]; locale: 'zh-CN' | 'en'; signal: AbortSignal; canEdit(): boolean; onApplied(): v"
     },
     {
       "name": "KJGeologyBorehole",
@@ -13821,6 +14181,14 @@
       "summary": "export declare const KJP_SCHEMA = \"com.kanjie.kjdraw.project@1\";"
     },
     {
+      "name": "KJParameterPanelOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjparameterpaneloptions",
+      "anchor": "root-interface-kjparameterpaneloptions",
+      "summary": "export interface KJParameterPanelOptions { root: HTMLElement; getDocument: () => KJDocument | null; selection?: readonly string[]; locale?: 'zh-CN' | 'en'; theme?: 'light' | 'dark'; signal?: AbortSignal; apply?: (command"
+    },
+    {
       "name": "KjpBrowserFile",
       "kind": "interface",
       "module": "@kanjieteam/kjdraw",
@@ -13874,7 +14242,7 @@
       "module": "@kanjieteam/kjdraw",
       "href": "./api/reference/#root-type-kjpdrawingsource",
       "anchor": "root-type-kjpdrawingsource",
-      "summary": "export type KjpDrawingSource = KJDocument | Parameters<typeof KJDocument.open>[0];"
+      "summary": "export type KjpDrawingSource = KJDocument | ArrayBuffer | ArrayBufferView | Parameters<typeof KJDocument.open>[0];"
     },
     {
       "name": "KjpEntryInput",
@@ -14157,12 +14525,100 @@
       "summary": "export type KJPlanarFrameResult = { readonly status: 'refused'; readonly reason: string; } | (KJPlanarContourFrame & { readonly schema: 'kjdraw.planar-contour-frame.v1'; readonly status: 'verified_checked'; readonly tole"
     },
     {
+      "name": "KJPlanArray",
+      "kind": "type",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-type-kjplanarray",
+      "anchor": "root-type-kjplanarray",
+      "summary": "export type KJPlanArray = { kind: 'rectangular'; source: string; rows: number; columns: number; dx: number; dy: number; } | { kind: 'polar'; source: string; center: [number, number]; count: number; stepDegrees: number; }"
+    },
+    {
       "name": "KJPlanarReadbackReport",
       "kind": "interface",
       "module": "@kanjieteam/kjdraw",
       "href": "./api/reference/#root-interface-kjplanarreadbackreport",
       "anchor": "root-interface-kjplanarreadbackreport",
       "summary": "export interface KJPlanarReadbackReport { /** Only certifies that the same oriented XY/bulge cycles were recovered. */ readonly status: 'verified_checked' | 'unverified'; readonly checksPassed: readonly string[]; readonl"
+    },
+    {
+      "name": "KJPlanConstraint",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjplanconstraint",
+      "anchor": "root-interface-kjplanconstraint",
+      "summary": "export interface KJPlanConstraint { id: string; kind: 'equalLength' | 'equalAngle' | 'equalRadius' | 'symmetric' | 'parallel' | 'perpendicular' | 'coincident' | 'join' | 'horizontal' | 'vertical' | 'length' | 'radius' | "
+    },
+    {
+      "name": "KJPlanEdit",
+      "kind": "type",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-type-kjplanedit",
+      "anchor": "root-type-kjplanedit",
+      "summary": "export type KJPlanEdit = { kind: 'moveEdge'; id: string; edge: number; delta: P; } | { kind: 'trace'; start: P; end: P; candidate?: number; targetLayerId?: string; } | { kind: 'avoid'; points: P[]; targetLayerId?: string"
+    },
+    {
+      "name": "KJPlanIssue",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjplanissue",
+      "anchor": "root-interface-kjplanissue",
+      "summary": "export interface KJPlanIssue { kind: 'dangle' | 'undershoot' | 'overshoot' | 'pseudo' | 'overlap' | 'gap' | 'pointCount' | 'excluded'; ids: string[]; location: P; distance?: number; count?: number; area?: number; }"
+    },
+    {
+      "name": "KJPlanModel",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjplanmodel",
+      "anchor": "root-interface-kjplanmodel",
+      "summary": "export interface KJPlanModel { constraints: KJPlanConstraint[]; arrays: (KJPlanArray & { id: string; instances: string[]; })[]; }"
+    },
+    {
+      "name": "KJPlanPanelOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjplanpaneloptions",
+      "anchor": "root-interface-kjplanpaneloptions",
+      "summary": "export interface KJPlanPanelOptions { root: HTMLElement; getDocument: () => KJDocument | null; canEdit?: () => boolean; onApplied?: () => void; selection?: readonly string[]; backend?: KJNetworkOptions; operation?: numbe"
+    },
+    {
+      "name": "KJPlanPoint",
+      "kind": "type",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-type-kjplanpoint",
+      "anchor": "root-type-kjplanpoint",
+      "summary": "export type KJPlanPoint = [number, number];"
+    },
+    {
+      "name": "KJPlanPreview",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjplanpreview",
+      "anchor": "root-interface-kjplanpreview",
+      "summary": "export interface KJPlanPreview { revision: number; documentId: string; edit: KJPlanEdit; update: { id: string; points: P[]; }[]; create: { points: P[]; closed: boolean; holes: P[][]; }[]; issues: KJPlanIssue[]; routes: K"
+    },
+    {
+      "name": "KJPlanRoute",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjplanroute",
+      "anchor": "root-interface-kjplanroute",
+      "summary": "export interface KJPlanRoute { points: P[]; length: number; branches: P[]; }"
+    },
+    {
+      "name": "KJPlanScope",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjplanscope",
+      "anchor": "root-interface-kjplanscope",
+      "summary": "export interface KJPlanScope { layerId?: string; tolerance?: number; backend?: KJNetworkOptions; }"
+    },
+    {
+      "name": "KJPlanSolution",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjplansolution",
+      "anchor": "root-interface-kjplansolution",
+      "summary": "export interface KJPlanSolution { converged: boolean; residual: number; updates: { id: string; payload: KJObjectPayload; }[]; redundant: string[]; conflicts: string[]; release: string[]; degreesOfFreedom: number; }"
     },
     {
       "name": "KJPluginCompatibility",
@@ -14301,12 +14757,36 @@
       "summary": "export interface KjpOpenResult { manifest: KjpManifest; drawings: Map<string, KJDocument>; activeDocument: KJDocument; commands: unknown[]; entries: Map<string, Uint8Array>; }"
     },
     {
+      "name": "KjpPackagePlan",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjppackageplan",
+      "anchor": "root-interface-kjppackageplan",
+      "summary": "export interface KjpPackagePlan { readonly byteLength: number; readonly manifest: KjpManifest; chunks(): AsyncIterable<Uint8Array>; }"
+    },
+    {
+      "name": "KjpPrepareOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjpprepareoptions",
+      "anchor": "root-interface-kjpprepareoptions",
+      "summary": "export interface KjpPrepareOptions { signal?: AbortSignal; /** Persist the KJD as metadata with its empty objects map populated by the ordered batches. */ stageDrawing?: (source: { metadata: string; batches: Iterable<str"
+    },
+    {
       "name": "KjpReadLimits",
       "kind": "interface",
       "module": "@kanjieteam/kjdraw",
       "href": "./api/reference/#root-interface-kjpreadlimits",
       "anchor": "root-interface-kjpreadlimits",
       "summary": "export interface KjpReadLimits { maxEntries: number; maxUncompressedBytes: number; maxEntryBytes: number; maxArchiveBytes: number; }"
+    },
+    {
+      "name": "KJProgressiveCopyOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjprogressivecopyoptions",
+      "anchor": "root-interface-kjprogressivecopyoptions",
+      "summary": "export interface KJProgressiveCopyOptions extends KJEntityCopyOptions { signal?: AbortSignal; batchSize?: number; }"
     },
     {
       "name": "KJProjectCommandRecord",
@@ -14981,6 +15461,22 @@
       "summary": "export interface KJValidationResult { valid: boolean; issues: KJValidationIssue[]; }"
     },
     {
+      "name": "KJWorkerBatchOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjworkerbatchoptions",
+      "anchor": "root-interface-kjworkerbatchoptions",
+      "summary": "export interface KJWorkerBatchOptions { metadata: string | object; objectCount: number; byteLengths: readonly number[]; batches: Iterable<Uint8Array> | AsyncIterable<Uint8Array>; signal?: AbortSignal; }"
+    },
+    {
+      "name": "KJWorkerDocumentOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-kjworkerdocumentoptions",
+      "anchor": "root-interface-kjworkerdocumentoptions",
+      "summary": "export interface KJWorkerDocumentOptions { revision: number; createFingerprintAccumulator?: () => unknown; preparedDrawing?: { source: string | Blob; documentId: string; fingerprint: string; }; objectDeltaVersion?: numbe"
+    },
+    {
       "name": "length2",
       "kind": "const",
       "module": "@kanjieteam/kjdraw",
@@ -15053,6 +15549,14 @@
       "summary": "export declare function listStandardEntityTypes(): readonly KJNormalizedEntityType[];"
     },
     {
+      "name": "locateNativeDxfObjects",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-locatenativedxfobjects",
+      "anchor": "root-function-locatenativedxfobjects",
+      "summary": "export declare function locateNativeDxfObjects(source: string, options?: NativeDxfObjectOptions): Promise<NativeDxfObjects | null>;"
+    },
+    {
       "name": "matchKJDrawBuiltinCapability",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -15067,6 +15571,14 @@
       "href": "./api/reference/#root-function-matrix3",
       "anchor": "root-function-matrix3",
       "summary": "export declare function matrix3(value?: AffineMatrix3Input): AffineMatrix3;"
+    },
+    {
+      "name": "measureShxText",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-measureshxtext",
+      "anchor": "root-function-measureshxtext",
+      "summary": "export declare function measureShxText(style: Style, text: string, height: number): number | null;"
     },
     {
       "name": "mergeHatchPatternCatalogs",
@@ -15107,6 +15619,38 @@
       "href": "./api/reference/#root-function-multiply3",
       "anchor": "root-function-multiply3",
       "summary": "export declare function multiply3(left: AffineMatrix3Input, right: AffineMatrix3Input): AffineMatrix3;"
+    },
+    {
+      "name": "NativeDxfObjectOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-nativedxfobjectoptions",
+      "anchor": "root-interface-nativedxfobjectoptions",
+      "summary": "export interface NativeDxfObjectOptions { reserveHandles?: boolean; projection?: boolean; signal?: AbortSignal; }"
+    },
+    {
+      "name": "NativeDxfObjects",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-nativedxfobjects",
+      "anchor": "root-interface-nativedxfobjects",
+      "summary": "export interface NativeDxfObjects extends Range { maxHandle: bigint; /** Optional, deliberately partial clipping projection. Never rewrite OBJECTS from this list. */ tags: Tag[]; }"
+    },
+    {
+      "name": "NativeMultiLeaderErasePlan",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-nativemultileadereraseplan",
+      "anchor": "root-interface-nativemultileadereraseplan",
+      "summary": "export interface NativeMultiLeaderErasePlan { readonly ranges: readonly Readonly<Range>[]; }"
+    },
+    {
+      "name": "nativeMultiLeaderErasePlans",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-nativemultileadereraseplans",
+      "anchor": "root-function-nativemultileadereraseplans",
+      "summary": "export declare function nativeMultiLeaderErasePlans(source: string): Map<string, NativeMultiLeaderErasePlan>;"
     },
     {
       "name": "nearestPointOnEntity2",
@@ -15197,6 +15741,22 @@
       "summary": "export declare function offsetEntityPayload(entity: KJEditingEntity | null | undefined, distance: unknown, options?: KJOffsetOptions): KJObjectPayload;"
     },
     {
+      "name": "openBaseReviewPanel",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-openbasereviewpanel",
+      "anchor": "root-function-openbasereviewpanel",
+      "summary": "export declare function openBaseReviewPanel(options: KJBaseReviewPanelOptions): HTMLDialogElement;"
+    },
+    {
+      "name": "openDraftingExtras",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-opendraftingextras",
+      "anchor": "root-function-opendraftingextras",
+      "summary": "export declare function openDraftingExtras(host: KJDrawWorkbench, signal: AbortSignal, writable: () => boolean, initial?: number): HTMLDialogElement;"
+    },
+    {
       "name": "openDrawingInspection",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -15219,6 +15779,14 @@
       "href": "./api/reference/#root-function-opendrawingprintwindow",
       "anchor": "root-function-opendrawingprintwindow",
       "summary": "export declare function openDrawingPrintWindow(document: KJDocument, options: KJDrawingPrintWindowOptions): Promise<KJDrawingPrintHtml>;"
+    },
+    {
+      "name": "openFormatTools",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-openformattools",
+      "anchor": "root-function-openformattools",
+      "summary": "export declare function openFormatTools(options: KJFormatToolsOptions): HTMLDialogElement;"
     },
     {
       "name": "openKJCoreDocumentBatches",
@@ -15251,6 +15819,22 @@
       "href": "./api/reference/#root-function-openkjppackage",
       "anchor": "root-function-openkjppackage",
       "summary": "export declare function openKjpPackage(source: KjpSource, options?: KjpOpenOptions): Promise<KjpOpenResult>;"
+    },
+    {
+      "name": "openParameterPanel",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-openparameterpanel",
+      "anchor": "root-function-openparameterpanel",
+      "summary": "export declare function openParameterPanel(options: KJParameterPanelOptions): HTMLDialogElement;"
+    },
+    {
+      "name": "openPlanToolsPanel",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-openplantoolspanel",
+      "anchor": "root-function-openplantoolspanel",
+      "summary": "export declare function openPlanToolsPanel(options: KJPlanPanelOptions): HTMLDialogElement;"
     },
     {
       "name": "Orientation",
@@ -15333,6 +15917,14 @@
       "summary": "export declare function planDrawingRepairs(doc: KJDocument): DrawingRepairPlan;"
     },
     {
+      "name": "planTextConversion",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-plantextconversion",
+      "anchor": "root-function-plantextconversion",
+      "summary": "export declare function planTextConversion(doc: KJDocument, id: string, mode: 'split' | 'vectorize'): { ownerId: string | null; parts: Part[]; count: number; };"
+    },
+    {
       "name": "PlateOperation",
       "kind": "type",
       "module": "@kanjieteam/kjdraw",
@@ -15347,6 +15939,14 @@
       "href": "./api/reference/#root-interface-platestate",
       "anchor": "root-interface-platestate",
       "summary": "export interface PlateState extends Dimensions { outlineId: string; dimensionIds: [string, string]; holes: Array<Bore & { hole: number; entityId: string; labelId: string; /** Hole number, absolute X, absolute Y and diame"
+    },
+    {
+      "name": "plotWindows",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-plotwindows",
+      "anchor": "root-function-plotwindows",
+      "summary": "export declare function plotWindows(doc: KJDocument, frameLayer?: string): AtlasFrame[];"
     },
     {
       "name": "Point2",
@@ -15413,12 +16013,28 @@
       "summary": "export type PolylineVertex = readonly unknown[] | BulgedPolylineVertex;"
     },
     {
+      "name": "precisionCandidates",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-precisioncandidates",
+      "anchor": "root-function-precisioncandidates",
+      "summary": "export declare function precisionCandidates(input: KJExtraInput, entities?: readonly Entity[]): KJExtraSpec[];"
+    },
+    {
       "name": "prepareGeologyDrawingRevision",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
       "href": "./api/reference/#root-function-preparegeologydrawingrevision",
       "anchor": "root-function-preparegeologydrawingrevision",
       "summary": "export declare function prepareGeologyDrawingRevision(document: KJDocument, previous: ReadonlyDeep<KJGeologyDrawingRecipe>, next: KJGeologyDrawingSource, options: KJGeologyDrawingRevisionOptions): ReadonlyDeep<KJGeologyD"
+    },
+    {
+      "name": "prepareKjpPackage",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-preparekjppackage",
+      "anchor": "root-function-preparekjppackage",
+      "summary": "export declare function prepareKjpPackage(options?: KjpCreateOptions, prepare?: KjpPrepareOptions): Promise<KjpPackagePlan>;"
     },
     {
       "name": "prepareSnapIndex",
@@ -15453,6 +16069,14 @@
       "summary": "export declare function previewAlgebraicRegion(document: KJDocument, input: KJAlgebraicPreviewRequest, options?: KJContourBackendOptions): Promise<KJAlgebraicPreview>;"
     },
     {
+      "name": "previewDraftingExtra",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-previewdraftingextra",
+      "anchor": "root-function-previewdraftingextra",
+      "summary": "export declare function previewDraftingExtra(doc: KJDocument, input: KJExtraInput, spaceId?: string): KJExtraPreview;"
+    },
+    {
       "name": "previewDXFTextPatch",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -15483,6 +16107,14 @@
       "href": "./api/reference/#root-function-previewplanarcontouredit",
       "anchor": "root-function-previewplanarcontouredit",
       "summary": "export declare function previewPlanarContourEdit(document: KJDocument, request: KJPlanarContourEditRequest, options?: KJContourBackendOptions): Promise<KJPlanarContourPreview>;"
+    },
+    {
+      "name": "previewPlanEdit",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-previewplanedit",
+      "anchor": "root-function-previewplanedit",
+      "summary": "export declare function previewPlanEdit(doc: KJDocument, request: KJPlanEdit, scope?: KJPlanScope): Promise<KJPlanPreview>;"
     },
     {
       "name": "projectParameter2",
@@ -15525,6 +16157,14 @@
       "summary": "export declare function readGeologyDrawingRecipe(document: KJDocument, drawingId: string): ReadonlyDeep<KJGeologyDrawingRecipe>;"
     },
     {
+      "name": "readHPGL",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-readhpgl",
+      "anchor": "root-function-readhpgl",
+      "summary": "export declare function readHPGL(input: string | ArrayBuffer | Uint8Array): Promise<{ document: KJDocument; warnings: string[]; }>;"
+    },
+    {
       "name": "ReadonlyDeep",
       "kind": "type",
       "module": "@kanjieteam/kjdraw",
@@ -15539,6 +16179,14 @@
       "href": "./api/reference/#root-function-readplanarcontourframe",
       "anchor": "root-function-readplanarcontourframe",
       "summary": "export declare function readPlanarContourFrame(data: string, format: KJPlanarContourFileFormat, units: string): Promise<KJPlanarContourFrame>;"
+    },
+    {
+      "name": "readPlanModel",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-readplanmodel",
+      "anchor": "root-function-readplanmodel",
+      "summary": "export declare function readPlanModel(doc: KJDocument): KJPlanModel;"
     },
     {
       "name": "readPlate",
@@ -15629,6 +16277,22 @@
       "summary": "export declare function registerPlateAgent(sdk: KJDrawSDK): () => boolean;"
     },
     {
+      "name": "registerShxFont",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-registershxfont",
+      "anchor": "root-function-registershxfont",
+      "summary": "export declare function registerShxFont(filename: string, input: ArrayBuffer | Uint8Array): { name: string; capHeight: number; glyphCount: number; unicode: boolean; };"
+    },
+    {
+      "name": "registerSpurGearPlugin",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-registerspurgearplugin",
+      "anchor": "root-function-registerspurgearplugin",
+      "summary": "export declare function registerSpurGearPlugin(sdk: import('./sdk.js').KJDrawSDK): Readonly<import(\"./sdk.js\").KJPluginScope>;"
+    },
+    {
       "name": "renderDrawingDiff",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -15667,6 +16331,30 @@
       "href": "./api/reference/#root-function-resolvepolylineeditlocation",
       "anchor": "root-function-resolvepolylineeditlocation",
       "summary": "export declare function resolvePolylineEditLocation(target: KJEditingEntity | null | undefined, options?: KJPolylineEditOptions): KJPolylineEditLocation;"
+    },
+    {
+      "name": "reviewBaseRevision",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-reviewbaserevision",
+      "anchor": "root-function-reviewbaserevision",
+      "summary": "export declare function reviewBaseRevision(before: KJDocument, after: KJDocument, options?: BaseReviewOptions & { noteIds?: readonly string[]; }): { readonly unsupportedOld: readonly string[]; readonly unsupportedNew: re"
+    },
+    {
+      "name": "RevisionCloudArea",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-revisioncloudarea",
+      "anchor": "root-interface-revisioncloudarea",
+      "summary": "export interface RevisionCloudArea { bounds: readonly [number, number, number, number]; ids: readonly string[]; }"
+    },
+    {
+      "name": "revisionCloudAreas",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-revisioncloudareas",
+      "anchor": "root-function-revisioncloudareas",
+      "summary": "export declare function revisionCloudAreas(review: BaseRevisionReview, margin?: number): RevisionCloudArea[];"
     },
     {
       "name": "rotation3",
@@ -15757,6 +16445,38 @@
       "summary": "export declare function selectEntitiesInBox(document: KJDocument, first: Point, second: Point, mode?: KJBoxSelectionMode, options?: KJSpatialSelectionOptions): readonly string[];"
     },
     {
+      "name": "setDraftingSnaps",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-setdraftingsnaps",
+      "anchor": "root-function-setdraftingsnaps",
+      "summary": "export declare function setDraftingSnaps(doc: KJDocument, patch: KJExtraSnaps): void;"
+    },
+    {
+      "name": "setPlanArray",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-setplanarray",
+      "anchor": "root-function-setplanarray",
+      "summary": "export declare function setPlanArray(transaction: KJTransaction, id: string, input: KJPlanArray | null): KJPlanModel;"
+    },
+    {
+      "name": "setPlanConstraints",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-setplanconstraints",
+      "anchor": "root-function-setplanconstraints",
+      "summary": "export declare function setPlanConstraints(transaction: KJTransaction, constraints: KJPlanConstraint[]): import(\"./plan-tools-solve.js\").KJPlanSolution;"
+    },
+    {
+      "name": "shxTextPaths",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-shxtextpaths",
+      "anchor": "root-function-shxtextpaths",
+      "summary": "export declare function shxTextPaths(style: Style, text: string, height: number, measureOnly?: boolean): { paths: Point[][]; advance: number; } | null;"
+    },
+    {
       "name": "signedAngle2",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -15779,6 +16499,14 @@
       "href": "./api/reference/#root-export-snapshot-schema",
       "anchor": "root-export-snapshot-schema",
       "summary": "export { SNAPSHOT_SCHEMA };"
+    },
+    {
+      "name": "solvePlanConstraints",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-solveplanconstraints",
+      "anchor": "root-function-solveplanconstraints",
+      "summary": "export declare function solvePlanConstraints(entities: readonly KJReadonlyObjectRecord[], constraints: readonly KJPlanConstraint[], fixed?: readonly string[]): KJPlanSolution;"
     },
     {
       "name": "SplineBackendOptions",
@@ -15821,6 +16549,14 @@
       "summary": "export declare function splinePoint2(payload: SplineDefinition | NormalizedSplineDefinition, parameter: number): Point2;"
     },
     {
+      "name": "splitText",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-splittext",
+      "anchor": "root-function-splittext",
+      "summary": "export declare function splitText(doc: KJDocument, id: string, options?: { keepOriginal?: boolean; }): Promise<string[]>;"
+    },
+    {
       "name": "stableHash",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
@@ -15861,12 +16597,68 @@
       "summary": "export declare function summarizeDocument(input: KJDocument | KJDocumentState): KJDocumentSummary;"
     },
     {
+      "name": "SurveyPair",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-surveypair",
+      "anchor": "root-interface-surveypair",
+      "summary": "export interface SurveyPair { source: XY; target: XY; disabled?: boolean; }"
+    },
+    {
+      "name": "syncPlanTools",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-syncplantools",
+      "anchor": "root-function-syncplantools",
+      "summary": "export declare function syncPlanTools(transaction: KJTransaction, before: KJDocumentState): void;"
+    },
+    {
+      "name": "tileDrawing",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-tiledrawing",
+      "anchor": "root-function-tiledrawing",
+      "summary": "export declare function tileDrawing(bounds: DrawingWindow, o: TileOptions): AtlasFrame[];"
+    },
+    {
+      "name": "TileOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-interface-tileoptions",
+      "anchor": "root-interface-tileoptions",
+      "summary": "export interface TileOptions { widthMm: number; heightMm: number; mmPerUnit: number; overlapMm?: number; }"
+    },
+    {
       "name": "toHexHandle",
       "kind": "function",
       "module": "@kanjieteam/kjdraw",
       "href": "./api/reference/#root-function-tohexhandle",
       "anchor": "root-function-tohexhandle",
       "summary": "export declare function toHexHandle(value: KJHandleSource): string;"
+    },
+    {
+      "name": "traceDraftingChain",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-tracedraftingchain",
+      "anchor": "root-function-tracedraftingchain",
+      "summary": "export declare function traceDraftingChain(doc: KJDocument, startId: string, options?: { spaceId?: string; tolerance?: number; allBranches?: boolean; branchIds?: readonly string[]; }): { ids: string[]; branches: string[]"
+    },
+    {
+      "name": "tracePlanPaths",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-traceplanpaths",
+      "anchor": "root-function-traceplanpaths",
+      "summary": "export declare function tracePlanPaths(rows: readonly Row[], start: P, end: P, scope?: KJPlanScope): Promise<KJPlanRoute[]>;"
+    },
+    {
+      "name": "transferReviewNotes",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-transferreviewnotes",
+      "anchor": "root-function-transferreviewnotes",
+      "summary": "export declare function transferReviewNotes(after: KJDocument, review: BaseRevisionReview, options: { approved: boolean; ids: readonly string[]; signal?: AbortSignal; }): Promise<string[]>;"
     },
     {
       "name": "TransformedPoint",
@@ -15947,6 +16739,14 @@
       "href": "./api/reference/#root-function-unregistergeometrybackend",
       "anchor": "root-function-unregistergeometrybackend",
       "summary": "export declare function unregisterGeometryBackend(): void;"
+    },
+    {
+      "name": "unregisterShxFont",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-unregistershxfont",
+      "anchor": "root-function-unregistershxfont",
+      "summary": "export declare function unregisterShxFont(filename: string): boolean;"
     },
     {
       "name": "updateDesignRelations",
@@ -16059,6 +16859,14 @@
       "href": "./api/reference/#root-function-vec2",
       "anchor": "root-function-vec2",
       "summary": "export declare function vec2(value: Point2Input, label?: string): Point2;"
+    },
+    {
+      "name": "vectorizeText",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw",
+      "href": "./api/reference/#root-function-vectorizetext",
+      "anchor": "root-function-vectorizetext",
+      "summary": "export declare function vectorizeText(doc: KJDocument, id: string, options?: { keepOriginal?: boolean; }): Promise<string[]>;"
     },
     {
       "name": "verifyDrawingDXF",
@@ -16459,6 +17267,22 @@
       "href": "./api/reference/#document-interface-kjdocumenttransactionoptions",
       "anchor": "document-interface-kjdocumenttransactionoptions",
       "summary": "export interface KJDocumentTransactionOptions { expectedRevision?: number; metadata?: Record<string, unknown>; at?: string; author?: unknown; source?: string; }"
+    },
+    {
+      "name": "KJEntityCopyOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw/document",
+      "href": "./api/reference/#document-interface-kjentitycopyoptions",
+      "anchor": "document-interface-kjentitycopyoptions",
+      "summary": "export interface KJEntityCopyOptions extends Omit<KJDocumentQuery, 'kind'> { /** Exclude top-level payload fields before allocating the detached copy. */ omitPayloadFields?: readonly string[]; }"
+    },
+    {
+      "name": "KJProgressiveCopyOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw/document",
+      "href": "./api/reference/#document-interface-kjprogressivecopyoptions",
+      "anchor": "document-interface-kjprogressivecopyoptions",
+      "summary": "export interface KJProgressiveCopyOptions extends KJEntityCopyOptions { signal?: AbortSignal; batchSize?: number; }"
     },
     {
       "name": "createDeploymentProfile",
@@ -17906,7 +18730,7 @@
       "module": "@kanjieteam/kjdraw/kernel/wasm-document",
       "href": "./api/reference/#kernel-wasm-document-interface-kjcoredocumentbatchstream",
       "anchor": "kernel-wasm-document-interface-kjcoredocumentbatchstream",
-      "summary": "export interface KJCoreDocumentBatchStream extends Omit<KJCoreDocumentBatches, 'batches'> { batches: Iterable<KJCoreDocumentInput> | AsyncIterable<KJCoreDocumentInput>; }"
+      "summary": "export interface KJCoreDocumentBatchStream extends Omit<KJCoreDocumentBatches, 'batches'> { batches: Iterable<WorkerPage> | AsyncIterable<WorkerPage>; }"
     },
     {
       "name": "KJCoreDocumentExports",
@@ -18730,7 +19554,7 @@
       "module": "@kanjieteam/kjdraw/project-package",
       "href": "./api/reference/#project-package-type-kjpdrawingsource",
       "anchor": "project-package-type-kjpdrawingsource",
-      "summary": "export type KjpDrawingSource = KJDocument | Parameters<typeof KJDocument.open>[0];"
+      "summary": "export type KjpDrawingSource = KJDocument | ArrayBuffer | ArrayBufferView | Parameters<typeof KJDocument.open>[0];"
     },
     {
       "name": "KjpEntryInput",
@@ -18789,6 +19613,22 @@
       "summary": "export interface KjpOpenResult { manifest: KjpManifest; drawings: Map<string, KJDocument>; activeDocument: KJDocument; commands: unknown[]; entries: Map<string, Uint8Array>; }"
     },
     {
+      "name": "KjpPackagePlan",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw/project-package",
+      "href": "./api/reference/#project-package-interface-kjppackageplan",
+      "anchor": "project-package-interface-kjppackageplan",
+      "summary": "export interface KjpPackagePlan { readonly byteLength: number; readonly manifest: KjpManifest; chunks(): AsyncIterable<Uint8Array>; }"
+    },
+    {
+      "name": "KjpPrepareOptions",
+      "kind": "interface",
+      "module": "@kanjieteam/kjdraw/project-package",
+      "href": "./api/reference/#project-package-interface-kjpprepareoptions",
+      "anchor": "project-package-interface-kjpprepareoptions",
+      "summary": "export interface KjpPrepareOptions { signal?: AbortSignal; /** Persist the KJD as metadata with its empty objects map populated by the ordered batches. */ stageDrawing?: (source: { metadata: string; batches: Iterable<str"
+    },
+    {
       "name": "KjpReadLimits",
       "kind": "interface",
       "module": "@kanjieteam/kjdraw/project-package",
@@ -18811,6 +19651,14 @@
       "href": "./api/reference/#project-package-function-openkjppackage",
       "anchor": "project-package-function-openkjppackage",
       "summary": "export declare function openKjpPackage(source: KjpSource, options?: KjpOpenOptions): Promise<KjpOpenResult>;"
+    },
+    {
+      "name": "prepareKjpPackage",
+      "kind": "function",
+      "module": "@kanjieteam/kjdraw/project-package",
+      "href": "./api/reference/#project-package-function-preparekjppackage",
+      "anchor": "project-package-function-preparekjppackage",
+      "summary": "export declare function prepareKjpPackage(options?: KjpCreateOptions, prepare?: KjpPrepareOptions): Promise<KjpPackagePlan>;"
     },
     {
       "name": "BrowserKjpFileBinding",

@@ -208,7 +208,7 @@ function plan(document: KJDocument, tx: KJTransaction, model: KJDesignDefinition
   }
   return [...entities.values()]
 }
-function records(document: KJDocument): KJReadonlyObjectRecord[] { return Object.values(document.snapshot().objects).filter(item => !item.erased && item.kind === 'custom' && item.type === TYPE) }
+function records(document: KJDocument): readonly KJReadonlyObjectRecord[] { return document.listObjects({ kind: 'custom', type: TYPE }) }
 /** Persist a relation over already-correct native geometry. It never creates replacement entities. */
 export function createDesignRelations(document: KJDocument, tx: KJTransaction, name: string, input: unknown, id?: string): KJObjectRecord {
   if (typeof name !== 'string' || !name.trim() || name.length > 128) fail('a design name of 1–128 characters is required')
@@ -222,9 +222,9 @@ export function createDesignRelations(document: KJDocument, tx: KJTransaction, n
     const other = definition(record.payload.definition)
     if (other.bindings.some(binding => entities.some(entity => entity.id === binding.entityId))) fail('an entity already belongs to another design')
   }
-  const record = tx.createObject({ ...(id == null ? {} : { id }), kind: 'custom', type: TYPE, ownerId: document.snapshot().namedObjectsDictionaryId, name,
+  const record = tx.createObject({ ...(id == null ? {} : { id }), kind: 'custom', type: TYPE, ownerId: document.namedObjectsDictionaryId, name,
     payload: { contractVersion: 1, units: tx._draft().header.units, definition: model, geometry: Object.fromEntries(entities.map(entity => [entity.id, geometry(target(tx, entity.id))])) } })
-  tx.addDictionaryEntry(document.snapshot().namedObjectsDictionaryId, `KJDRAW_DESIGN:${name}`, record.id)
+  tx.addDictionaryEntry(document.namedObjectsDictionaryId, `KJDRAW_DESIGN:${name}`, record.id)
   return record
 }
 /** Atomically update parameters and all bound geometry. Manual geometry drift is a conflict. */
@@ -233,6 +233,7 @@ export function updateDesignRelations(document: KJDocument, tx: KJTransaction, i
   if (!record || record.erased || record.kind !== 'custom' || record.type !== TYPE || record.payload.contractVersion !== 1) fail('live version-1 design does not exist')
   if (record!.payload.units !== tx._draft().header.units) fail('drawing units changed; rebind explicitly')
   const model = definition(record!.payload.definition)
+  const prior = resolve(model)
   const keys = model.parameters.map(parameter => parameter.name)
   if (!changes || typeof changes !== 'object' || Array.isArray(changes) || ![Object.prototype, null].includes(Object.getPrototypeOf(changes))) fail('parameter changes must be a plain object')
   const patch = changes as Record<string, unknown>
@@ -244,7 +245,23 @@ export function updateDesignRelations(document: KJDocument, tx: KJTransaction, i
   }
   const saved = record!.payload.geometry as Record<string, unknown>
   for (const entityId of new Set(model.bindings.map(binding => binding.entityId))) if (stableHash(geometry(target(tx, entityId))) !== stableHash(saved?.[entityId])) fail(`geometry conflict at ${entityId}; rebind the manually edited design explicitly`)
-  const entities = plan(document, tx, model, resolve(model), false)
+  const next = resolve(model)
+  const entities = plan(document, tx, model, next, false)
+  // A change to a single driving parameter can disappear when added to a
+  // much larger coordinate. Test displacement per point so an unchanged
+  // orthogonal component cannot reject a representable translation.
+  const moves = new Map<string, { expected: boolean; observed: boolean }>()
+  for (const { entityId, path, expression } of model.bindings) {
+    const key = JSON.stringify([entityId, path.replace(/\.[01]$/, '')])
+    const move = moves.get(key) ?? { expected: false, observed: false }
+    const term = expression.terms[0]
+    if (term && expression.terms.length === 1 && term.coefficient !== 0 && prior[term.parameter] !== next[term.parameter]) move.expected = true
+    if (evaluate(expression, prior) !== evaluate(expression, next)) move.observed = true
+    moves.set(key, move)
+  }
+  for (const move of moves.values()) {
+    if (move.expected && !move.observed) fail('coordinate precision cannot represent the requested change')
+  }
   if (stableHash(model) === stableHash(record!.payload.definition)) fail('parameter update makes no change')
   for (const entity of entities) tx.updateObject(entity.id, { payload: entity.payload })
   return tx.updateObject(record!.id, { payload: { definition: model, geometry: Object.fromEntries(entities.map(entity => [entity.id, geometry(entity)])) } })
@@ -254,7 +271,7 @@ export function updateDesignRelations(document: KJDocument, tx: KJTransaction, i
 export function deleteDesignRelations(document: KJDocument, tx: KJTransaction, id: string): KJObjectRecord {
   const record = tx.getObject(id)
   if (!record || record.erased || record.kind !== 'custom' || record.type !== TYPE || record.payload.contractVersion !== 1) fail('live version-1 design does not exist')
-  const dictionaryId = document.snapshot().namedObjectsDictionaryId
+  const dictionaryId = document.namedObjectsDictionaryId
   const entries = tx.getObject(dictionaryId)?.payload.entries ?? {}
   const keys = Object.entries(entries).filter(([, value]) => value === record.id).map(([key]) => key)
   if (keys.length !== 1 || !keys[0]!.startsWith('KJDRAW_DESIGN:')) fail('design dictionary binding is missing or ambiguous')

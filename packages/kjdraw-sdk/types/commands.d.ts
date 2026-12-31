@@ -5,7 +5,7 @@ import type { KJPointInput } from './grips.js';
 import type { KJDocument } from './document.js';
 import type { KJSelectionManager } from './selection.js';
 import type { KJObjectPatch, KJTransaction } from './transaction.js';
-import type { KJObjectPayload, KJObjectSpec } from './schema.js';
+import type { KJObjectPayload, KJObjectRecord, KJObjectSpec } from './schema.js';
 import type { Point3 } from './geometry/index.js';
 export interface KJCommandEnvelopeContext {
     readonly id?: unknown;
@@ -139,6 +139,7 @@ export interface KJBlockAttributeDefinitionInput {
  * signature without weakening the SDK through an untyped escape hatch.
  */
 export interface KJCommandArguments extends Record<string, unknown> {
+    replaceIds?: readonly string[];
     targetHistoryId?: string;
     resources?: KJEntityBatchResources;
     layout?: KJEntityBatchLayout;
@@ -828,4 +829,6 @@ interface KJPreparedStructuralEdit {
 }
 /** Shared core/approval-preview preflight; counts actual owned erase records. */
 export declare function prepareStructuralEdit(document: KJDocument, args: KJCommandArguments): KJPreparedStructuralEdit;
+/** Use within document.transact. Let errors propagate to roll back the entire operation. */
+export declare function createEntityBatch({ document, transaction }: Pick<KJCommandContext, 'document' | 'transaction'>, args?: KJCommandArguments): KJObjectRecord[];
 export {};

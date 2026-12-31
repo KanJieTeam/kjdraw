@@ -1,4 +1,5 @@
 // Generated from document.ts by scripts/build-typescript.mjs. Do not edit directly.
+import { syncPlanTools } from './plan-tools-constraints.js';
 import { documentFingerprint, planContent } from './document-content.js';
 import { KJ_EVENT_NAMES } from './constants.js';
 import { KJEventBus } from './events.js';
@@ -9,12 +10,24 @@ import { syncPlateAssociations } from './engineering.js';
 import { KJTransaction } from './transaction.js';
 import { envelope, forkRegistry, lookupRecord, publishRegistry, registryKeys, replaceRecord, replacementIds } from './object-registry.js';
 import { normalizeStandardEntityPayload } from './standard-entities.js';
+import { KJCoreWorkerDocumentSession } from './kernel/worker-document.js';
 import { KJCoreDocumentSession } from './kernel/wasm-document.js';
 import { createId } from './ids.js';
 import { canonicalStringify, clone, deepFreeze, nowIso, stableHash, fromHexHandle, toHexHandle } from './utils.js';
 export const KJ_DOCUMENT_HISTORY_ARCHIVE_SCHEMA = 'com.kanjie.kjdraw.document-history@1';
 export const KJ_DOCUMENT_HISTORY_ARCHIVE_LIMIT = 50;
 export const KJ_DOCUMENT_HISTORY_ARCHIVE_MAX_BYTES = 16777216;
+function copyEntity(row, omitted) {
+    if (!omitted?.length) return clone(row);
+    const payload = {
+        ...row.payload
+    };
+    for (const key of omitted)delete payload[key];
+    return clone({
+        ...row,
+        payload
+    });
+}
 function normalizeNativeObject(object) {
     object.handle = object.handle.replace(/[a-z]/g, (value)=>value.toUpperCase());
     object.type = object.type.replace(/[a-z]/g, (value)=>value.toUpperCase());
@@ -174,6 +187,10 @@ export class KJDocument {
     #redo = [];
     #historyLimit;
     #historyBaselineRevision;
+    #activeTransaction = null;
+    _ownsTransaction(transaction) {
+        return this.#activeTransaction !== null && !this.#activeTransaction.closed && transaction._draft() === this.#activeTransaction._draft();
+    }
     #queue = Promise.resolve();
     #authority = null;
     #snapshotCache = null;
@@ -199,12 +216,68 @@ export class KJDocument {
     static open(input, options = {}) {
         return new KJDocument(typeof input === 'string' ? JSON.parse(input) : input, options);
     }
+    static prepareWorkerOpen(source) {
+        if (typeof source !== 'string') throw new KJValidationError('Expected a serialized worker drawing');
+        const state = JSON.parse(source);
+        validateDocumentState(state);
+        const document = KJDocument.create();
+        document.#adoptState(state);
+        document.#historyBaselineRevision = state.revision;
+        return KJDocument.#prepareWorkerAttachment(document, source);
+    }
+    static openWorkerPrepared(source, session) {
+        let finish;
+        try {
+            finish = KJDocument.prepareWorkerOpen(source);
+        } catch (error) {
+            try {
+                session.close();
+            } catch  {}
+            throw error;
+        }
+        return finish(session);
+    }
+    static async prepareWorkerBatchOpen(source, options) {
+        const { metadata, objectCount, batches, signal } = options;
+        const lengths = [
+            ...options.byteLengths
+        ];
+        async function* pages() {
+            const decoder = new TextDecoder('utf-8', {
+                fatal: true
+            });
+            let index = 0, offset = 0;
+            for await (const page of batches){
+                signal?.throwIfAborted();
+                if (!(page instanceof Uint8Array) || page.byteLength === 0 || page.byteLength !== lengths[index++] || (offset += page.byteLength) > source.size) throw new KJValidationError('Invalid staged worker page length');
+                yield decoder.decode(page);
+            }
+            if (index !== lengths.length || offset !== source.size) throw new KJValidationError('Incomplete staged worker drawing');
+        }
+        const document = await KJDocument.openObjectPages(typeof metadata === 'string' ? metadata : JSON.stringify(metadata), objectCount, pages(), signal);
+        return KJDocument.#prepareWorkerAttachment(document, source);
+    }
+    static #prepareWorkerAttachment(document, source) {
+        const fingerprint = document.fingerprint();
+        let pending = source;
+        return (session)=>{
+            if (pending === undefined || !(session instanceof KJCoreWorkerDocumentSession)) throw new KJValidationError('Invalid or consumed worker attachment');
+            const prepared = pending;
+            pending = undefined;
+            session.claimPrepared(prepared, document.id, document.revision, fingerprint);
+            document.#authority = session;
+            return document;
+        };
+    }
     static async openObjectPages(metadata, objectCount, pages, signal) {
         if (!Number.isSafeInteger(objectCount) || objectCount < 0) throw new KJValidationError('Invalid object count');
         const state = JSON.parse(metadata);
-        if (!state || typeof state !== 'object' || Array.isArray(state) || Object.hasOwn(state, 'objects')) throw new KJValidationError('Invalid object page metadata');
+        if (!state || typeof state !== 'object' || Array.isArray(state) || typeof state.spaces?.modelSpaceId !== 'string' || !state.spaces.modelSpaceId || Object.hasOwn(state, 'objects') && (!state.objects || typeof state.objects !== 'object' || Array.isArray(state.objects) || Object.keys(state.objects).length)) {
+            throw new KJValidationError('Invalid object page metadata');
+        }
         state.objects = Object.create(null);
         const document = KJDocument.create();
+        document.#preferBatches = true;
         const model = state.spaces?.modelSpaceId;
         const large = objectCount >= 8192 && typeof model === 'string';
         let ordered = large;
@@ -418,7 +491,7 @@ export class KJDocument {
         return this.#state.schemaVersion;
     }
     get hasAuthoritativeBackend() {
-        return this.#authority != null;
+        return this.#authority != null && !(this.#authority instanceof KJCoreWorkerDocumentSession && this.#authority.closed);
     }
     get history() {
         return Object.freeze({
@@ -641,6 +714,86 @@ export class KJDocument {
             throwOnError: false
         });
     }
+    #context;
+    snapshotContext() {
+        const header = this.header;
+        if (this.#context?.header !== header) this.#context = Object.freeze({
+            header,
+            spaces: this.spaces
+        });
+        return this.#context;
+    }
+    getRevisionsAfter(revision) {
+        if (!Number.isSafeInteger(revision) || revision < -1) throw new KJValidationError('Invalid revision cursor');
+        return deepFreeze(clone(this.#state.revisions.filter((row)=>row.revision > revision)));
+    }
+    #preferBatches = false;
+    get usesStreamedFingerprint() {
+        if (this.#preferBatches) return true;
+        const model = lookupRecord(this.#state, this.modelSpaceId)?.payload.entityIds;
+        return Array.isArray(model) && model.length >= 8192 || registryKeys(this.#state).length >= 8192;
+    }
+    serializeObjectBatches(batchLimit = 1024 * 1024, { includeRevisions = true, utf8 = false } = {}) {
+        if (!Number.isSafeInteger(batchLimit) || batchLimit < 2) throw new RangeError('Invalid object batch byte limit');
+        const state = this.#state, keys = registryKeys(state);
+        const metadata = JSON.stringify({
+            ...envelope(state),
+            revisions: includeRevisions ? state.revisions : [],
+            objects: {}
+        });
+        function* pages() {
+            const encoder = new TextEncoder();
+            const emit = (parts)=>{
+                const text = '{' + parts.join(',') + '}';
+                return utf8 ? encoder.encode(text) : text;
+            };
+            let parts = [], size = 2;
+            for (const id of keys){
+                const entry = JSON.stringify(id) + ':' + JSON.stringify(lookupRecord(state, id));
+                const length = /^[\x00-\x7f]*$/.test(entry) ? entry.length : encoder.encode(entry).length;
+                if (parts.length && size + 1 + length > batchLimit) {
+                    yield emit(parts);
+                    parts = [];
+                    size = 2;
+                }
+                size += length + (parts.length ? 1 : 0);
+                parts.push(entry);
+            }
+            if (parts.length) yield emit(parts);
+        }
+        return {
+            metadata,
+            objectCount: keys.length,
+            batches: pages()
+        };
+    }
+    static openBytes(source, options = {}) {
+        if (!(source instanceof Uint8Array)) throw new KJValidationError('Expected KJD bytes');
+        const document = KJDocument.open(new TextDecoder('utf-8', {
+            fatal: true
+        }).decode(source), options);
+        document.#preferBatches = true;
+        return document;
+    }
+    static async openObjectBatches(source, options = {}) {
+        const { metadata, objectCount, batches } = source;
+        const { signal } = options;
+        signal?.throwIfAborted();
+        async function* pages() {
+            const decoder = new TextDecoder('utf-8', {
+                fatal: true
+            });
+            for await (const batch of batches){
+                signal?.throwIfAborted();
+                if (typeof batch === 'string') yield batch;
+                else if (batch instanceof Uint8Array) yield decoder.decode(batch);
+                else throw new KJValidationError('Invalid serialized object batch');
+            }
+        }
+        const document = await KJDocument.openObjectPages(typeof metadata === 'string' ? metadata : JSON.stringify(metadata), objectCount, pages(), signal);
+        if (options.historyLimit !== undefined) document.#historyLimit = Math.max(1, Number(options.historyLimit));
+        return document;
+    }
     objectBatches(batchSize = 512, serialized = false) {
         if (!Number.isSafeInteger(batchSize) || batchSize < 1) throw new KJValidationError('Invalid object batch size');
         const { objects, ...metadata } = this.#state;
@@ -661,6 +814,43 @@ export class KJDocument {
             objectCount: keys.length,
             batches: batches()
         };
+    }
+    async bindWorkerAuthorityAsync(session, expectedRevision, isCurrent = ()=>true) {
+        if (!(session instanceof KJCoreWorkerDocumentSession)) throw new KJValidationError('Expected a worker document session');
+        session.claimDeferred();
+        try {
+            const verify = ()=>{
+                if (!isCurrent() || this.hasAuthoritativeBackend || session.closed || this.revision !== expectedRevision || session.revision !== expectedRevision) {
+                    throw new KJValidationError('Deferred worker belongs to an obsolete document session');
+                }
+            };
+            verify();
+            const raw = await session.serialize();
+            verify();
+            const accepted = JSON.parse(raw);
+            validateDocumentState(accepted);
+            const serialized = this.serialize();
+            const received = canonicalStringify(accepted);
+            if (received !== serialized && received !== canonicalStringify(this.#canonicalAuthorityCandidate(serialized))) {
+                throw new KJValidationError('Deferred worker returned a mismatched drawing');
+            }
+            return await this.#enqueue(()=>{
+                verify();
+                this.#authority = session;
+                return this;
+            });
+        } catch (error) {
+            try {
+                session.close();
+            } catch  {}
+            throw error;
+        }
+    }
+    bindWorkerAuthority(session, expectedRevision) {
+        if (this.#authority !== session || !(session instanceof KJCoreWorkerDocumentSession) || session.closed || session.revision !== expectedRevision || this.revision !== expectedRevision) {
+            throw new KJValidationError('Expected an attached worker drawing at the requested revision');
+        }
+        return this;
     }
     bindAuthority(session) {
         if (!session || typeof session.commit !== 'function' || typeof session.serialize !== 'function' || typeof session.close !== 'function') {
@@ -689,6 +879,35 @@ export class KJDocument {
         authority.close();
         return true;
     }
+    getHeaderValue(key, field) {
+        const header = this.#state.header;
+        if (!Object.hasOwn(header, key)) return undefined;
+        let value = header[key];
+        if (field !== undefined) {
+            if (!value || typeof value !== 'object' || !Object.hasOwn(value, field)) return undefined;
+            value = value[field];
+        }
+        return deepFreeze(clone(value));
+    }
+    getNativeDxfTableRecords(type) {
+        const native = this.#state.header.nativeDxfRecords;
+        const records = native && typeof native === 'object' && 'tables' in native ? native.tables : undefined;
+        if (!Array.isArray(records)) return Object.freeze([]);
+        const name = type.trim().toUpperCase();
+        const matches = records.filter((row)=>typeof row?.type === 'string' && row.type.toUpperCase() === name && Array.isArray(row.tags) && row.tags.every((tag)=>Number.isInteger(tag?.code) && (typeof tag?.value === 'string' || typeof tag?.value === 'number')));
+        return deepFreeze(clone(matches));
+    }
+    someEntitySourceTag(code, predicate) {
+        if (!Number.isInteger(code) || typeof predicate !== 'function') throw new KJValidationError('Expected a DXF group code and predicate');
+        for (const { payload } of this.#matchingEntityRows({})){
+            const tags = payload.dxfSourceTags ?? payload.rawTags;
+            if (!Array.isArray(tags)) continue;
+            for (const tag of tags){
+                if (tag?.code === code && (typeof tag.value === 'string' || typeof tag.value === 'number') && predicate(tag.value)) return true;
+            }
+        }
+        return false;
+    }
     getObject(id, { includeErased = false } = {}) {
         const object = lookupRecord(this.#state, String(id));
         if (!object || object.id !== String(id) || object.erased && !includeErased) return null;
@@ -714,6 +933,83 @@ export class KJDocument {
         }
         const result = Object.freeze(records);
         this.#queryCache.set(key, result);
+        return result;
+    }
+    get modelSpaceId() {
+        return this.#state.spaces.modelSpaceId;
+    }
+    getObjectType(id) {
+        const row = lookupRecord(this.#state, id);
+        return row?.id === id && !row.erased ? row.type : null;
+    }
+    *#matchingEntityRows(options) {
+        const state = this.#state;
+        const { ownerId, includeErased, type } = options;
+        const target = type?.toUpperCase();
+        const ids = ownerId == null ? registryKeys(state) : this.#entitiesByOwner(ownerId);
+        for (const id of ids){
+            const row = lookupRecord(state, id);
+            if (row?.kind !== 'entity' || row.erased && !includeErased) continue;
+            if (target != null && row.type !== target) continue;
+            yield row;
+        }
+    }
+    listEntityIds(options = {}) {
+        return Array.from(this.#matchingEntityRows(options), (row)=>row.id);
+    }
+    listEntityPayloadFields(keys, { ownerId, includeId = false } = {}) {
+        const rows = [];
+        const fields = [
+            ...new Set(keys)
+        ];
+        for (const row of this.#matchingEntityRows(ownerId == null ? {} : {
+            ownerId
+        })){
+            let selected;
+            for (const key of fields){
+                if (!Object.hasOwn(row.payload, key)) continue;
+                selected ??= Object.create(null);
+                selected[key] = row.payload[key];
+            }
+            if (selected) {
+                const projection = deepFreeze(clone(selected));
+                rows.push(includeId ? Object.freeze({
+                    id: row.id,
+                    fields: projection
+                }) : projection);
+            }
+        }
+        return rows;
+    }
+    copyEntities(options = {}) {
+        return Array.from(this.#matchingEntityRows(options), (row)=>copyEntity(row, options.omitPayloadFields));
+    }
+    copyEntitiesById(ids, options = {}) {
+        const rows = [];
+        for (const id of ids){
+            const row = lookupRecord(this.#state, id);
+            if (row?.kind === 'entity' && row.id === id && !row.erased) rows.push(copyEntity(row, options.omitPayloadFields));
+        }
+        return rows;
+    }
+    async copyEntitiesProgressively(options = {}, onProgress) {
+        const { batchSize = 512, signal } = options;
+        if (!Number.isSafeInteger(batchSize) || batchSize <= 0) throw new KJValidationError('Invalid copy batch size');
+        signal?.throwIfAborted();
+        const omitted = options.omitPayloadFields?.slice();
+        const state = this.#state;
+        const ids = this.listEntityIds(options);
+        const result = [];
+        for(let offset = 0; offset < ids.length; offset += batchSize){
+            const end = Math.min(ids.length, offset + batchSize);
+            for(let i = offset; i < end; i++)result.push(copyEntity(lookupRecord(state, ids[i]), omitted));
+            await onProgress?.(end, ids.length);
+            signal?.throwIfAborted();
+            if (end < ids.length) {
+                await yieldImportTask();
+                signal?.throwIfAborted();
+            }
+        }
         return result;
     }
     listEntities(options = {}) {
@@ -823,11 +1119,24 @@ export class KJDocument {
         this.#queue = result.catch(()=>undefined);
         return result;
     }
+    #enqueueMutation(work) {
+        const scheduled = this.#authority;
+        return this.#enqueue(()=>{
+            const worker = scheduled instanceof KJCoreWorkerDocumentSession ? scheduled : this.#authority;
+            const checkWorker = ()=>{
+                if (worker instanceof KJCoreWorkerDocumentSession && (worker.closed || this.#authority !== worker)) {
+                    throw new KJValidationError('Worker document session is closed or obsolete');
+                }
+            };
+            checkWorker();
+            return work(checkWorker);
+        });
+    }
     transact(label, work, options = {}) {
         if (typeof work !== 'function') return Promise.reject(new KJTransactionError('Transaction callback must be a function'));
-        return this.#enqueue(()=>this.#performTransaction(label, work, options));
+        return this.#enqueueMutation((check)=>this.#performTransaction(label, work, options, check));
     }
-    async #performTransaction(label, work, options) {
+    async #performTransaction(label, work, options, checkWorker) {
         if (options.expectedRevision != null && Number(options.expectedRevision) !== this.#state.revision) {
             throw new KJRevisionConflictError(Number(options.expectedRevision), this.#state.revision, {
                 documentId: this.id
@@ -840,8 +1149,10 @@ export class KJDocument {
             metadata: options.metadata ?? {}
         });
         try {
+            this.#activeTransaction = transaction;
             const result = await work(transaction);
             syncPlateAssociations(transaction, before);
+            syncPlanTools(transaction, before);
             let changes;
             if (isDxfImport(options)) {
                 try {
@@ -883,7 +1194,9 @@ export class KJDocument {
             if (this.#state !== before) throw new KJTransactionError('Document session changed before commit', {
                 label
             });
+            checkWorker();
             const accepted = await this.#acceptAuthoritativeCommit(draft, before.revision, changes);
+            checkWorker();
             const changedEntityIds = accepted === draft ? changes : undefined;
             if (this.#state !== before) throw new KJTransactionError('Document session changed during commit', {
                 label
@@ -908,10 +1221,12 @@ export class KJDocument {
             throw new KJTransactionError(`Transaction failed: ${label}`, {
                 label
             }, error);
+        } finally{
+            this.#activeTransaction = null;
         }
     }
     undo(options = {}) {
-        return this.#enqueue(async ()=>{
+        return this.#enqueueMutation(async (checkWorker)=>{
             const entry = this.#requireHistoryTarget('undo', options);
             if (!entry) return false;
             const current = this.#state;
@@ -922,7 +1237,9 @@ export class KJDocument {
                 ...options
             });
             const changes = validateChange(current, restored);
+            checkWorker();
             const accepted = await this.#acceptAuthoritativeCommit(restored, current.revision, changes);
+            checkWorker();
             const changedEntityIds = accepted === restored ? changes : undefined;
             if (this.#state !== current) throw new KJTransactionError('Document session changed during undo');
             this.#undo.pop();
@@ -936,7 +1253,7 @@ export class KJDocument {
         });
     }
     redo(options = {}) {
-        return this.#enqueue(async ()=>{
+        return this.#enqueueMutation(async (checkWorker)=>{
             const entry = this.#requireHistoryTarget('redo', options);
             if (!entry) return false;
             const before = this.#state;
@@ -947,7 +1264,9 @@ export class KJDocument {
                 ...options
             });
             const changes = validateChange(before, restored);
+            checkWorker();
             const accepted = await this.#acceptAuthoritativeCommit(restored, before.revision, changes);
+            checkWorker();
             const changedEntityIds = accepted === restored ? changes : undefined;
             if (this.#state !== before) throw new KJTransactionError('Document session changed during redo');
             this.#redo.pop();
@@ -988,7 +1307,8 @@ export class KJDocument {
         const authority = this.#authority;
         const sourceState = this.#state;
         try {
-            if (authority instanceof KJCoreDocumentSession && authority.supportsObjectDelta) {
+            let readBack = false;
+            if ((authority instanceof KJCoreDocumentSession || authority instanceof KJCoreWorkerDocumentSession) && authority.supportsObjectDelta) {
                 const delta = ids ? {
                     documentId: candidate.documentId,
                     revision: candidate.revision,
@@ -1001,15 +1321,16 @@ export class KJDocument {
                 } : objectDelta(sourceState, candidate);
                 if (delta) {
                     const request = canonicalStringify(delta);
-                    const receipt = authority.commitObjectDelta(request, expectedRevision);
+                    const receipt = authority instanceof KJCoreWorkerDocumentSession ? await authority.commitObjectDelta(request, expectedRevision) : authority.commitObjectDelta(request, expectedRevision);
                     if (this.#authority !== authority || this.#state !== sourceState) {
                         throw new KJValidationError('Object delta belongs to an obsolete document session');
                     }
-                    return applyReceipt(sourceState, candidate, request, receipt, ids);
+                    if (typeof receipt === 'string') return applyReceipt(sourceState, candidate, request, receipt, ids);
+                    readBack = true;
                 }
             }
             const serialized = canonicalStringify(candidate) ?? '';
-            const acceptedSource = await authority.commit(serialized, expectedRevision);
+            const acceptedSource = readBack ? await authority.serialize() : await authority.commit(serialized, expectedRevision);
             if (this.#authority !== authority || this.#state !== sourceState) {
                 throw new KJValidationError('Authoritative backend response belongs to an obsolete document session');
             }
@@ -1022,7 +1343,7 @@ export class KJDocument {
             return accepted;
         } catch (error) {
             if (this.#authority === authority) {
-                this.#authority = null;
+                if (!(authority instanceof KJCoreWorkerDocumentSession)) this.#authority = null;
                 try {
                     authority.close();
                 } catch  {}

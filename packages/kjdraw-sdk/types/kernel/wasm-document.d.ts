@@ -30,6 +30,7 @@ export type KJCoreDocumentModule = KJCoreDocumentExports | {
     exports: KJCoreDocumentExports;
 };
 export type KJCoreDocumentInput = string | Record<string, unknown>;
+type WorkerPage = KJCoreDocumentInput | Uint8Array;
 export declare class KJCoreDocumentSession {
     #private;
     constructor(exports: KJCoreDocumentExports, handle: number);
@@ -43,6 +44,10 @@ export declare class KJCoreDocumentSession {
     readStateAsync(signal?: AbortSignal): Promise<KJDocumentState>;
     fingerprint(): string;
     commit(source: KJCoreDocumentInput, expectedRevision?: number): string;
+    /** Commit with native validation when the host requests a separate readback. */
+    commitValidated(source: KJCoreDocumentInput, expectedRevision?: number): number;
+    /** The transport negotiates both capability and a known wire format. */
+    get objectDeltaVersion(): 0 | 1;
     get supportsObjectDelta(): boolean;
     /** v1 returns the accepted change set as JSON, not a complete KJD. */
     commitObjectDelta(source: KJCoreDocumentInput, expectedRevision?: number): string;
@@ -58,7 +63,7 @@ export interface KJCoreDocumentBatches {
     signal?: AbortSignal;
 }
 export interface KJCoreDocumentBatchStream extends Omit<KJCoreDocumentBatches, 'batches'> {
-    batches: Iterable<KJCoreDocumentInput> | AsyncIterable<KJCoreDocumentInput>;
+    batches: Iterable<WorkerPage> | AsyncIterable<WorkerPage>;
 }
 export declare function openKJCoreDocumentBatches(module: unknown, input: KJCoreDocumentBatches): KJCoreDocumentSession;
 export declare function openKJCoreDocumentBatchStream(module: unknown, input: KJCoreDocumentBatchStream): Promise<KJCoreDocumentSession>;

@@ -1,4 +1,11 @@
 // Generated from workbench.ts by scripts/build-typescript.mjs. Do not edit directly.
+import { createToolDock } from './professional-tools.js';
+import { openPlanToolsPanel } from './plan-tools.js';
+import { openFormatTools } from './format-tools.js';
+import { openBaseReviewPanel } from './base-review-panel.js';
+import { draftingSnap, draftingCoordinate, openDraftingExtras } from './drafting-extras.js';
+import { transferReviewNotes, addRevisionClouds } from './base-review.js';
+import { openParameterPanel } from './parameter-panel.js';
 import { hasRecoverySource } from './dxf-recovery.js';
 import { KJAdapterError, KJValidationError } from './errors.js';
 import { sceneCursor } from './snap-scene.js';
@@ -104,6 +111,9 @@ const copy = {
         draw: 'Draw',
         modify: 'Modify',
         view: 'View',
+        professional: 'More tools',
+        baseReview: 'Compare bases',
+        parameters: 'Parameters',
         inspectDrawing: 'Inspect',
         select: 'Select',
         pan: 'Pan',
@@ -367,6 +377,9 @@ const copy = {
         draw: '绘图',
         modify: '修改',
         view: '视图',
+        professional: '更多工具',
+        baseReview: '底图换版',
+        parameters: '设计参数',
         inspectDrawing: '图纸分析',
         select: '选择',
         pan: '平移',
@@ -1425,6 +1438,7 @@ export class KJDrawWorkbench {
     setLocale(locale) {
         if (locale !== 'en' && locale !== 'zh-CN') throw new RangeError(`Unsupported KJDraw workbench locale: ${String(locale)}`);
         this.#locale = locale;
+        this.#initDock();
         this.#boundarySession?.setLocale(locale === 'zh-CN' ? 'zh' : 'en');
         this.#updateCopy();
         this.#refreshDocumentPanels();
@@ -1732,6 +1746,101 @@ export class KJDrawWorkbench {
         this.#setMessage(`${this.#t('open')} · ${this.#fileName}`);
         return drawing;
     }
+    openBaseReview(previous) {
+        const drawing = this.document;
+        const active = ()=>drawing && this.document === drawing && this.spaceId === drawing.modelSpaceId && this.sdk.documents.get(drawing.id) === drawing && !this.#abort.signal.aborted ? drawing : null;
+        return openBaseReviewPanel({
+            root: this.root,
+            getDocument: active,
+            locale: this.#locale,
+            theme: this.#theme,
+            signal: this.#abort.signal,
+            ...previous ? {
+                previous
+            } : {},
+            ...!this.#readOnly && !this.paperPreview ? {
+                onClouds: async (review, signal)=>{
+                    if (active() !== drawing || !drawing || this.#readOnly) throw Error('Reopen the review');
+                    await addRevisionClouds(drawing, review, {
+                        approved: true,
+                        signal
+                    });
+                    this.#refreshViewport();
+                },
+                onApply: async (review, ids, signal)=>{
+                    const doc = active();
+                    if (!doc || this.#readOnly || this.paperPreview) throw new Error('Review is no longer editable');
+                    await transferReviewNotes(doc, review, {
+                        ids,
+                        approved: true,
+                        signal
+                    });
+                    this.#refreshViewport();
+                }
+            } : {}
+        });
+    }
+    #proDock;
+    #initDock() {
+        this.#proDock?.disconnect();
+        return this.#proDock = createToolDock({
+            root: this.root,
+            locale: this.#locale,
+            signal: this.#abort.signal,
+            getDocument: ()=>this.document,
+            open: (n)=>{
+                try {
+                    this.openProfessionalTool(n);
+                } catch (error) {
+                    this.#setMessage(String(error));
+                }
+            }
+        });
+    }
+    openProfessionalTool(operation = 23) {
+        const getDocument = ()=>this.spaceId === this.document?.modelSpaceId ? this.document : null;
+        const canEdit = ()=>!!getDocument() && !this.#readOnly;
+        const options = {
+            root: this.root,
+            getDocument,
+            getSelection: ()=>this.#selection?.ids ?? [],
+            locale: this.#locale,
+            signal: this.#abort.signal,
+            canEdit,
+            onApplied: ()=>{
+                this.renderer.render();
+                this.#refreshViewport();
+            },
+            operation
+        };
+        if (!Number.isInteger(operation) || operation < 1 || operation > 48) throw Error('Invalid drawing tool');
+        if (operation === 2 || operation === 3) return this.openBaseReview();
+        if (operation >= 5 && operation <= 11) return openFormatTools(options);
+        if (operation >= 12 && operation <= 34 && operation !== 23) return openDraftingExtras(this, this.#abort.signal, canEdit, operation);
+        if (operation >= 35 && operation <= 44) return openPlanToolsPanel({
+            ...options,
+            selection: options.getSelection(),
+            theme: this.#theme,
+            backend: this.sdk.contourBackend
+        });
+        return (this.#proDock ?? this.#initDock()).show(operation);
+    }
+    openParameters() {
+        const space = this.spaceId;
+        return openParameterPanel({
+            root: this.root,
+            locale: this.#locale,
+            theme: this.#theme,
+            signal: this.#abort.signal,
+            getDocument: ()=>this.spaceId === space ? this.document : null,
+            selection: this.#selection?.ids ?? [],
+            ...!this.#readOnly && space === this.document?.spaces.modelSpaceId ? {
+                apply: (command, args, expectedRevision)=>this.execute(command, args, {
+                        expectedRevision
+                    })
+            } : {}
+        });
+    }
     openInspection({ view, operation, preview } = {}) {
         const space = this.spaceId;
         return openDrawingInspection({
@@ -1932,14 +2041,14 @@ export class KJDrawWorkbench {
         <div class="group"><button type="button" class="tool active" data-tool="select">${icon('select')}<small data-copy="select">${t('select')}</small></button><button type="button" class="tool" data-tool="pan">${icon('pan')}<small data-copy="pan">${t('pan')}</small></button><span data-copy="view">${t('view')}</span></div>
         <div class="group"><button type="button" class="tool" data-tool="point" ${readonly ? 'disabled' : ''}>${icon('point')}<small data-draft-label="point">${this.#localizedControlText(draftToolText.point)}</small></button><button type="button" class="tool" data-tool="line" ${readonly ? 'disabled' : ''}>${icon('line')}<small data-copy="line">${t('line')}</small></button><button type="button" class="tool" data-tool="polyline" ${readonly ? 'disabled' : ''}>${icon('polyline')}<small data-copy="polyline">${t('polyline')}</small></button><button type="button" class="tool" data-tool="circle" ${readonly ? 'disabled' : ''}>${icon('circle')}<small data-copy="circle">${t('circle')}</small></button><button type="button" class="tool" data-tool="arc" ${readonly ? 'disabled' : ''}>${icon('arc')}<small data-copy="arc">${t('arc')}</small></button><button type="button" class="tool" data-tool="ellipse" ${readonly ? 'disabled' : ''}>${icon('ellipse')}<small data-draft-label="ellipse">${this.#localizedControlText(draftToolText.ellipse)}</small></button><button type="button" class="tool" data-tool="rectangle" ${readonly ? 'disabled' : ''}>${icon('rectangle')}<small data-copy="rectangle">${t('rectangle')}</small></button><button type="button" class="tool" data-tool="polygon" ${readonly ? 'disabled' : ''}>${icon('rectangle')}<small data-draft-label="polygon">${this.#localizedControlText(draftToolText.polygon)}</small></button><button type="button" class="tool" data-tool="dimension" ${readonly ? 'disabled' : ''}>${icon('measure')}<small data-draft-label="dimension">${this.#localizedControlText(draftToolText.dimension)}</small></button><button type="button" class="tool" data-tool="leader" ${readonly ? 'disabled' : ''}>${icon('text')}<small data-draft-label="leader">${this.#localizedControlText(draftToolText.leader)}</small></button><button type="button" class="tool" data-tool="text" ${readonly ? 'disabled' : ''}>${icon('text')}<small data-copy="text">${t('text')}</small></button><button type="button" class="tool" data-action="block-create" ${readonly ? 'disabled' : ''}>${icon('plus')}<small data-copy="blockCreate">${t('blockCreate')}</small></button><button type="button" class="tool" data-action="component-library" ${readonly ? 'disabled' : ''}>${icon('layers')}<small data-copy="componentLibrary">${t('componentLibrary')}</small></button><button type="button" class="tool" data-action="draft" ${readonly ? 'disabled' : ''}>${icon('plus')}<small data-copy="moreDraw">${t('moreDraw')}</small></button><span data-copy="draw">${t('draw')}</span></div>
         <div class="group"><button type="button" class="tool" data-tool="move" ${readonly ? 'disabled' : ''}>${icon('move')}<small data-copy="move">${t('move')}</small></button><button type="button" class="tool" data-tool="copy" ${readonly ? 'disabled' : ''}>${icon('copy')}<small data-copy="copy">${t('copy')}</small></button><button type="button" class="tool" data-action="modify" ${readonly ? 'disabled' : ''}>${icon('rotate')}<small data-copy="modifyTools">${t('modifyTools')}</small></button><button type="button" class="tool" data-action="undo" ${readonly ? 'disabled' : ''}>${icon('undo')}<small data-copy="undo">${t('undo')}</small></button><button type="button" class="tool" data-action="redo" ${readonly ? 'disabled' : ''}>${icon('redo')}<small data-copy="redo">${t('redo')}</small></button><button type="button" class="tool" data-action="erase" ${readonly ? 'disabled' : ''}>${icon('delete')}<small data-copy="erase">${t('erase')}</small></button><span data-copy="modify">${t('modify')}</span></div>
-        <div class="group"><button type="button" class="tool" data-action="inspect-drawing">${icon('area')}<small data-copy="inspectDrawing">${t('inspectDrawing')}</small></button><button type="button" class="tool" data-action="fit">${icon('fit')}<small data-copy="fit">${t('fit')}</small></button><button type="button" class="tool" data-action="grid">${icon('grid')}<small data-copy="grid">${t('grid')}</small></button><button type="button" class="tool" data-action="snap-settings" ${readonly ? 'disabled' : ''}>${icon('point')}<small data-copy="snapSettings">${t('snapSettings')}</small></button><button type="button" class="tool" data-tool="measure">${icon('measure')}<small data-copy="measure">${t('measure')}</small></button><span data-copy="view">${t('view')}</span></div>
+        <div class="group"><button type="button" class="tool" data-action="professional">${icon('area')}<small data-copy="professional">${t('professional')}</small></button><div class="kj-pins"></div><button type="button" class="tool" data-action="base-review">${icon('area')}<small data-copy="baseReview">${t('baseReview')}</small></button><button type="button" class="tool" data-action="parameters">${icon('measure')}<small data-copy="parameters">${t('parameters')}</small></button><button type="button" class="tool" data-action="inspect-drawing">${icon('area')}<small data-copy="inspectDrawing">${t('inspectDrawing')}</small></button><button type="button" class="tool" data-action="fit">${icon('fit')}<small data-copy="fit">${t('fit')}</small></button><button type="button" class="tool" data-action="grid">${icon('grid')}<small data-copy="grid">${t('grid')}</small></button><button type="button" class="tool" data-action="snap-settings" ${readonly ? 'disabled' : ''}>${icon('point')}<small data-copy="snapSettings">${t('snapSettings')}</small></button><button type="button" class="tool" data-tool="measure">${icon('measure')}<small data-copy="measure">${t('measure')}</small></button><span data-copy="view">${t('view')}</span></div>
       </nav>
       <div class="workspace ${this.#options.showLayers === false ? 'no-layers' : ''} ${this.#options.showInspector === false ? 'no-inspector' : ''}">
         <aside class="side layers" ${this.#options.showLayers === false ? 'hidden' : ''}><h2 data-copy="layers">${t('layers')}</h2><div data-layers></div></aside>
         <main class="canvas-wrap"><div class="drawing-space"><select data-drawing-layout></select><span data-paper-preview role="status" hidden></span></div><canvas class="cad-canvas" data-canvas aria-label="KJDraw CAD canvas"></canvas><canvas class="overlay" data-overlay aria-hidden="true"></canvas><span class="snap" data-snap></span><nav class="navigator" aria-label="${t('view')}"><button type="button" class="active" data-tool="select" data-copy-title="select" title="${t('select')}">${icon('select')}</button><button type="button" data-tool="pan" data-copy-title="pan" title="${t('pan')}">${icon('pan')}</button><button type="button" data-action="nav-fit" data-copy-title="fit" title="${t('fit')}">${icon('fit')}</button><button type="button" data-action="zoom-in" data-copy-title="zoomIn" title="${t('zoomIn')}">${icon('zoom-in')}</button><button type="button" data-action="zoom-out" data-copy-title="zoomOut" title="${t('zoomOut')}">${icon('zoom-out')}</button></nav><div class="draft-actions" data-draft-actions hidden><button type="button" data-action="draft-undo" data-copy="undoPoint">${t('undoPoint')}</button><button type="button" data-action="draft-finish" data-copy="finish">${t('finish')}</button><button type="button" data-action="draft-close" data-copy="closeShape">${t('closeShape')}</button></div><div class="command"><span data-copy="command">${t('command')}</span><input data-command aria-label="${t('command')}" placeholder="${t('commandHint')}" autocomplete="off"><button type="button" data-action="run-command" data-copy="run">${t('run')}</button></div><div class="hint" data-hint>${t('ready')}</div></main>
         <aside class="side right" ${this.#options.showInspector === false ? 'hidden' : ''}><h2 data-copy="properties">${t('properties')}</h2><div class="inspector" data-inspector><p class="empty">${t('noSelection')}</p></div></aside>
       </div>
-      <footer class="statusbar"><span class="message" data-message>${readonly ? t('readonly') : t('ready')}</span><span data-coordinate>X 0.000 · Y 0.000</span><span data-selection>0 ${t('selected')}</span><b data-count>0 ${t('entities')}</b><span data-revision>REV 0</span><button type="button" class="draft-toggle" data-action="ortho" aria-pressed="false"><span data-copy="ortho">${t('ortho')}</span></button><button type="button" class="draft-toggle" data-action="polar" aria-pressed="false"><span data-copy="polar">${t('polar')}</span></button><span data-zoom>100%</span></footer>
+      <footer class="statusbar"><span class="message" data-message>${readonly ? t('readonly') : t('ready')}</span><span data-hatch-warning role="status" hidden></span><span data-coordinate>X 0.000 · Y 0.000</span><span data-selection>0 ${t('selected')}</span><b data-count>0 ${t('entities')}</b><span data-revision>REV 0</span><button type="button" class="draft-toggle" data-action="ortho" aria-pressed="false"><span data-copy="ortho">${t('ortho')}</span></button><button type="button" class="draft-toggle" data-action="polar" aria-pressed="false"><span data-copy="polar">${t('polar')}</span></button><span data-zoom>100%</span></footer>
       <dialog class="modify-dialog" data-modification-dialog aria-label="${t('modifyTitle')}">
         <div class="modify-form" data-modification-form>
           <header class="modify-head"><h2 data-copy="modifyTitle">${t('modifyTitle')}</h2><p data-copy="modifyDescription">${t('modifyDescription')}</p></header>
@@ -2173,6 +2282,22 @@ export class KJDrawWorkbench {
             signal
         });
         query(this.root, '[data-action="redo"]').addEventListener('click', ()=>void this.#run(()=>this.execute('REDO')), {
+            signal
+        });
+        this.#initDock();
+        const menu = query(this.root, '[data-action="professional"]');
+        menu.addEventListener('click', ()=>this.openProfessionalTool(), {
+            signal
+        });
+        query(this.root, '[data-action="base-review"]').addEventListener('click', ()=>{
+            if (this.document && this.spaceId === this.document.modelSpaceId) this.openBaseReview();
+            else this.#setMessage(this.#t('paperPreview'));
+        }, {
+            signal
+        });
+        query(this.root, '[data-action="parameters"]').addEventListener('click', ()=>{
+            if (this.document) this.openParameters();
+        }, {
             signal
         });
         query(this.root, '[data-action="inspect-drawing"]').addEventListener('click', ()=>{
@@ -3107,7 +3232,7 @@ export class KJDrawWorkbench {
             return false;
         }
         const result = await this.#run(()=>({
-                spec: gesture.session.addInput(value, this.#draftInputDirection ?? undefined)
+                spec: gesture.session.addInput(draftingCoordinate(gesture.document, value), this.#draftInputDirection ?? undefined)
             }));
         if (!result) return false;
         const { spec } = result;
@@ -4514,7 +4639,7 @@ export class KJDrawWorkbench {
             this.#cancelGesture();
             return;
         }
-        await this.#addModificationPoint(parseDraftCoordinate(value, gesture.points.at(-1)));
+        await this.#addModificationPoint(parseDraftCoordinate(draftingCoordinate(gesture.document, value), gesture.points.at(-1)));
     }
     #beginBoundaryEdit(operation) {
         if (this.#readOnly) throw new Error(this.#t('readonly'));
@@ -4860,7 +4985,7 @@ export class KJDrawWorkbench {
             return null;
         }
         const referencePoint = this.#orthoBase();
-        const candidate = this.sdk.snap(sceneCursor(world, this.renderer), {
+        const candidate = draftingSnap(sceneCursor(world, this.renderer), {
             document: drawing,
             ...excludeIds.length ? {
                 excludeEntityIds: excludeIds
@@ -4871,7 +4996,7 @@ export class KJDrawWorkbench {
             ...referencePoint ? {
                 referencePoint
             } : {}
-        })[0];
+        }, this.sdk);
         this.#snapMode = candidate?.mode ?? null;
         this.#snapCandidate = candidate ?? null;
         return candidate ? [
@@ -7433,10 +7558,17 @@ export class KJDrawWorkbench {
         const warning = this.root.querySelector('[data-hatch-warning]');
         if (!warning) return;
         const denseHatches = this.renderer.report.hatchDiagnostics?.filter((item)=>item.reason === 'budget').length ?? 0;
-        warning.hidden = denseHatches === 0;
+        const { unsupported, unsupportedTypes, approximated, approximateTypes } = this.renderer.report;
+        warning.hidden = denseHatches === 0 && !unsupported;
+        warning.title = [
+            unsupported ? unsupportedTypes.join(', ') : '',
+            approximated ? (this.#locale === 'zh-CN' ? '近似显示 ' : 'Approximate ') + approximateTypes.join(', ') : ''
+        ].filter(Boolean).join(' · ');
+        if (!denseHatches) warning.textContent = '';
         if (denseHatches) {
             warning.textContent = this.#locale === 'zh-CN' ? `${denseHatches} 个填充过密，当前仅显示部分图案。请放大查看。` : `${denseHatches} dense hatches are partially displayed. Zoom in to inspect their patterns.`;
         }
+        if (unsupported) warning.textContent += (denseHatches ? ' · ' : '') + (this.#locale === 'zh-CN' ? '当前视图未显示 ' + unsupported + ' 个对象' : unsupported + ' unsupported in view');
     }
     #kv(label, value) {
         const row = document.createElement('div');

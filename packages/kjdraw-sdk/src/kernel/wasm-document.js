@@ -54,7 +54,7 @@ function assertDocumentAbi(source) {
     return candidate;
 }
 function withUtf8(exports, source, callback) {
-    const bytes = new TextEncoder().encode(typeof source === 'string' ? source : JSON.stringify(source));
+    const bytes = source instanceof Uint8Array ? source.buffer === exports.memory.buffer ? new Uint8Array(source) : source : new TextEncoder().encode(typeof source === 'string' ? source : JSON.stringify(source));
     const pointer = Number(exports.kjcore_alloc_u8(bytes.length));
     if (bytes.length && !pointer) throw new KJValidationError('KJCore 无法分配 KJD 输入缓冲区');
     try {
@@ -180,13 +180,23 @@ export class KJCoreDocumentSession {
         return readByteResult(this.#exports, 'document_fingerprint', Number(this.#exports.kjcore_document_fingerprint(this.#handle)));
     }
     commit(source, expectedRevision = this.revision) {
+        this.commitValidated(source, expectedRevision);
+        return this.serialize();
+    }
+    commitValidated(source, expectedRevision = this.revision) {
         this.#assertOpen();
         expectedRevision = Number(expectedRevision);
-        if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw new KJValidationError('KJCore expectedRevision 必须是非负安全整数');
+        if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0 || expectedRevision >= Number.MAX_SAFE_INTEGER) {
+            throw new KJValidationError('Invalid document base revision');
+        }
         const result = withUtf8(this.#exports, source, (pointer, length)=>Number(this.#exports.kjcore_document_commit_kjd(this.#handle, pointer, length, expectedRevision)));
         if (result !== 1) throw failure(this.#exports, 'document_commit_kjd', result);
-        if (this.revision !== expectedRevision + 1) throw new KJValidationError('KJCore 提交后的修订号不连续');
-        return this.serialize();
+        const revision = this.revision;
+        if (revision !== expectedRevision + 1) throw new KJValidationError('KJCore 提交后的修订号不连续');
+        return revision;
+    }
+    get objectDeltaVersion() {
+        return this.supportsObjectDelta ? 1 : 0;
     }
     get supportsObjectDelta() {
         return typeof this.#exports.kjcore_document_commit_object_delta === 'function' && Number(this.#exports.kjcore_document_object_delta_version?.()) === 1;
@@ -243,6 +253,14 @@ function beginImport(module, { metadata, objectCount, signal }) {
         throw new KJValidationError('Invalid KJD object count');
     }
     signal?.throwIfAborted();
+    const root = typeof metadata === 'string' ? JSON.parse(metadata) : metadata;
+    if (root && typeof root === 'object' && 'objects' in root) {
+        const { objects, ...fields } = root;
+        if (!objects || typeof objects !== 'object' || Array.isArray(objects) || Object.keys(objects).length) {
+            throw new KJValidationError('Invalid KJD batch metadata');
+        }
+        metadata = fields;
+    }
     const handle = withUtf8(wasm, metadata, (p, n)=>Number(wasm.kjcore_document_import_begin(p, n, objectCount)));
     if (!Number.isInteger(handle) || handle <= 0) throw failure(wasm, 'document_import_begin', handle);
     let pending = true;

@@ -44,6 +44,7 @@ export interface KJCoreDocumentExports {
 
 export type KJCoreDocumentModule = KJCoreDocumentExports | { exports: KJCoreDocumentExports }
 export type KJCoreDocumentInput = string | Record<string, unknown>
+type WorkerPage = KJCoreDocumentInput | Uint8Array
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object'
@@ -81,8 +82,12 @@ function assertDocumentAbi(source: unknown): KJCoreDocumentExports {
   return candidate as unknown as KJCoreDocumentExports
 }
 
-function withUtf8<Result>(exports: KJCoreDocumentExports, source: KJCoreDocumentInput, callback: (pointer: number, length: number) => Result): Result {
-  const bytes = new TextEncoder().encode(typeof source === 'string' ? source : JSON.stringify(source))
+function withUtf8<Result>(exports: KJCoreDocumentExports, source: WorkerPage, callback: (pointer: number, length: number) => Result): Result {
+  // Worker pages are already UTF-8. A view into the module itself must be
+  // copied before allocating, because memory.grow can detach its buffer.
+  const bytes = source instanceof Uint8Array
+    ? source.buffer === exports.memory.buffer ? new Uint8Array(source) : source
+    : new TextEncoder().encode(typeof source === 'string' ? source : JSON.stringify(source))
   const pointer = Number(exports.kjcore_alloc_u8(bytes.length))
   if (bytes.length && !pointer) throw new KJValidationError('KJCore 无法分配 KJD 输入缓冲区')
   try {
@@ -218,16 +223,28 @@ export class KJCoreDocumentSession {
   }
 
   commit(source: KJCoreDocumentInput, expectedRevision: number = this.revision): string {
+    this.commitValidated(source, expectedRevision)
+    return this.serialize()
+  }
+
+  /** Commit with native validation when the host requests a separate readback. */
+  commitValidated(source: KJCoreDocumentInput, expectedRevision: number = this.revision): number {
     this.#assertOpen()
     expectedRevision = Number(expectedRevision)
-    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw new KJValidationError('KJCore expectedRevision 必须是非负安全整数')
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0 || expectedRevision >= Number.MAX_SAFE_INTEGER) {
+      throw new KJValidationError('Invalid document base revision')
+    }
     const result = withUtf8(this.#exports, source, (pointer, length) => Number(
       this.#exports.kjcore_document_commit_kjd(this.#handle, pointer, length, expectedRevision),
     ))
     if (result !== 1) throw failure(this.#exports, 'document_commit_kjd', result)
-    if (this.revision !== expectedRevision + 1) throw new KJValidationError('KJCore 提交后的修订号不连续')
-    return this.serialize()
+    const revision = this.revision
+    if (revision !== expectedRevision + 1) throw new KJValidationError('KJCore 提交后的修订号不连续')
+    return revision
   }
+
+  /** The transport negotiates both capability and a known wire format. */
+  get objectDeltaVersion(): 0 | 1 { return this.supportsObjectDelta ? 1 : 0 }
 
   get supportsObjectDelta(): boolean {
     return typeof this.#exports.kjcore_document_commit_object_delta === 'function' &&
@@ -284,7 +301,7 @@ export interface KJCoreDocumentBatches {
 }
 
 export interface KJCoreDocumentBatchStream extends Omit<KJCoreDocumentBatches, 'batches'> {
-  batches: Iterable<KJCoreDocumentInput> | AsyncIterable<KJCoreDocumentInput>
+  batches: Iterable<WorkerPage> | AsyncIterable<WorkerPage>
 }
 
 function supportsBatches(wasm: KJCoreDocumentExports): boolean {
@@ -299,11 +316,21 @@ function beginImport(module: unknown, { metadata, objectCount, signal }: KJCoreD
     throw new KJValidationError('Invalid KJD object count')
   }
   signal?.throwIfAborted()
+  // Worker envelopes use an empty objects map. The native batch ABI requires
+  // that key to be absent. Never discard records embedded in metadata.
+  const root = typeof metadata === 'string' ? JSON.parse(metadata) as unknown : metadata
+  if (root && typeof root === 'object' && 'objects' in root) {
+    const { objects, ...fields } = root
+    if (!objects || typeof objects !== 'object' || Array.isArray(objects) || Object.keys(objects).length) {
+      throw new KJValidationError('Invalid KJD batch metadata')
+    }
+    metadata = fields
+  }
   const handle = withUtf8(wasm, metadata, (p, n) => Number(wasm.kjcore_document_import_begin!(p, n, objectCount)))
   if (!Number.isInteger(handle) || handle <= 0) throw failure(wasm, 'document_import_begin', handle)
   let pending = true
   return {
-    append(batch: KJCoreDocumentInput) {
+    append(batch: WorkerPage) {
       signal?.throwIfAborted()
       const result = withUtf8(wasm, batch, (p, n) => Number(wasm.kjcore_document_import_append!(handle, p, n)))
       if (result !== 1) throw failure(wasm, 'document_import_append', result)
@@ -347,7 +374,7 @@ export async function openKJCoreDocumentBatchStream(module: unknown, input: KJCo
   const { signal } = input
   // A producer may be blocked on I/O. Cancellation must release the native
   // staging area without waiting for the next batch or a slow iterator.return().
-  let iterator: AsyncIterator<KJCoreDocumentInput> | Iterator<KJCoreDocumentInput> | undefined
+  let iterator: AsyncIterator<WorkerPage> | Iterator<WorkerPage> | undefined
   let finished = false
   try {
     iterator = Symbol.asyncIterator in input.batches
@@ -371,7 +398,7 @@ export async function openKJCoreDocumentBatchStream(module: unknown, input: KJCo
   }
 }
 
-async function nextBatch(iterator: AsyncIterator<KJCoreDocumentInput> | Iterator<KJCoreDocumentInput>, signal: AbortSignal) {
+async function nextBatch(iterator: AsyncIterator<WorkerPage> | Iterator<WorkerPage>, signal: AbortSignal) {
   let onAbort: () => void
   const aborted = new Promise<never>((_, reject) => {
     onAbort = () => reject(signal.reason)

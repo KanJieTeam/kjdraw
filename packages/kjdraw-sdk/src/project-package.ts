@@ -60,7 +60,7 @@ export interface KjpManifest {
   metadata: Record<string, unknown>
 }
 
-export type KjpDrawingSource = KJDocument | Parameters<typeof KJDocument.open>[0]
+export type KjpDrawingSource = KJDocument | ArrayBuffer | ArrayBufferView | Parameters<typeof KJDocument.open>[0]
 export interface KjpDrawingRow { id?: string; document?: KjpDrawingSource; data?: KjpDrawingSource }
 export type KjpDrawingInput = ReadonlyMap<string, KjpDrawingSource> | readonly KjpDrawingRow[] | Readonly<Record<string, KjpDrawingSource>>
 
@@ -90,23 +90,25 @@ export interface KjpOpenResult {
   entries: Map<string, Uint8Array>
 }
 
-interface NormalizedZipEntry {
+type ZipPart = Uint8Array | Blob
+
+interface NormalizedZipEntry<T extends ZipPart = Uint8Array> {
   path: string
   name: Uint8Array
-  data: Uint8Array
+  data: T
   crc: number
 }
 
-interface CentralZipEntry extends NormalizedZipEntry {
+interface CentralZipEntry<T extends ZipPart> extends NormalizedZipEntry<T> {
   offset: bigint
   size: bigint
 }
 
 interface NormalizedDrawing {
   id: string
-  document: KJDocument
+  revision: number
   path: string
-  data: Uint8Array
+  data: Uint8Array | StagedSource
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -125,10 +127,18 @@ function bytes(value: unknown): Uint8Array {
   return textEncoder.encode(canonicalStringify(value) ?? '')
 }
 
-function concat(chunks: readonly Uint8Array[]): Uint8Array {
-  const length = chunks.reduce((sum, chunk) => sum + chunk.length, 0)
+function partSize(part: ZipPart): number {
+  return part instanceof Uint8Array ? part.byteLength : part.size
+}
+
+function archiveSize(chunks: readonly ZipPart[]): number {
+  const length = chunks.reduce((sum, chunk) => sum + partSize(chunk), 0)
   if (!Number.isSafeInteger(length)) throw new KJValidationError('KJP 包超过当前运行时可安全寻址的大小')
-  const result = new Uint8Array(length)
+  return length
+}
+
+function concat(chunks: readonly Uint8Array[]): Uint8Array {
+  const result = new Uint8Array(archiveSize(chunks))
   let offset = 0
   for (const chunk of chunks) { result.set(chunk, offset); offset += chunk.length }
   return result
@@ -181,10 +191,19 @@ const crcTable = (() => {
   return table
 })()
 
+function updateCrc(value: number, data: Uint8Array): number {
+  for (let i = 0; i < data.length; i++) value = (value >>> 8) ^ crcTable[(value ^ data[i]!) & 0xff]!
+  return value
+}
+
 function crc32(data: Uint8Array): number {
-  let value = 0xffffffff
-  for (const byte of data) value = (value >>> 8) ^ crcTable[(value ^ byte) & 0xff]!
-  return (value ^ 0xffffffff) >>> 0
+  return (updateCrc(0xffffffff, data) ^ 0xffffffff) >>> 0
+}
+
+function zipName(path: string): Uint8Array {
+  const name = textEncoder.encode(path)
+  if (name.length > 0xffff || textDecoder.decode(name) !== path) throw new KJValidationError('Invalid KJP ZIP entry name')
+  return name
 }
 
 function zip64Extra(values: readonly (number | bigint)[]): Uint8Array {
@@ -206,18 +225,22 @@ function normalizeZipEntries(input: KjpEntryInput): NormalizedZipEntry[] {
     if (seen.has(path)) throw new KJValidationError(`KJP 包含重复条目：${path}`)
     seen.add(path)
     const data = bytes(value)
-    return { path, name: textEncoder.encode(path), data, crc: crc32(data) }
-  }).sort((left, right) => left.path.localeCompare(right.path, 'en'))
+    return { path, name: zipName(path), data, crc: crc32(data) }
+  })
 }
 
 /** Always emits ZIP64 records, even for small projects, so package semantics do not change at 4 GiB. */
 export function encodeZip64(input: KjpEntryInput): Uint8Array {
-  const entries = normalizeZipEntries(input)
-  const chunks: Uint8Array[] = []
-  const central: CentralZipEntry[] = []
+  return concat(zipParts(normalizeZipEntries(input)))
+}
+
+function zipParts<T extends ZipPart>(entries: NormalizedZipEntry<T>[]): (T | Uint8Array)[] {
+  entries.sort((left, right) => left.path.localeCompare(right.path, 'en'))
+  const chunks: (T | Uint8Array)[] = []
+  const central: CentralZipEntry<T>[] = []
   let offset = 0n
   for (const entry of entries) {
-    const size = BigInt(entry.data.length)
+    const size = BigInt(partSize(entry.data))
     const localExtra = zip64Extra([size, size])
     const { data: local, view } = header(30)
     u32(view, 0, ZIP_SIGNATURE.local); u16(view, 4, 45); u16(view, 6, 0x0800); u16(view, 8, 0)
@@ -225,7 +248,7 @@ export function encodeZip64(input: KjpEntryInput): Uint8Array {
     u16(view, 26, entry.name.length); u16(view, 28, localExtra.length)
     chunks.push(local, entry.name, localExtra, entry.data)
     central.push({ ...entry, offset, size })
-    offset += BigInt(local.length + entry.name.length + localExtra.length + entry.data.length)
+    offset += BigInt(local.length + entry.name.length + localExtra.length) + size
   }
 
   const centralOffset = offset
@@ -250,7 +273,7 @@ export function encodeZip64(input: KjpEntryInput): Uint8Array {
   u32(eocd, 0, ZIP_SIGNATURE.end); u16(eocd, 4, 0xffff); u16(eocd, 6, 0xffff); u16(eocd, 8, 0xffff); u16(eocd, 10, 0xffff)
   u32(eocd, 12, 0xffffffff); u32(eocd, 16, 0xffffffff); u16(eocd, 20, 0)
   chunks.push(zip64End, locator, end)
-  return concat(chunks)
+  return chunks
 }
 
 function assertRange(view: DataView, offset: number, length: number, label: string): void {
@@ -343,7 +366,8 @@ export function decodeZip64(source: KjpSource, inputLimits: Partial<KjpReadLimit
     const contentStart = localOffset + 30 + localNameLength + localExtraLength
     const contentEnd = contentStart + size
     if (contentEnd > data.length) throw new KJValidationError(`KJP 条目数据越界：${path}`)
-    const content = data.slice(contentStart, contentEnd)
+    // Buffer.slice() aliases its source, unlike Uint8Array.slice().
+    const content = new Uint8Array(data.subarray(contentStart, contentEnd))
     if (crc32(content) !== expectedCrc) throw new KJValidationError(`KJP 条目 CRC 校验失败：${path}`)
     entries.set(path, content)
     offset = extraStart + extraLength + commentLength
@@ -351,11 +375,14 @@ export function decodeZip64(source: KjpSource, inputLimits: Partial<KjpReadLimit
   return entries
 }
 
-async function sha256Hex(value: unknown): Promise<string> {
+async function sha256Hex(value: Uint8Array): Promise<string> {
   const subtle = globalThis.crypto?.subtle
   if (!subtle) throw new KJValidationError('当前运行时缺少 SHA-256，不能创建权威 KJP 工程包')
-  const input = Uint8Array.from(bytes(value))
-  const digest = new Uint8Array(await subtle.digest('SHA-256', input.buffer))
+  // Hash the exact view. All callers own their inputs, so no extra full-size copy is needed.
+  const input = value.buffer instanceof ArrayBuffer
+    ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+    : new Uint8Array(value)
+  const digest = new Uint8Array(await subtle.digest('SHA-256', input))
   return [...digest].map(value => value.toString(16).padStart(2, '0')).join('')
 }
 
@@ -364,7 +391,60 @@ function drawingSourceId(source: KjpDrawingSource | undefined): unknown {
   return isRecord(source) ? source.id ?? source.documentId : undefined
 }
 
-function normalizedDrawings(input: KjpDrawingInput | undefined): NormalizedDrawing[] {
+export interface KjpPrepareOptions {
+  signal?: AbortSignal
+  /** Persist the KJD as metadata with its empty objects map populated by the ordered batches. */
+  stageDrawing?: (source: { metadata: string; batches: Iterable<string> }) => Promise<Blob>
+}
+
+interface StagedSource {
+  stage(): Promise<{ data: Blob; content: Uint8Array; crc: number }>
+}
+
+// Capture the revision before any callback can await. Stream object pages to the
+// host and independently check that it returned exactly the requested member.
+function stagedSource(document: KJDocument, stageDrawing: NonNullable<KjpPrepareOptions['stageDrawing']>, signal?: AbortSignal): StagedSource {
+  const snapshot = document.objectBatches(512, true)
+  // The host splices page contents into the final empty object map.
+  const metadata = JSON.stringify({ ...(snapshot.metadata as object), objects: {} })
+  return {
+    async stage() {
+      let length = 0
+      let crc = 0xffffffff
+      let complete = false
+      function account(text: string): void {
+        const block = textEncoder.encode(text)
+        crc = updateCrc(crc, block)
+        length += block.length
+      }
+      function* batches() {
+        account(metadata.slice(0, -2))
+        let first = true
+        for (const page of snapshot.batches) {
+          signal?.throwIfAborted()
+          if (typeof page !== 'string') throw new KJValidationError('Expected serialized KJD batches')
+          if (page === '{}') continue
+          if (!first) account(',')
+          account(page.slice(1, -1))
+          first = false
+          yield page
+        }
+        account('}}')
+        complete = true
+      }
+      const data = await stageDrawing({ metadata, batches: batches() })
+      signal?.throwIfAborted()
+      if (!complete || data.size !== length) throw new KJValidationError('Incomplete staged KJD')
+      const content = new Uint8Array(await data.arrayBuffer())
+      signal?.throwIfAborted()
+      const checksum = crc32(content)
+      if (content.length !== length || checksum !== ((crc ^ 0xffffffff) >>> 0)) throw new KJValidationError('Invalid staged KJD')
+      return { data, content, crc: checksum }
+    },
+  }
+}
+
+function normalizedDrawings(input: KjpDrawingInput | undefined, { stageDrawing, signal }: KjpPrepareOptions): NormalizedDrawing[] {
   let rows: [string | undefined, KjpDrawingSource | undefined][]
   if (input instanceof Map) rows = [...input]
   else if (Array.isArray(input)) rows = input.map(row => [row.id, row.document ?? row.data ?? row as unknown as KjpDrawingSource])
@@ -376,26 +456,92 @@ function normalizedDrawings(input: KjpDrawingInput | undefined): NormalizedDrawi
     if (!id || !/^[A-Za-z0-9._:-]+$/.test(id) || seen.has(id)) throw new KJValidationError(`KJP 图纸标识无效或重复：${id || '(empty)'}`)
     if (!source) throw new KJValidationError(`KJP 图纸缺少文档：${id}`)
     seen.add(id)
-    const document = source instanceof KJDocument ? source : KJDocument.open(source)
-    return { id, document, path: `drawings/${id}.kjd`, data: bytes(document.serialize()) }
+    signal?.throwIfAborted()
+    const member = source instanceof ArrayBuffer || ArrayBuffer.isView(source) ? new Uint8Array(bytes(source)) : undefined
+    const document = source instanceof KJDocument ? source : KJDocument.open(member
+      ? textDecoder.decode(member) : source as Parameters<typeof KJDocument.open>[0])
+    if (document.id !== id) throw new KJValidationError('KJP drawing id does not match the document')
+    const data = member ?? (stageDrawing ? stagedSource(document, stageDrawing, signal) : bytes(document.serialize()))
+    return { id, revision: document.revision, path: `drawings/${id}.kjd`, data }
   }).sort((left, right) => left.id.localeCompare(right.id, 'en'))
 }
 
 function appendOptionalEntries(
-  entries: Map<string, KjpEntryValue>,
+  entries: Map<string, Uint8Array | StagedSource>,
   family: string,
   input: ReadonlyMap<string, KjpEntryValue> | Readonly<Record<string, KjpEntryValue>> | undefined,
 ): void {
   const rows = input instanceof Map ? input : Object.entries(input ?? {})
-  for (const [rawPath, value] of rows) entries.set(`${family}/${normalizePath(rawPath)}`, bytes(value))
+  for (const [rawPath, value] of rows) {
+    const path = `${family}/${normalizePath(rawPath)}`
+    if (entries.has(path)) throw new KJValidationError(`Duplicate KJP entry: ${path}`)
+    // Own all caller-provided buffers before hashing can yield control.
+    const data = bytes(value)
+    entries.set(path, value instanceof ArrayBuffer || ArrayBuffer.isView(value) ? new Uint8Array(data) : data)
+  }
+}
+
+export interface KjpPackagePlan {
+  readonly byteLength: number
+  readonly manifest: KjpManifest
+  chunks(): AsyncIterable<Uint8Array>
+}
+
+/** Snapshot once. Replayable, owned buffers can be transferred to a worker. */
+export async function prepareKjpPackage(options: KjpCreateOptions = {}, prepare: KjpPrepareOptions = {}): Promise<KjpPackagePlan> {
+  const { signal } = prepare
+  const { parts, manifest } = await packageParts(options, prepare)
+  const byteLength = archiveSize(parts)
+  return Object.freeze({
+    byteLength,
+    get manifest() { return structuredClone(manifest) },
+    async *chunks() {
+      const size = 1024 * 1024
+      let remaining = byteLength
+      let chunk = new Uint8Array(0)
+      let used = 0
+      for (const part of parts) {
+        const length = partSize(part)
+        for (let start = 0; start < length;) {
+          signal?.throwIfAborted()
+          if (!used) chunk = new Uint8Array(Math.min(size, remaining))
+          const end = Math.min(length, start + chunk.length - used)
+          const span = part instanceof Uint8Array
+            ? part.subarray(start, end)
+            : new Uint8Array(await part.slice(start, end).arrayBuffer())
+          signal?.throwIfAborted()
+          if (span.length !== end - start) throw new KJValidationError('Incomplete KJP source')
+          chunk.set(span, used)
+          used += span.length
+          start = end
+          if (used === chunk.length) {
+            remaining -= used
+            used = 0
+            yield chunk
+          }
+        }
+      }
+      signal?.throwIfAborted()
+      if (remaining !== 0) throw new KJValidationError('Incomplete KJP archive')
+    },
+  })
 }
 
 export async function createKjpPackage(options: KjpCreateOptions = {}): Promise<Uint8Array> {
-  const drawings = normalizedDrawings(options.drawings)
+  const { parts } = await packageParts(options)
+  return concat(parts)
+}
+
+function packageParts(options: KjpCreateOptions): Promise<{ manifest: KjpManifest; parts: Uint8Array[] }>
+function packageParts(options: KjpCreateOptions, prepare: KjpPrepareOptions): Promise<{ manifest: KjpManifest; parts: ZipPart[] }>
+async function packageParts(options: KjpCreateOptions, prepare: KjpPrepareOptions = {}): Promise<{ manifest: KjpManifest; parts: ZipPart[] }> {
+  const { signal } = prepare
+  signal?.throwIfAborted()
+  const drawings = normalizedDrawings(options.drawings, prepare)
   const firstDrawing = drawings[0]!
   const activeDrawing = String(options.activeDrawing ?? firstDrawing.id)
   if (!drawings.some(row => row.id === activeDrawing)) throw new KJValidationError(`KJP 活动图纸不存在：${activeDrawing}`)
-  const entries = new Map<string, KjpEntryValue>(drawings.map(row => [row.path, row.data]))
+  const entries = new Map<string, Uint8Array | StagedSource>(drawings.map(row => [row.path, row.data]))
   const commandRows = options.commands ?? []
   entries.set('history/commands.ndjson', bytes(commandRows.map(row => canonicalStringify(row)).join('\n') + (commandRows.length ? '\n' : '')))
   appendOptionalEntries(entries, 'assets', options.assets)
@@ -403,26 +549,38 @@ export async function createKjpPackage(options: KjpCreateOptions = {}): Promise<
   appendOptionalEntries(entries, 'recovery', options.recovery)
   appendOptionalEntries(entries, 'diagnostics', options.diagnostics)
   const contentHashes: Record<string, string> = {}
-  for (const [path, data] of entries) contentHashes[path] = await sha256Hex(data)
   const at = String(options.modifiedAt ?? options.createdAt ?? new Date().toISOString())
-  const manifest: KjpManifest = {
-    schema: KJP_SCHEMA,
-    packageVersion: KJP_PACKAGE_VERSION,
-    mediaType: KJP_MEDIA_TYPE,
+  const header: Pick<KjpManifest, 'projectId' | 'title' | 'activeDrawing' | 'application' | 'createdAt' | 'modifiedAt' | 'metadata' | 'migrations'> = {
     projectId: String(options.projectId ?? options.id ?? '').trim(),
     title: String(options.title ?? 'Untitled'),
     activeDrawing,
-    drawings: drawings.map(row => ({ id: row.id, path: row.path, revision: row.document.revision, sha256: contentHashes[row.path]! })),
-    contentHashes,
     application: { name: 'KJDraw', minReaderVersion: KJDRAW_VERSION, writerVersion: String(options.writerVersion ?? KJDRAW_VERSION) },
     createdAt: String(options.createdAt ?? at),
     modifiedAt: at,
-    migrations: [...(options.migrations ?? [])],
-    metadata: options.metadata ?? {},
+    migrations: structuredClone([...(options.migrations ?? [])]),
+    metadata: structuredClone(options.metadata ?? {}),
   }
-  if (!manifest.projectId) throw new KJValidationError('KJP projectId 不能为空')
-  entries.set('manifest.json', bytes(canonicalStringify(manifest)))
-  return encodeZip64(entries)
+  if (!header.projectId) throw new KJValidationError('KJP projectId 不能为空')
+  const records: NormalizedZipEntry<ZipPart>[] = []
+  for (const [path, entry] of entries) {
+    signal?.throwIfAborted()
+    const name = zipName(path)
+    const { data, content, crc } = entry instanceof Uint8Array
+      ? { data: entry, content: entry, crc: crc32(entry) }
+      : await entry.stage()
+    signal?.throwIfAborted()
+    contentHashes[path] = await sha256Hex(content)
+    signal?.throwIfAborted()
+    records.push({ path, name, data, crc })
+  }
+  const manifest: KjpManifest = {
+    ...header, schema: KJP_SCHEMA, packageVersion: KJP_PACKAGE_VERSION, mediaType: KJP_MEDIA_TYPE,
+    drawings: drawings.map(row => ({ id: row.id, path: row.path, revision: row.revision, sha256: contentHashes[row.path]! })),
+    contentHashes,
+  }
+  const data = bytes(canonicalStringify(manifest))
+  records.push({ path: 'manifest.json', name: zipName('manifest.json'), data, crc: crc32(data) })
+  return { manifest, parts: zipParts(records) }
 }
 
 function jsonEntry(entries: ReadonlyMap<string, Uint8Array>, path: string): unknown {

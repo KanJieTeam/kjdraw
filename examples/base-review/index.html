@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <link rel="icon" href="../../docs/assets/mark.svg"/>
+  <link rel="stylesheet" href="review.css"/>
+  <title>KJDraw · Base review</title>
+</head>
+<body>
+<header>
+  <a href="../../"><img width="28" height="28" src="../../docs/assets/mark.svg" alt="">KJDraw</a>
+  <a id="language" href="?lang=zh-CN" lang="zh-CN">中文</a>
+</header>
+<main>
+  <h1 id="title">Review a revised base drawing</h1>
+  <p id="intro"></p>
+  <div class="actions">
+    <button id="compare" disabled>Compare drawings</button>
+    <button id="undo" disabled>Undo</button>
+    <button id="redo" disabled>Redo</button>
+    <button id="export" disabled>Export DXF</button>
+    <output id="count"></output>
+  </div>
+  <div id="drawing"></div>
+  <footer><span id="source"></span> <a href="https://data.cityofnewyork.us/d/5zhs-2jue">NYC Building Footprints</a> · <a href="https://data.cityofnewyork.us/d/i36f-5ih7">Roadbeds</a></footer>
+</main>
+<script type="module" src="review.js"></script>
+</body>
+</html>

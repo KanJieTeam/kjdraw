@@ -181,6 +181,7 @@ export interface KJBlockAttributeDefinitionInput {
  * signature without weakening the SDK through an untyped escape hatch.
  */
 export interface KJCommandArguments extends Record<string, unknown> {
+  replaceIds?: readonly string[]
   targetHistoryId?: string
   resources?: KJEntityBatchResources
   layout?: KJEntityBatchLayout
@@ -1626,7 +1627,7 @@ function resolveOwnedLeaderPairSelection(document: KJDocument, inputIds: readonl
   return { ids: [...ids], pairIds, pairs: [...pairs.values()] }
 }
 
-function eraseEntities({ document, transaction }: KJCommandContext, args: KJCommandArguments): KJObjectRecord[] {
+function eraseEntities({ document, transaction }: Pick<KJCommandContext, 'document' | 'transaction'>, args: KJCommandArguments): KJObjectRecord[] {
   const state = document.snapshot()
   const impact = createEraseImpact(document, {
     expectedRevision: document.revision, units: state.header.units, operation: 'erase', ids: entityIds(args), tolerance: 1e-9, maxBytes: 1024,
@@ -2314,13 +2315,33 @@ function validateBatchPointDisplay(value: unknown): { PDMODE?: number; PDSIZE?: 
   return result
 }
 
-function createEntityBatch({ document, transaction }: KJCommandContext, args: KJCommandArguments = {}): KJObjectRecord[] {
+/** Use within document.transact. Let errors propagate to roll back the entire operation. */
+export function createEntityBatch({ document, transaction }: Pick<KJCommandContext, 'document' | 'transaction'>, args: KJCommandArguments = {}): KJObjectRecord[] {
+  if (!document._ownsTransaction(transaction)) throw new KJValidationError('CREATEBATCH needs an active transaction on the supplied document')
   const pointDisplay = validateBatchPointDisplay(args.systemVariables)
   const specs = args.entities
   if (!Array.isArray(specs) || !specs.length) throw new KJValidationError('CREATEBATCH requires at least one entity')
   const blockMemberCount = args.resources?.blocks?.reduce((sum, block) => sum + (Array.isArray(block.entities) ? block.entities.length : 0), 0) ?? 0
   const attributeSequenceCount = specs.reduce((sum, spec) => sum + (Array.isArray(spec.attributeSequence?.attributes) ? spec.attributeSequence.attributes.length + 1 : 0), 0)
   if (specs.length + blockMemberCount + attributeSequenceCount + (args.layout ? 1 : 0) > 100000) throw new KJValidationError('CREATEBATCH exceeds the 100000 entity safety limit')
+  if (Object.hasOwn(args, 'replaceIds')) {
+    const ids = args.replaceIds
+    if (!Array.isArray(ids) || ids.length > 4096 || new Set(ids).size !== ids.length) {
+      throw new KJValidationError('CREATEBATCH requires at most 4096 distinct replacement IDs')
+    }
+    for (const id of ids) {
+      const old = typeof id === 'string' && id.trim() ? transaction.getObject(id) : null
+      if (!old || old.erased || old.kind !== 'entity' || old.ownerId !== document.spaces.modelSpaceId || old.payload.editable === false) {
+        throw new KJValidationError('CREATEBATCH replacement must be a live editable model-space entity')
+      }
+      // Erase impact is computed on the committed snapshot. Respect draft locks too.
+      const layer = transaction.getObject(effectiveEntityLayerId(document, old))
+      if (!layer || layer.erased || [old.payload, layer.payload].some(p => p.locked === true || p.frozen === true || p.visible === false)) {
+        throw new KJValidationError('CREATEBATCH replacement is locked, frozen, hidden or missing its layer')
+      }
+    }
+    if (ids.length) eraseEntities({ document, transaction }, { ids: [...ids] })
+  }
   const attributeSequences = validateBatchAttributeSequences(document, args, specs)
   const batchLayout = validateBatchLayout(document, args.layout, args)
   const created: KJObjectRecord[] = []

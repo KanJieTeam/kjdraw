@@ -7,6 +7,8 @@ import { layoutCadText } from './geometry/text-layout.js';
 import { layoutCanvasMText } from './geometry/canvas-mtext.js';
 import { hatchPatternLines } from './geometry/hatch.js';
 import { closedHatchSplineConic } from './geometry/hatch-boundary.js';
+import { tracePreview } from './geometry/trace-preview.js';
+import { multiLeaderPreview } from './geometry/multileader-preview.js';
 const TAU = Math.PI * 2;
 const point = (value)=>Array.isArray(value) && value.length >= 2 && value.slice(0, 2).every((v)=>Number.isFinite(Number(v))) ? [
         Number(value[0]),
@@ -218,6 +220,15 @@ function textBox(position, text, height, rotation, centered = false) {
     ].map((p)=>add(add(position, u, p[0]), v, p[1]));
 }
 function project(entity, document, depth = 0, inheritedMatrix) {
+    if (entity.type === 'PROXY_ENTITY' && entity.payload.originalType === 'MULTILEADER') {
+        const parts = multiLeaderPreview(entity)?.map((part)=>project(part, document, depth, inheritedMatrix)) ?? [];
+        return {
+            parts: parts.flatMap((p)=>p.parts),
+            fills: parts.flatMap((p)=>p.fills),
+            complete: parts.length > 0 && parts.every((p)=>p.complete)
+        };
+    }
+    if (entity.type === 'PROXY_ENTITY') entity = tracePreview(entity) ?? entity;
     if (inheritedMatrix && ![
         'INSERT',
         'DIMENSION',
@@ -714,7 +725,7 @@ export function classifyEntityInBox(document, entity, bounds) {
         'POLYLINE',
         'HATCH',
         'DIMENSION'
-    ].includes(entity.type)) return 'unclassified';
+    ].includes(entity.type) && !tracePreview(entity)) return 'unclassified';
     for (const normal of [
         entity.payload.normal,
         entity.payload.extrusionDirection

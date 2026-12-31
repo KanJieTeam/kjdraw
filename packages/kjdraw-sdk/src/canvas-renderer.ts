@@ -1,3 +1,6 @@
+import { drawShxText, measureShxText } from './format-tools-shx.js'
+import { tracePreview } from './geometry/trace-preview.js'
+import { multiLeaderPreview } from './geometry/multileader-preview.js'
 import { NavigationBuffer, navigation } from './canvas-navigation.js'
 import { yieldImportTask } from './import-scheduler.js'
 import {
@@ -417,6 +420,7 @@ function viewportClip(document: KJDocument, viewport: KJReadonlyObjectRecord): V
 }
 
 function entityPoints(entity: KJReadonlyObjectRecord): Point2[] {
+  if (entity.type === 'PROXY_ENTITY' && entity.payload.originalType === 'TRACE') return points(tracePreview(entity)?.payload.vertices)
   const payload = entity.payload
   const output: Point2[] = []
   if (entity.type === 'VIEWPORT') {
@@ -790,7 +794,7 @@ export class KJCanvasRenderer {
       const layer = layers.get(String(entity.payload.layerId ?? ''))
       if (layer?.visible === false || layer?.frozen === true) continue
       try {
-        if (entity.type === 'INSERT') {
+        if (entity.type === 'INSERT' || (entity.type === 'PROXY_ENTITY' && ['TRACE','MULTILEADER'].includes(String(entity.payload.originalType)))) {
           if (hitTestDisplayedEntity(document, entity, point, radius)) best = { entity, distance: 0, point: [point[0],point[1],0] }
           continue
         }
@@ -1298,6 +1302,9 @@ export class KJCanvasRenderer {
   }
 
   #fitPoints(entity: KJReadonlyObjectRecord, depth = 0, unboundedOrigins: Point2[] = []): Point2[] {
+    if (entity.type === 'PROXY_ENTITY' && entity.payload.originalType === 'MULTILEADER') {
+      return multiLeaderPreview(entity)?.flatMap(part => this.#fitPoints(part, depth, unboundedOrigins)) ?? []
+    }
     if (entity.type === 'XLINE' || entity.type === 'RAY') {
       const origin = point2(entity.payload.origin)
       if (origin) unboundedOrigins.push(origin)
@@ -1709,6 +1716,8 @@ export class KJCanvasRenderer {
   // Insert projections are transient and read-only. Reuse frozen metadata
   // (including DXF tags) instead of deep-cloning it once per instance.
   #projectChild(child: KJReadonlyObjectRecord, matrix: ReturnType<typeof multiply3>): KJReadonlyObjectRecord {
+    if (child.type === 'PROXY_ENTITY' && child.payload.originalType === 'MULTILEADER') return child
+    if (child.type === 'PROXY_ENTITY') child = tracePreview(child) ?? child
     const p = child.payload
     type Input = Parameters<typeof transformPoint3>[1]
     if (child.type === 'LINE') return { ...child, payload: {
@@ -1723,6 +1732,17 @@ export class KJCanvasRenderer {
 
   #drawEntity(entity: KJReadonlyObjectRecord, color: string, depth: number, overrideColor = false, projection?: HatchProjectionIdentity, inherited?: DrawingPropertyInheritance): boolean {
     if (depth > 12) return false
+    if (entity.type === 'PROXY_ENTITY' && entity.payload.originalType === 'MULTILEADER') {
+      const parts = multiLeaderPreview(entity)
+      if (!parts) return false
+      for (const part of parts) {
+        const projected = projection?.matrix && part.type !== 'MTEXT' ? this.#projectChild(part, projection.matrix as ReturnType<typeof multiply3>) : part
+        const identity = projection ? { ...projection, payload: part.payload } : undefined
+        if (!this.#drawEntity(projected, color, depth, overrideColor, identity, inherited)) return false
+      }
+      return true
+    }
+    if (entity.type === 'PROXY_ENTITY') entity = tracePreview(entity) ?? entity
     if (attributeHidden(entity)) return true
     const context = this.#paintContext, payload = entity.payload
     const view = this.#viewportState
@@ -1819,7 +1839,7 @@ export class KJCanvasRenderer {
           }
           context.font = resolved
         }
-        const measure = (value: string, height: number, family: string, fontStyle = '') => { font(height, family, fontStyle); return context.measureText(value).width / this.camera.scale }
+        const measure = (value: string, height: number, family: string, fontStyle = '') => { font(height, family, fontStyle); return measureShxText(style ?? {}, value, height) ?? context.measureText(value).width / this.camera.scale }
         // Left-aligned single-line labels never use the measured width
         // for their anchor or transform. Fitted/aligned text still measures.
         const left = !source.attachmentPoint && !source.horizontalAlignment
@@ -1838,13 +1858,19 @@ export class KJCanvasRenderer {
             context.fillStyle = index === 256 ? this.#layerColor(layerPayload, theme)
               : index != null && index > 0 ? aciColor(index, theme) : color
           }
+          if (run.bar) {
+            const scale = this.camera.scale
+            const thickness = Math.max(.5, (format?.height ?? layout.height) * scale / 16)
+            context.fillRect(run.bar.left * scale, -(line.baseline + run.bar.offset) * scale - thickness / 2, run.bar.width * scale, thickness)
+          }
           if (stretch !== 1) context.save()
           try {
             if (stretch !== 1) context.scale(stretch, 1)
-            context.fillText(run.text, run.left*this.camera.scale/stretch, -(line.baseline + (run.offset ?? 0))*this.camera.scale)
+            const textX = run.left*this.camera.scale/stretch, textY = -(line.baseline + (run.offset ?? 0))*this.camera.scale
+            if (run.format?.family !== layout.family && run.format || !drawShxText(context,style ?? {},run.text,textX,textY,(format?.height ?? layout.height)*this.camera.scale)) context.fillText(run.text,textX,textY)
           } finally { if (stretch !== 1) context.restore() }
         }
-        else context.fillText(layout.text, layout.left*this.camera.scale, -layout.bottom*this.camera.scale)
+        else if (!drawShxText(context,style ?? {},layout.text,layout.left*this.camera.scale,-layout.bottom*this.camera.scale,layout.height*this.camera.scale)) context.fillText(layout.text, layout.left*this.camera.scale, -layout.bottom*this.camera.scale)
         this.#textDrawCount++; this.#drawnTextTypes.add(entity.type)
       } catch { drawn = false }
     } else if (entity.type === 'HATCH') {
@@ -1992,6 +2018,19 @@ export class KJCanvasRenderer {
         values.forEach((value, index) => { const screen = this.worldToScreen(value); if (index === 0) context.moveTo(...screen); else context.lineTo(...screen) })
         context.closePath(); context.globalAlpha = 1
         context.fillStyle = this.#paperSheetState ? '#fffefb' : this.#background ?? (this.#theme === 'dark' ? '#081016' : '#f8fafc')
+        context.fill()
+      }
+    } else if (entity.type === 'TRACE' && (payload.originalType === 'TRACE' || payload.originalType === 'MULTILEADER')) {
+      const values = points(payload.vertices)
+      drawn = values.length >= 3
+      if (drawn) {
+        context.beginPath()
+        values.forEach((value, index) => {
+          const screen = this.worldToScreen(value)
+          if (index === 0) context.moveTo(...screen)
+          else context.lineTo(...screen)
+        })
+        context.closePath()
         context.fill()
       }
     } else if (['SOLID', 'TRACE', 'REVISION_CLOUD'].includes(entity.type)) {
@@ -2188,7 +2227,9 @@ export class KJCanvasRenderer {
         const layer = document.getObject(String(model.payload.layerId ?? ''))?.payload
         if (model.payload.visible === false || layer?.visible === false || layer?.frozen === true || this.#plotMode && layer?.plottable === false || this.#viewportState.frozen.has(String(model.payload.layerId ?? ''))) { diagnostic.hidden++; continue }
         try {
-          const transformed = { ...model, payload: transformEntityPayload(model.type, model.payload as KJObjectPayload, matrix) }
+          const graphic = model.type === 'PROXY_ENTITY' ? tracePreview(model) ?? model : model
+          const transformed = graphic.type === 'PROXY_ENTITY' && graphic.payload.originalType === 'MULTILEADER'
+            ? graphic : { ...graphic, payload: transformEntityPayload(graphic.type, graphic.payload as KJObjectPayload, matrix) }
           const identity: HatchProjectionIdentity = { payload: model.payload, instanceKey: `viewport:${entity.id};${matrix.join(',')}`, matrix, ...(model.type === 'DIMENSION' ? this.#dimensionInView(model, matrix) : {}) }
           const before = diagnostic.unsupported
           if (!this.#drawEntity(transformed, this.#color(model, layer), depth + 1, false, identity)) { complete = false; if (diagnostic.unsupported === before) diagnostic.unsupported++ }

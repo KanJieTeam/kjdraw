@@ -45,7 +45,7 @@ export interface KjpManifest {
     migrations: unknown[];
     metadata: Record<string, unknown>;
 }
-export type KjpDrawingSource = KJDocument | Parameters<typeof KJDocument.open>[0];
+export type KjpDrawingSource = KJDocument | ArrayBuffer | ArrayBufferView | Parameters<typeof KJDocument.open>[0];
 export interface KjpDrawingRow {
     id?: string;
     document?: KjpDrawingSource;
@@ -79,5 +79,20 @@ export interface KjpOpenResult {
 /** Always emits ZIP64 records, even for small projects, so package semantics do not change at 4 GiB. */
 export declare function encodeZip64(input: KjpEntryInput): Uint8Array;
 export declare function decodeZip64(source: KjpSource, inputLimits?: Partial<KjpReadLimits>, signal?: AbortSignal): Map<string, Uint8Array>;
+export interface KjpPrepareOptions {
+    signal?: AbortSignal;
+    /** Persist the KJD as metadata with its empty objects map populated by the ordered batches. */
+    stageDrawing?: (source: {
+        metadata: string;
+        batches: Iterable<string>;
+    }) => Promise<Blob>;
+}
+export interface KjpPackagePlan {
+    readonly byteLength: number;
+    readonly manifest: KjpManifest;
+    chunks(): AsyncIterable<Uint8Array>;
+}
+/** Snapshot once. Replayable, owned buffers can be transferred to a worker. */
+export declare function prepareKjpPackage(options?: KjpCreateOptions, prepare?: KjpPrepareOptions): Promise<KjpPackagePlan>;
 export declare function createKjpPackage(options?: KjpCreateOptions): Promise<Uint8Array>;
 export declare function openKjpPackage(source: KjpSource, options?: KjpOpenOptions): Promise<KjpOpenResult>;

@@ -6,6 +6,8 @@ import { layoutCadText } from './geometry/text-layout.js'
 import { layoutCanvasMText } from './geometry/canvas-mtext.js'
 import { hatchPatternLines } from './geometry/hatch.js'
 import { closedHatchSplineConic } from './geometry/hatch-boundary.js'
+import { tracePreview } from './geometry/trace-preview.js'
+import { multiLeaderPreview } from './geometry/multileader-preview.js'
 import type { KJDocument } from './document.js'
 import type { KJObjectPayload, KJReadonlyObjectRecord } from './schema.js'
 
@@ -113,6 +115,11 @@ function textBox(position: Point, text: string, height: number, rotation: number
 
 /** Shared selection projection. Curves use analytic extrema/intersections; NURBS and text use their 2D display projection. */
 function project(entity: KJReadonlyObjectRecord, document: KJDocument, depth = 0, inheritedMatrix?: readonly number[]): Projection {
+  if (entity.type === 'PROXY_ENTITY' && entity.payload.originalType === 'MULTILEADER') {
+    const parts = multiLeaderPreview(entity)?.map(part => project(part, document, depth, inheritedMatrix)) ?? []
+    return { parts: parts.flatMap(p => p.parts), fills: parts.flatMap(p => p.fills), complete: parts.length > 0 && parts.every(p => p.complete) }
+  }
+  if (entity.type === 'PROXY_ENTITY') entity = tracePreview(entity) ?? entity
   if (inheritedMatrix && !['INSERT','DIMENSION','TOLERANCE','TEXT','MTEXT','ATTRIB','ATTDEF'].includes(entity.type)) return project({ ...entity, payload: transformEntityPayload(entity.type, structuredClone(entity.payload) as KJObjectPayload, inheritedMatrix) }, document, depth)
   const payload = entity.payload, result: Projection = { parts: [], fills: [], complete: true }
   if (attributeHidden(entity)) return result
@@ -370,7 +377,7 @@ function insideCurvedLoops(p: Point, loops: readonly Primitive[][]): boolean {
 /** Conservative owner-XY query classification. Unknown geometry must remain visible to inspection callers. */
 export function classifyEntityInBox(document: KJDocument, entity: KJReadonlyObjectRecord, bounds: readonly [number, number, number, number]): 'intersects' | 'outside' | 'unclassified' {
   if (!Array.isArray(bounds) || bounds.length !== 4 || [...bounds].some(n => typeof n !== 'number' || !Number.isFinite(n)) || bounds[0] > bounds[2] || bounds[1] > bounds[3]) throw new TypeError('Query bounds must be finite ordered XY extents')
-  if (!['LINE', 'RAY', 'XLINE', 'POINT', 'CIRCLE', 'ARC', 'LWPOLYLINE', 'POLYLINE', 'HATCH', 'DIMENSION'].includes(entity.type)) return 'unclassified'
+  if (!['LINE', 'RAY', 'XLINE', 'POINT', 'CIRCLE', 'ARC', 'LWPOLYLINE', 'POLYLINE', 'HATCH', 'DIMENSION'].includes(entity.type) && !tracePreview(entity)) return 'unclassified'
   for (const normal of [entity.payload.normal, entity.payload.extrusionDirection]) {
     if (normal !== undefined && (!Array.isArray(normal) || normal[0] !== 0 || normal[1] !== 0 || normal[2] !== 1)) return 'unclassified'
   }

@@ -11,7 +11,7 @@ function numeric(value, min = 0.01, max = 100) {
     return n;
 }
 function localFont(value, family) {
-    const match = /^([\p{L}\p{N} _-]{1,80})(?:\|b([01])\|i([01])\|c(\d{1,3})\|p(\d{1,3}))?$/u.exec(value);
+    const match = /^([\p{L}\p{N} _-]{1,80})(?:(?:\|b([01])\|i([01]))?\|c(\d{1,3})(?:\|p(\d{1,3}))?)?$/u.exec(value);
     if (!match || !match[1].trim() || Number(match[4]) > 255 || Number(match[5]) > 255) reject();
     const fontStyle = (match[3] === '1' ? 'italic ' : '') + (match[2] === '1' ? 'bold ' : '');
     return {
@@ -80,11 +80,13 @@ function paragraphs(raw, family, height, spacing) {
             result.push(current);
             continue;
         }
-        const end = raw.indexOf(';', i + 1);
+        let end = raw.indexOf(';', i + 1);
+        if (end < 0 && control === 'S' && /^[^{}\\^#\/\r\n]+\/[^{}\\^#\/\r\n]+$/.test(raw.slice(i + 1))) end = raw.length;
         if (end < 0) reject();
         const arg = raw.slice(i + 1, end);
         i = end;
         switch(control){
+            case 'F':
             case 'f':
                 Object.assign(style, localFont(arg, family));
                 break;
@@ -112,12 +114,24 @@ function paragraphs(raw, family, height, spacing) {
                     if (/^q[lcr]$/.test(setting)) current.column = 'lcr'.indexOf(setting[1]);
                     else if (setting === 'q*') delete current.column;
                     else if (setting.startsWith('sm')) current.spacing = spacing * numeric(setting.slice(2), .25, 4);
+                    else if (setting.startsWith('l')) current.left = height * numeric(setting.slice(1), 0, 10000);
                     else if (setting.startsWith('i')) current.indent = height * numeric(setting.slice(1), -10000, 10000);
                     else reject();
                 }
                 break;
             case 'S':
                 {
+                    const fraction = /^([^\\^#/\r\n]+)\/([^\\^#/\r\n]+)$/.exec(arg);
+                    if (fraction) {
+                        if (!fraction[1].trim() || !fraction[2].trim() || ++runs > 4096) reject();
+                        current.spans.push({
+                            ...style,
+                            text: fraction[1],
+                            lower: fraction[2],
+                            fraction: true
+                        });
+                        break;
+                    }
                     const stack = /^([^\\^#/\r\n]*)\^ ?([^\\^#/\r\n]*)$/.exec(arg);
                     if (!stack || !(stack[1] || stack[2]) || ++runs > 4096) reject();
                     current.spans.push({
@@ -138,7 +152,7 @@ function paragraphs(raw, family, height, spacing) {
 export function layoutCanvasMText(payload, style = {}, measure) {
     const raw = String(payload.text ?? '');
     if (raw.length > 65536 || raw.includes('\0')) reject();
-    if (!/\\[AWHCTpS]|\\f[^;\\]*\|/.test(raw)) return layoutCadMText(payload, style, measure);
+    if (!/\\[AWHCTpSF]|\\f[^;\\]*\|/.test(raw)) return layoutCadMText(payload, style, measure);
     const frame = layoutCadMText({
         ...payload,
         text: ''
@@ -158,7 +172,7 @@ export function layoutCanvasMText(payload, style = {}, measure) {
     };
     const rows = [];
     for (const p of paragraphs(raw, family, height, frame.lineAdvance / height)){
-        let boxes = [], width = 0, indent = p.indent;
+        let boxes = [], width = 0, indent = (p.left ?? 0) + p.indent;
         const push = ()=>{
             if (rows.length >= 4096) reject();
             rows.push({
@@ -170,7 +184,8 @@ export function layoutCanvasMText(payload, style = {}, measure) {
                 indent
             });
             boxes = [];
-            width = indent = 0;
+            width = 0;
+            indent = p.left ?? 0;
         };
         for (const span of p.spans){
             if (span.lower !== undefined) {
@@ -179,7 +194,7 @@ export function layoutCanvasMText(payload, style = {}, measure) {
                 boxes.push({
                     span,
                     width: w,
-                    height: span.height * 2
+                    height: span.height * (span.fraction ? 2.5 : 2)
                 });
                 width += w;
                 continue;
@@ -235,16 +250,23 @@ export function layoutCanvasMText(payload, style = {}, measure) {
             const append = (text, dy)=>{
                 if (!text) return;
                 if (runs.length >= 65536) reject();
-                runs.push({
+                const width = span.fraction ? metric(text, span) : box.width;
+                const run = {
                     text,
                     family: span.family,
-                    left: cursor,
-                    width: box.width,
+                    left: cursor + (box.width - width) / 2,
+                    width,
                     format: span,
                     offset: offset + dy
-                });
+                };
+                if (span.fraction && dy > 0) run.bar = {
+                    left: cursor,
+                    width: box.width,
+                    offset: offset + span.height * 1.25
+                };
+                runs.push(run);
             };
-            append(span.text, span.lower == null ? 0 : span.height);
+            append(span.text, span.lower == null ? 0 : span.height * (span.fraction ? 1.5 : 1));
             if (span.lower != null) append(span.lower, 0);
             cursor += box.width;
         }

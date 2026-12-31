@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>KJDraw · Pavilion</title>
+    <link rel="icon" href="../../docs/assets/mark.svg" />
+    <link rel="stylesheet" href="pavilion.css" />
+  </head>
+  <body>
+    <header>
+      <a href="../../"><img src="../../docs/assets/mark.svg" width="30" height="30" alt="" />KJDraw</a>
+      <a id="language" href="?lang=zh-CN" lang="zh-CN">中文</a>
+    </header>
+    <main>
+      <div class="intro">
+        <div>
+          <h1 id="title">Pavilion skylight</h1>
+          <p id="hint">Change the diameter to 40 m. Preview the roof and section before applying.</p>
+        </div>
+        <button id="edit" type="button" disabled>Design parameters</button>
+      </div>
+      <div id="drawing"></div>
+      <footer>
+        <div id="readout" role="status"></div>
+        <div>
+          <button type="button" id="undo" disabled>Undo</button> <button type="button" id="redo" disabled>Redo</button>
+        </div>
+      </footer>
+    </main>
+    <script type="module" src="pavilion.js"></script>
+  </body>
+</html>

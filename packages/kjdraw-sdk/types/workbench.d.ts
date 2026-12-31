@@ -106,6 +106,11 @@ export declare class KJDrawWorkbench {
     setTool(tool: KJWorkbenchTool): this;
     setDocument(document: KJDocument): Promise<this>;
     open(source: unknown, options?: KJWorkbenchOpenOptions): Promise<KJDocument>;
+    /** Compare an older base with the active model. Only checked notes can be inserted. */
+    openBaseReview(previous?: KJDocument): HTMLDialogElement;
+    /** Open drawing tools or a specific operation in the active model space. */
+    openProfessionalTool(operation?: number): HTMLDialogElement;
+    openParameters(): HTMLDialogElement;
     /** Inspect the current selection or drawing. Only explicit confirmation creates new contours. */
     openInspection({ view, operation, preview }?: Pick<KJDrawingInspectionOptions, 'view' | 'operation' | 'preview'>): HTMLDialogElement;
     execute<TResult = unknown>(command: string, args?: KJCommandArguments, options?: {

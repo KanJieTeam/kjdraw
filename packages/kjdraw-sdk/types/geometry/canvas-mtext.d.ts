@@ -17,6 +17,11 @@ type Positioned = {
     width: number;
     format?: Style;
     offset?: number;
+    bar?: {
+        left: number;
+        width: number;
+        offset: number;
+    };
 };
 type Plain = ReturnType<typeof layoutCadMText>;
 type Layout = Omit<Plain, 'lines'> & {

@@ -1,3 +1,4 @@
+import { isBinaryDXF, decodeBinaryDXF } from './format-tools-binary.js'
 import { planArcExports } from './geometry/arc-degree-plan.js'
 import { arcDegrees, arcRadians, resolveArcDegrees } from './geometry/arc-angle-units.js'
 import { missingLinksKey, rememberRecoverySource, writeRecoveryCopy } from './dxf-recovery.js'
@@ -433,10 +434,11 @@ function decodeBytes(bytes: Uint8Array, decoder = dxfDecoder(bytes), stream = fa
 async function sourceText(source: unknown, options: DxfReadOptions | Partial<DxfReadLimits> = {}): Promise<string> {
   const limits = readLimits(options)
   const readOptions = options as DxfReadOptions
+  const decode = (bytes:Uint8Array) => isBinaryDXF(bytes) ? decodeBinaryDXF(bytes, limits) : decodeBytes(bytes)
   abortDXF(readOptions)
   if (typeof source === 'string') { const size = new TextEncoder().encode(source).byteLength; assertSourceSize(size, limits); reportDXF(readOptions, 'source', size, 'bytes', size); return source }
-  if (source instanceof Uint8Array) { assertSourceSize(source.byteLength, limits); reportDXF(readOptions, 'source', source.byteLength, 'bytes', source.byteLength); return decodeBytes(source) }
-  if (source instanceof ArrayBuffer) { assertSourceSize(source.byteLength, limits); reportDXF(readOptions, 'source', source.byteLength, 'bytes', source.byteLength); return decodeBytes(new Uint8Array(source)) }
+  if (source instanceof Uint8Array) { assertSourceSize(source.byteLength, limits); reportDXF(readOptions, 'source', source.byteLength, 'bytes', source.byteLength); return decode(source) }
+  if (source instanceof ArrayBuffer) { assertSourceSize(source.byteLength, limits); reportDXF(readOptions, 'source', source.byteLength, 'bytes', source.byteLength); return decode(new Uint8Array(source)) }
   if (source !== null && typeof source === 'object' && 'stream' in source && typeof source.stream === 'function') {
     const streamed = source as { size?: number; stream(): ReadableStream<Uint8Array> }
     assertSourceSize(streamed.size, limits)
@@ -464,7 +466,7 @@ async function sourceText(source: unknown, options: DxfReadOptions | Partial<Dxf
     let offset = 0
     for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength }
     if (reported !== completed) reportDXF(readOptions, 'source', completed, 'bytes', streamed.size ?? completed)
-    return decodeBytes(bytes)
+    return decode(bytes)
   }
   if (source !== null && typeof source === 'object' && 'arrayBuffer' in source && typeof source.arrayBuffer === 'function') {
     const sized = source as { size?: number; arrayBuffer(): Promise<ArrayBuffer> }
@@ -473,7 +475,7 @@ async function sourceText(source: unknown, options: DxfReadOptions | Partial<Dxf
     abortDXF(readOptions)
     assertSourceSize(bytes.byteLength, limits)
     reportDXF(readOptions, 'source', bytes.byteLength, 'bytes', sized.size ?? bytes.byteLength)
-    return decodeBytes(bytes)
+    return decode(bytes)
   }
   if (source !== null && typeof source === 'object' && 'text' in source && typeof source.text === 'function') {
     const sized = source as { size?: number; text(): Promise<string> }
@@ -1342,7 +1344,7 @@ class ModelLines {
 async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<KJDocument> {
   const limits = readLimits(options)
   abortDXF(options)
-  const blob = typeof Blob !== 'undefined' && source instanceof Blob && (source.size >= 1024 ** 2 || options.onDxfPreview) ? source : null
+  const blob = typeof Blob !== 'undefined' && source instanceof Blob && (source.size >= 1024 ** 2 || options.onDxfPreview) && !isBinaryDXF(await source.slice(0,22).arrayBuffer()) ? source : null
   const index: DxfIndex = { tags: [], highestHandle: 0n, bytesRead: 0 }
   const buffered: DxfRecord[][] = []
   if (!blob) {
@@ -1359,6 +1361,7 @@ async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<K
   const insertNames = new Set<string>(), layoutHints = new Map<string, string>()
   const paperHints: { owner: string; layout: string }[] = []
   const handles = new Set<string>(), repeatedHandles = new Set<string>()
+  const referencedArrowBlocks = new Set<string>()
   let entityCount = 0, sourceCount = 0, needsReferenceMap = false
   // A minimal DXF may omit TABLES or declare only some of its layers.
   // Keep original spelling until table import so explicit definitions win.
@@ -1375,6 +1378,10 @@ async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<K
     }
   }
   const countRecord = (record: DxfRecord): void => {
+    if (record.type === 'MULTILEADER') {
+      const arrow = first(record, 342)
+      if (arrow) referencedArrowBlocks.add(arrow.toUpperCase())
+    }
     rememberResources(record)
     if (record.attributes) for (const attribute of record.attributes) rememberResources(attribute)
     if (record.sequenceEnd) rememberResources(record.sequenceEnd)
@@ -1428,6 +1435,8 @@ async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<K
       transaction.setCurrentTableRecord('textStyles', currentTextStyleId)
     }
     const definitions = blockDefinitions(section(tags, 'BLOCKS'))
+    const noArrowBlocks = definitions.filter(definition => normalizeName(definition.name) === '_NONE')
+    const emptyNoArrowBlock = noArrowBlocks.length === 1 && !noArrowBlocks[0]!.records.length
     for (const definition of definitions) for (const record of definition.records) countRecord(record)
     for (const record of tableRecords) if (record.type === 'LAYER') {
       const linetype = first(record, 6)
@@ -1493,12 +1502,20 @@ async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<K
       ...insertNames,
     ])
     const blockIds = new Map<string, string>()
+    // Raw MULTILEADER tags retain the original group 342. Preserve the
+    // referenced empty block's table handle when it has a unique identity.
+    const noArrowRecords = emptyNoArrowBlock && referencedArrowBlocks.size
+      ? tableRecords.filter(record => record.type === 'BLOCK_RECORD' && normalizeName(first(record, 2)) === '_NONE') : []
+    const arrowHandle = noArrowRecords.length === 1 ? first(noArrowRecords[0]!, 5)?.toUpperCase() : null
+    const keepArrowHandle = arrowHandle && /^[1-9A-F][0-9A-F]{0,15}$/.test(arrowHandle) &&
+      referencedArrowBlocks.has(arrowHandle) && !handles.has(arrowHandle) &&
+      tableRecords.filter(record => first(record, record.type === 'DIMSTYLE' ? 105 : 5)?.toUpperCase() === arrowHandle).length === 1
     for (const block of documentTableRecords(document, 'blockRecords')) blockIds.set(normalizeName(block.name), block.id)
     for (const name of blockNames) {
       // Space blocks are owned by layouts, not independent block definitions.
       if (isSpaceBlock(name)) continue
       const definition = definitions.find(value => normalizeName(value.name) === name)
-      const block = transaction.upsertTableRecord('blockRecords', { name: definition?.name ?? name, type: 'BLOCK_RECORD', payload: { entityIds: [], isSpace: name.startsWith('*MODEL_SPACE') || name.startsWith('*PAPER_SPACE'), basePoint: definition?.basePoint ?? [0, 0, 0], dxfFlags: definition?.flags ?? 0, importedPlaceholder: !definition } })
+      const block = transaction.upsertTableRecord('blockRecords', { ...(name === '_NONE' && keepArrowHandle ? { handle: arrowHandle! } : {}), name: definition?.name ?? name, type: 'BLOCK_RECORD', payload: { entityIds: [], isSpace: name.startsWith('*MODEL_SPACE') || name.startsWith('*PAPER_SPACE'), basePoint: definition?.basePoint ?? [0, 0, 0], dxfFlags: definition?.flags ?? 0, importedPlaceholder: !definition } })
       blockIds.set(name, block.id)
     }
 
@@ -1602,6 +1619,13 @@ async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<K
       const layerName = normalizeName(first(record, 8, '0'))
       const layerId = layerIds.get(layerName) ?? defaultLayerId
       const converted = entityPayload(record, blockIds, resources)
+      // A MULTILEADER can explicitly refer to the standard empty _NONE
+      // arrow block. Keep its original handle in the proxy tags for replay.
+      if (record.type === 'MULTILEADER' && converted.type === 'PROXY_ENTITY') {
+        const arrow = first(record, 342)
+        const blockId = arrow && resourceHandleIds.get(arrow.toUpperCase())
+        if (blockId && blockIds.get('_NONE') === blockId && keepArrowHandle) converted.payload.dxfMLeaderNoArrow = true
+      }
       const dimensionAssociations = record.type === 'DIMENSION' ? readDimensionAssociationHandles(record) : null
       const sourceHandle = String(first(record, 5, '')).toUpperCase()
       const handleAvailable = /^[0-9A-F]+$/.test(sourceHandle) && !occupiedHandles.has(sourceHandle)
@@ -1694,12 +1718,16 @@ async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<K
       if (++importCompleted % 512 === 0) await importCheckpoint()
     }
     if (entityIndex !== sourceCount) throw new KJValidationError('DXF source changed during import')
+    // Thousands of reactor edges may point to a single large HATCH. Read
+    // scalar link metadata through the draft without cloning the target per
+    // edge. Keep detached copies where nested payloads feed updateObject.
+    const linkObjects = transaction._draft().objects
     for (const id of hatchReferences) {
       const hatch = transaction.getObject(id)!, unresolved: string[] = []
       const boundaryLoops = (hatch.payload.boundaryLoops as unknown as DxfHatchLoop[]).map(loop => {
         if (!loop.sourceBoundaryHandles?.length) return loop
         const sourceBoundaryIds = loop.sourceBoundaryHandles.map(handle => {
-          const boundaryId = entityHandleIds.get(handle), boundary = boundaryId ? transaction.getObject(boundaryId) : null
+          const boundaryId = entityHandleIds.get(handle), boundary = boundaryId ? linkObjects[boundaryId] : null
           if (!boundary || boundary.kind !== 'entity' || boundary.erased || boundary.ownerId !== hatch.ownerId) {
             unresolved.push(handle)
             return ''
@@ -1720,7 +1748,7 @@ async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<K
       transaction.updateObject(id, { payload: { dimensionAssociations: resolved } })
     }
     for (const { id, annotationHandle } of leaderReferences) {
-      const leader = transaction.getObject(id)!
+      const leader = linkObjects[id]!
       // Handle 0 is the DXF null reference, distinct from a missing live target.
       // Preserve an explicitly stored null handle; do not invent an annotation.
       if (annotationHandle === null || annotationHandle === '0') {
@@ -1798,7 +1826,7 @@ async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<K
       for (const handle of handles) {
         const ambiguous = Number(entityHandleIds.has(handle)) + Number(resourceHandleIds.has(handle)) + Number(metadataHandles.has(handle)) > 1
         const targetId = entityHandleIds.has(handle) ? entityHandleIds.get(handle) : resourceHandleIds.get(handle)
-        const target = targetId ? transaction.getObject(targetId) : null
+        const target = targetId ? linkObjects[targetId] : null
         if (!ambiguous && target && !target.erased) {
           dxfReactorIds.push(target.id); references.push({ id: target.id })
         } else if (!ambiguous && metadataHandles.has(handle)) references.push({ metadataHandle: handle })
@@ -3237,12 +3265,14 @@ export function createDXFFileAdapter(options: DxfAdapterOptions = {}): Readonly<
   return defineFileAdapter<KJDocument, string>({
     id: options.id ?? 'kanjie.dxf.ascii', vendor: 'Kanjie', priority: Number(options.priority ?? 500),
     formats: { DXF: { read: PRODUCT_VERSIONS, write: PRODUCT_VERSIONS, notes: ['ASCII DXF core subset with public corpus and bidirectional ezdxf 1.4.4 interoperability evidence', 'R12 is accepted only through the explicit legacy adapter path and is not in the KJDraw 1.0 support matrix'] } },
-    capabilities: { certification: 'cross-implementation-subset', encoding: 'ascii', legacyMigrationVersions: ['R12'], entityRead: READ_TYPES, entityWrite: [...WRITE_TYPES], unknownEntities: 'proxy-raw-tags', blocks: 'definitions-and-nested-inserts', spaces: 'model-and-paper-ownership', tables: ['LAYER', 'LTYPE', 'STYLE', 'DIMSTYLE', 'UCS', 'VIEW'], limitations: ['binary DXF', 'layout object metadata', 'not Autodesk certified'] },
+    capabilities: { certification: 'cross-implementation-subset', encoding: 'ascii', legacyMigrationVersions: ['R12'], entityRead: READ_TYPES, entityWrite: [...WRITE_TYPES], unknownEntities: 'proxy-raw-tags', blocks: 'definitions-and-nested-inserts', spaces: 'model-and-paper-ownership', tables: ['LAYER', 'LTYPE', 'STYLE', 'DIMSTYLE', 'UCS', 'VIEW'], limitations: ['binary DXF compatibility subset', 'layout object metadata', 'not Autodesk certified'] },
     preservation: { handles: 'best-effort', ownership: 'model-and-paper-space', opaqueObjects: 'raw-entity-tags', resources: 'standard-table-records' },
     sniff: async (source, readOptions = {}) => {
       try {
         // A byte prefix may end halfway through a UTF-8 character. These
         // signatures are ASCII, so defer strict decoding to the actual reader.
+        if (typeof Blob !== 'undefined' && source instanceof Blob && isBinaryDXF(await source.slice(0,22).arrayBuffer())) return true
+        if ((source instanceof ArrayBuffer || source instanceof Uint8Array) && isBinaryDXF(source)) return true
         const text = typeof Blob !== 'undefined' && source instanceof Blob
           ? new TextDecoder().decode(await source.slice(0, 16384).arrayBuffer())
           : await sourceText(source, readOptions as DxfReadOptions)

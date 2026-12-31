@@ -37,10 +37,16 @@ function bytes(value) {
     if (typeof value === 'string') return textEncoder.encode(value);
     return textEncoder.encode(canonicalStringify(value) ?? '');
 }
-function concat(chunks) {
-    const length = chunks.reduce((sum, chunk)=>sum + chunk.length, 0);
+function partSize(part) {
+    return part instanceof Uint8Array ? part.byteLength : part.size;
+}
+function archiveSize(chunks) {
+    const length = chunks.reduce((sum, chunk)=>sum + partSize(chunk), 0);
     if (!Number.isSafeInteger(length)) throw new KJValidationError('KJP 包超过当前运行时可安全寻址的大小');
-    const result = new Uint8Array(length);
+    return length;
+}
+function concat(chunks) {
+    const result = new Uint8Array(archiveSize(chunks));
     let offset = 0;
     for (const chunk of chunks){
         result.set(chunk, offset);
@@ -100,10 +106,17 @@ const crcTable = (()=>{
     }
     return table;
 })();
+function updateCrc(value, data) {
+    for(let i = 0; i < data.length; i++)value = value >>> 8 ^ crcTable[(value ^ data[i]) & 0xff];
+    return value;
+}
 function crc32(data) {
-    let value = 0xffffffff;
-    for (const byte of data)value = value >>> 8 ^ crcTable[(value ^ byte) & 0xff];
-    return (value ^ 0xffffffff) >>> 0;
+    return (updateCrc(0xffffffff, data) ^ 0xffffffff) >>> 0;
+}
+function zipName(path) {
+    const name = textEncoder.encode(path);
+    if (name.length > 0xffff || textDecoder.decode(name) !== path) throw new KJValidationError('Invalid KJP ZIP entry name');
+    return name;
 }
 function zip64Extra(values) {
     const { data, view } = header(4 + values.length * 8);
@@ -130,19 +143,22 @@ function normalizeZipEntries(input) {
         const data = bytes(value);
         return {
             path,
-            name: textEncoder.encode(path),
+            name: zipName(path),
             data,
             crc: crc32(data)
         };
-    }).sort((left, right)=>left.path.localeCompare(right.path, 'en'));
+    });
 }
 export function encodeZip64(input) {
-    const entries = normalizeZipEntries(input);
+    return concat(zipParts(normalizeZipEntries(input)));
+}
+function zipParts(entries) {
+    entries.sort((left, right)=>left.path.localeCompare(right.path, 'en'));
     const chunks = [];
     const central = [];
     let offset = 0n;
     for (const entry of entries){
-        const size = BigInt(entry.data.length);
+        const size = BigInt(partSize(entry.data));
         const localExtra = zip64Extra([
             size,
             size
@@ -165,7 +181,7 @@ export function encodeZip64(input) {
             offset,
             size
         });
-        offset += BigInt(local.length + entry.name.length + localExtra.length + entry.data.length);
+        offset += BigInt(local.length + entry.name.length + localExtra.length) + size;
     }
     const centralOffset = offset;
     for (const entry of central){
@@ -223,7 +239,7 @@ export function encodeZip64(input) {
     u32(eocd, 16, 0xffffffff);
     u16(eocd, 20, 0);
     chunks.push(zip64End, locator, end);
-    return concat(chunks);
+    return chunks;
 }
 function assertRange(view, offset, length, label) {
     if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length < 0 || offset + length > view.byteLength) {
@@ -313,7 +329,7 @@ export function decodeZip64(source, inputLimits = {}, signal) {
         const contentStart = localOffset + 30 + localNameLength + localExtraLength;
         const contentEnd = contentStart + size;
         if (contentEnd > data.length) throw new KJValidationError(`KJP 条目数据越界：${path}`);
-        const content = data.slice(contentStart, contentEnd);
+        const content = new Uint8Array(data.subarray(contentStart, contentEnd));
         if (crc32(content) !== expectedCrc) throw new KJValidationError(`KJP 条目 CRC 校验失败：${path}`);
         entries.set(path, content);
         offset = extraStart + extraLength + commentLength;
@@ -323,8 +339,8 @@ export function decodeZip64(source, inputLimits = {}, signal) {
 async function sha256Hex(value) {
     const subtle = globalThis.crypto?.subtle;
     if (!subtle) throw new KJValidationError('当前运行时缺少 SHA-256，不能创建权威 KJP 工程包');
-    const input = Uint8Array.from(bytes(value));
-    const digest = new Uint8Array(await subtle.digest('SHA-256', input.buffer));
+    const input = value.buffer instanceof ArrayBuffer ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength) : new Uint8Array(value);
+    const digest = new Uint8Array(await subtle.digest('SHA-256', input));
     return [
         ...digest
     ].map((value)=>value.toString(16).padStart(2, '0')).join('');
@@ -333,7 +349,56 @@ function drawingSourceId(source) {
     if (source instanceof KJDocument) return source.id;
     return isRecord(source) ? source.id ?? source.documentId : undefined;
 }
-function normalizedDrawings(input) {
+function stagedSource(document, stageDrawing, signal) {
+    const snapshot = document.objectBatches(512, true);
+    const metadata = JSON.stringify({
+        ...snapshot.metadata,
+        objects: {}
+    });
+    return {
+        async stage () {
+            let length = 0;
+            let crc = 0xffffffff;
+            let complete = false;
+            function account(text) {
+                const block = textEncoder.encode(text);
+                crc = updateCrc(crc, block);
+                length += block.length;
+            }
+            function* batches() {
+                account(metadata.slice(0, -2));
+                let first = true;
+                for (const page of snapshot.batches){
+                    signal?.throwIfAborted();
+                    if (typeof page !== 'string') throw new KJValidationError('Expected serialized KJD batches');
+                    if (page === '{}') continue;
+                    if (!first) account(',');
+                    account(page.slice(1, -1));
+                    first = false;
+                    yield page;
+                }
+                account('}}');
+                complete = true;
+            }
+            const data = await stageDrawing({
+                metadata,
+                batches: batches()
+            });
+            signal?.throwIfAborted();
+            if (!complete || data.size !== length) throw new KJValidationError('Incomplete staged KJD');
+            const content = new Uint8Array(await data.arrayBuffer());
+            signal?.throwIfAborted();
+            const checksum = crc32(content);
+            if (content.length !== length || checksum !== (crc ^ 0xffffffff) >>> 0) throw new KJValidationError('Invalid staged KJD');
+            return {
+                data,
+                content,
+                crc: checksum
+            };
+        }
+    };
+}
+function normalizedDrawings(input, { stageDrawing, signal }) {
     let rows;
     if (input instanceof Map) rows = [
         ...input
@@ -350,21 +415,74 @@ function normalizedDrawings(input) {
         if (!id || !/^[A-Za-z0-9._:-]+$/.test(id) || seen.has(id)) throw new KJValidationError(`KJP 图纸标识无效或重复：${id || '(empty)'}`);
         if (!source) throw new KJValidationError(`KJP 图纸缺少文档：${id}`);
         seen.add(id);
-        const document = source instanceof KJDocument ? source : KJDocument.open(source);
+        signal?.throwIfAborted();
+        const member = source instanceof ArrayBuffer || ArrayBuffer.isView(source) ? new Uint8Array(bytes(source)) : undefined;
+        const document = source instanceof KJDocument ? source : KJDocument.open(member ? textDecoder.decode(member) : source);
+        if (document.id !== id) throw new KJValidationError('KJP drawing id does not match the document');
+        const data = member ?? (stageDrawing ? stagedSource(document, stageDrawing, signal) : bytes(document.serialize()));
         return {
             id,
-            document,
+            revision: document.revision,
             path: `drawings/${id}.kjd`,
-            data: bytes(document.serialize())
+            data
         };
     }).sort((left, right)=>left.id.localeCompare(right.id, 'en'));
 }
 function appendOptionalEntries(entries, family, input) {
     const rows = input instanceof Map ? input : Object.entries(input ?? {});
-    for (const [rawPath, value] of rows)entries.set(`${family}/${normalizePath(rawPath)}`, bytes(value));
+    for (const [rawPath, value] of rows){
+        const path = `${family}/${normalizePath(rawPath)}`;
+        if (entries.has(path)) throw new KJValidationError(`Duplicate KJP entry: ${path}`);
+        const data = bytes(value);
+        entries.set(path, value instanceof ArrayBuffer || ArrayBuffer.isView(value) ? new Uint8Array(data) : data);
+    }
+}
+export async function prepareKjpPackage(options = {}, prepare = {}) {
+    const { signal } = prepare;
+    const { parts, manifest } = await packageParts(options, prepare);
+    const byteLength = archiveSize(parts);
+    return Object.freeze({
+        byteLength,
+        get manifest () {
+            return structuredClone(manifest);
+        },
+        async *chunks () {
+            const size = 1024 * 1024;
+            let remaining = byteLength;
+            let chunk = new Uint8Array(0);
+            let used = 0;
+            for (const part of parts){
+                const length = partSize(part);
+                for(let start = 0; start < length;){
+                    signal?.throwIfAborted();
+                    if (!used) chunk = new Uint8Array(Math.min(size, remaining));
+                    const end = Math.min(length, start + chunk.length - used);
+                    const span = part instanceof Uint8Array ? part.subarray(start, end) : new Uint8Array(await part.slice(start, end).arrayBuffer());
+                    signal?.throwIfAborted();
+                    if (span.length !== end - start) throw new KJValidationError('Incomplete KJP source');
+                    chunk.set(span, used);
+                    used += span.length;
+                    start = end;
+                    if (used === chunk.length) {
+                        remaining -= used;
+                        used = 0;
+                        yield chunk;
+                    }
+                }
+            }
+            signal?.throwIfAborted();
+            if (remaining !== 0) throw new KJValidationError('Incomplete KJP archive');
+        }
+    });
 }
 export async function createKjpPackage(options = {}) {
-    const drawings = normalizedDrawings(options.drawings);
+    const { parts } = await packageParts(options);
+    return concat(parts);
+}
+async function packageParts(options, prepare = {}) {
+    const { signal } = prepare;
+    signal?.throwIfAborted();
+    const drawings = normalizedDrawings(options.drawings, prepare);
     const firstDrawing = drawings[0];
     const activeDrawing = String(options.activeDrawing ?? firstDrawing.id);
     if (!drawings.some((row)=>row.id === activeDrawing)) throw new KJValidationError(`KJP 活动图纸不存在：${activeDrawing}`);
@@ -379,22 +497,11 @@ export async function createKjpPackage(options = {}) {
     appendOptionalEntries(entries, 'recovery', options.recovery);
     appendOptionalEntries(entries, 'diagnostics', options.diagnostics);
     const contentHashes = {};
-    for (const [path, data] of entries)contentHashes[path] = await sha256Hex(data);
     const at = String(options.modifiedAt ?? options.createdAt ?? new Date().toISOString());
-    const manifest = {
-        schema: KJP_SCHEMA,
-        packageVersion: KJP_PACKAGE_VERSION,
-        mediaType: KJP_MEDIA_TYPE,
+    const header = {
         projectId: String(options.projectId ?? options.id ?? '').trim(),
         title: String(options.title ?? 'Untitled'),
         activeDrawing,
-        drawings: drawings.map((row)=>({
-                id: row.id,
-                path: row.path,
-                revision: row.document.revision,
-                sha256: contentHashes[row.path]
-            })),
-        contentHashes,
         application: {
             name: 'KJDraw',
             minReaderVersion: KJDRAW_VERSION,
@@ -402,14 +509,55 @@ export async function createKjpPackage(options = {}) {
         },
         createdAt: String(options.createdAt ?? at),
         modifiedAt: at,
-        migrations: [
+        migrations: structuredClone([
             ...options.migrations ?? []
-        ],
-        metadata: options.metadata ?? {}
+        ]),
+        metadata: structuredClone(options.metadata ?? {})
     };
-    if (!manifest.projectId) throw new KJValidationError('KJP projectId 不能为空');
-    entries.set('manifest.json', bytes(canonicalStringify(manifest)));
-    return encodeZip64(entries);
+    if (!header.projectId) throw new KJValidationError('KJP projectId 不能为空');
+    const records = [];
+    for (const [path, entry] of entries){
+        signal?.throwIfAborted();
+        const name = zipName(path);
+        const { data, content, crc } = entry instanceof Uint8Array ? {
+            data: entry,
+            content: entry,
+            crc: crc32(entry)
+        } : await entry.stage();
+        signal?.throwIfAborted();
+        contentHashes[path] = await sha256Hex(content);
+        signal?.throwIfAborted();
+        records.push({
+            path,
+            name,
+            data,
+            crc
+        });
+    }
+    const manifest = {
+        ...header,
+        schema: KJP_SCHEMA,
+        packageVersion: KJP_PACKAGE_VERSION,
+        mediaType: KJP_MEDIA_TYPE,
+        drawings: drawings.map((row)=>({
+                id: row.id,
+                path: row.path,
+                revision: row.revision,
+                sha256: contentHashes[row.path]
+            })),
+        contentHashes
+    };
+    const data = bytes(canonicalStringify(manifest));
+    records.push({
+        path: 'manifest.json',
+        name: zipName('manifest.json'),
+        data,
+        crc: crc32(data)
+    });
+    return {
+        manifest,
+        parts: zipParts(records)
+    };
 }
 function jsonEntry(entries, path) {
     const value = entries.get(path);

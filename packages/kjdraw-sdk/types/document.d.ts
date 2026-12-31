@@ -1,7 +1,8 @@
 import type { KJObjectKind, KJTableName } from './constants.js';
 import { KJTransaction } from './transaction.js';
+import { KJCoreWorkerDocumentSession, type KJWorkerBatchOptions } from './kernel/worker-document.js';
 import { KJCoreDocumentSession, type KJCoreDocumentBatches } from './kernel/wasm-document.js';
-import type { KJDocumentOptions, KJDocumentMetadata, KJDocumentSpaces, KJDocumentState, KJLegacyScene, KJReadonlyObjectRecord, KJRevisionRecord, KJValidationResult } from './schema.js';
+import type { KJDocumentOptions, KJDocumentMetadata, KJDocumentSpaces, KJDocumentState, KJLegacyScene, KJObjectRecord, KJReadonlyObjectRecord, KJRevisionRecord, KJValidationResult } from './schema.js';
 import type { ReadonlyDeep } from './utils.js';
 export interface KJDocumentHistory {
     canUndo: boolean;
@@ -63,6 +64,19 @@ export interface KJDocumentQuery {
     ownerId?: string;
     includeErased?: boolean;
 }
+export interface KJEntityCopyOptions extends Omit<KJDocumentQuery, 'kind'> {
+    /** Exclude top-level payload fields before allocating the detached copy. */
+    omitPayloadFields?: readonly string[];
+}
+export interface KJProgressiveCopyOptions extends KJEntityCopyOptions {
+    signal?: AbortSignal;
+    batchSize?: number;
+}
+type ProjectedFields = ReadonlyDeep<Record<string, unknown>>;
+type IdentifiedFields = {
+    readonly id: string;
+    readonly fields: ProjectedFields;
+};
 export interface KJDocumentTransactionOptions {
     expectedRevision?: number;
     metadata?: Record<string, unknown>;
@@ -117,6 +131,11 @@ export declare class KJDocument {
     constructor(input?: KJDocumentInput, options?: KJDocumentConstructorOptions);
     static create(options?: KJDocumentOptions & KJDocumentConstructorOptions): KJDocument;
     static open(input: string | KJDocumentState | KJLegacyScene | Record<string, unknown>, options?: KJDocumentConstructorOptions): KJDocument;
+    /** Parse once while a worker independently opens the same immutable KJD. */
+    static prepareWorkerOpen(source: string): (session: KJCoreWorkerDocumentSession) => KJDocument;
+    static openWorkerPrepared(source: string, session: KJCoreWorkerDocumentSession): KJDocument;
+    /** Read staged maps without allocating a second document-sized text buffer. */
+    static prepareWorkerBatchOpen(source: Blob, options: KJWorkerBatchOptions): Promise<(session: KJCoreWorkerDocumentSession) => KJDocument>;
     /** Assemble detached, current-schema JSON pages. Nothing is published until
      * the complete graph, including cross-page references, passes validation. */
     static openObjectPages(metadata: string, objectCount: number, pages: AsyncIterable<string>, signal?: AbortSignal): Promise<KJDocument>;
@@ -178,14 +197,97 @@ export declare class KJDocument {
      * Cached only for this immutable state. Reject a concurrent replacement. */
     contentDigest(): Promise<string>;
     validate(): KJValidationResult;
+    snapshotContext(): ReadonlyDeep<Pick<KJDocumentState, 'header' | 'spaces'>>;
+    /** The audit trail is distinct from the bounded undo stack. Do not invent
+     * missing records when opening a document saved without revisions. */
+    getRevisionsAfter(revision: number): ReadonlyDeep<KJRevisionRecord[]>;
+    get usesStreamedFingerprint(): boolean;
+    /** Serialize one immutable revision as complete JSON object maps. The
+     * limit is a UTF-8 byte budget. A single larger record travels alone. */
+    serializeObjectBatches(batchLimit?: number, options?: {
+        includeRevisions?: boolean;
+        utf8?: false;
+    }): {
+        metadata: string;
+        objectCount: number;
+        batches: Generator<string>;
+    };
+    serializeObjectBatches(batchLimit: number | undefined, options: {
+        includeRevisions?: boolean;
+        utf8: true;
+    }): {
+        metadata: string;
+        objectCount: number;
+        batches: Generator<Uint8Array>;
+    };
+    serializeObjectBatches(batchLimit: number | undefined, options: {
+        includeRevisions?: boolean;
+        utf8: boolean;
+    }): {
+        metadata: string;
+        objectCount: number;
+        batches: Generator<string | Uint8Array>;
+    };
+    /** Decode a KJD without accepting replacement characters in invalid UTF-8. */
+    static openBytes(source: Uint8Array, options?: KJDocumentConstructorOptions): KJDocument;
+    /** Inverse of serializeObjectBatches. Accept streamed bytes from a Worker
+     * or text pages directly, using the same graph checks as DXF page imports. */
+    static openObjectBatches(source: {
+        metadata: string | object;
+        objectCount: number;
+        batches: Iterable<string | Uint8Array> | AsyncIterable<string | Uint8Array>;
+    }, options?: KJDocumentConstructorOptions & {
+        signal?: AbortSignal;
+    }): Promise<KJDocument>;
     /** Capture one revision. Each yielded map is detached from the live document. */
     objectBatches(batchSize?: number, serialized?: boolean): KJCoreDocumentBatches;
+    /** Deferred sessions must read back exactly the same content. Do not stall
+     * editing while the worker opens, and reject if it loses the race. */
+    bindWorkerAuthorityAsync(session: KJCoreWorkerDocumentSession, expectedRevision: number, isCurrent?: () => boolean): Promise<this>;
+    /** A host may hand an already prepared drawing back to the same session.
+     * A matching revision alone never authorizes binding another document. */
+    bindWorkerAuthority(session: KJCoreWorkerDocumentSession, expectedRevision: number): this;
     bindAuthority(session: KJDocumentAuthority): this;
     unbindAuthority(): boolean;
+    /** Read one retained header field without copying unrelated native DXF sections. */
+    getHeaderValue<K extends keyof KJDocumentState['header'] & string>(key: K): ReadonlyDeep<KJDocumentState['header'][K]>;
+    getHeaderValue(key: string, field: string): unknown;
+    /** Query retained TABLES records in source order. Normalized style tables are separate. */
+    getNativeDxfTableRecords(type: string): ReadonlyArray<{
+        readonly type: string;
+        readonly tags: ReadonlyArray<{
+            readonly code: number;
+            readonly value: string | number;
+        }>;
+    }>;
+    /** Stop at the first matching group on a live entity, without cloning all entity payloads. */
+    someEntitySourceTag(code: number, predicate: (value: string | number) => boolean): boolean;
     getObject(id: string, { includeErased }?: {
         includeErased?: boolean;
     }): KJReadonlyObjectRecord | null;
     listObjects({ kind, type, ownerId, includeErased }?: KJDocumentQuery): ReadonlyArray<KJReadonlyObjectRecord>;
+    /** Model-space owner, without allocating the paper-space list. */
+    get modelSpaceId(): string;
+    getObjectType(id: string): string | null;
+    listEntityIds(options?: Omit<KJDocumentQuery, 'kind'>): string[];
+    /** Return only live entities with at least one matching payload field. */
+    listEntityPayloadFields(keys: readonly string[], options: {
+        ownerId?: string;
+        includeId: true;
+    }): IdentifiedFields[];
+    listEntityPayloadFields(keys: readonly string[], options?: {
+        ownerId?: string;
+        includeId?: false;
+    }): ProjectedFields[];
+    listEntityPayloadFields(keys: readonly string[], options: {
+        ownerId?: string;
+        includeId?: boolean;
+    }): (IdentifiedFields | ProjectedFields)[];
+    copyEntities(options?: KJEntityCopyOptions): KJObjectRecord[];
+    /** Preserve input order and repeated IDs. Skip non-entities, erased and missing IDs. */
+    copyEntitiesById(ids: readonly string[], options?: Pick<KJEntityCopyOptions, 'omitPayloadFields'>): KJObjectRecord[];
+    /** Pin a single revision even if the host edits the drawing between progress callbacks. */
+    copyEntitiesProgressively(options?: KJProgressiveCopyOptions, onProgress?: (copied: number, total: number) => unknown): Promise<KJObjectRecord[]>;
     listEntities(options?: Omit<KJDocumentQuery, 'kind'>): ReadonlyArray<KJReadonlyObjectRecord>;
     getTable(name: KJTableName | string): Readonly<KJDocumentTableView> | null;
     getActiveLayout(): KJReadonlyObjectRecord | null;

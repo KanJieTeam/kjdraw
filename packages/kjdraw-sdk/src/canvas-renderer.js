@@ -1,4 +1,7 @@
 // Generated from canvas-renderer.ts by scripts/build-typescript.mjs. Do not edit directly.
+import { drawShxText, measureShxText } from './format-tools-shx.js';
+import { tracePreview } from './geometry/trace-preview.js';
+import { multiLeaderPreview } from './geometry/multileader-preview.js';
 import { NavigationBuffer, navigation } from './canvas-navigation.js';
 import { yieldImportTask } from './import-scheduler.js';
 import { multiply3, rotation3, scale3, similarityScale3, transformEntityPayload, transformPoint3, translation3 } from './geometry/index.js';
@@ -422,6 +425,7 @@ function viewportClip(document, viewport) {
     } : 'invalid';
 }
 function entityPoints(entity) {
+    if (entity.type === 'PROXY_ENTITY' && entity.payload.originalType === 'TRACE') return points(tracePreview(entity)?.payload.vertices);
     const payload = entity.payload;
     const output = [];
     if (entity.type === 'VIEWPORT') {
@@ -905,7 +909,10 @@ export class KJCanvasRenderer {
             const layer = layers.get(String(entity.payload.layerId ?? ''));
             if (layer?.visible === false || layer?.frozen === true) continue;
             try {
-                if (entity.type === 'INSERT') {
+                if (entity.type === 'INSERT' || entity.type === 'PROXY_ENTITY' && [
+                    'TRACE',
+                    'MULTILEADER'
+                ].includes(String(entity.payload.originalType))) {
                     if (hitTestDisplayedEntity(document, entity, point, radius)) best = {
                         entity,
                         distance: 0,
@@ -1582,6 +1589,9 @@ export class KJCanvasRenderer {
         return (layer?.trueColor == null ? null : explicitColor(layer.trueColor)) ?? (typeof layer?.color === 'string' && /^(?:#|rgb|hsl)/i.test(layer.color) ? explicitColor(layer.color) : null) ?? aciColor(layer?.color ?? 7, theme);
     }
     #fitPoints(entity, depth = 0, unboundedOrigins = []) {
+        if (entity.type === 'PROXY_ENTITY' && entity.payload.originalType === 'MULTILEADER') {
+            return multiLeaderPreview(entity)?.flatMap((part)=>this.#fitPoints(part, depth, unboundedOrigins)) ?? [];
+        }
         if (entity.type === 'XLINE' || entity.type === 'RAY') {
             const origin = point2(entity.payload.origin);
             if (origin) unboundedOrigins.push(origin);
@@ -2118,6 +2128,8 @@ export class KJCanvasRenderer {
         return true;
     }
     #projectChild(child, matrix) {
+        if (child.type === 'PROXY_ENTITY' && child.payload.originalType === 'MULTILEADER') return child;
+        if (child.type === 'PROXY_ENTITY') child = tracePreview(child) ?? child;
         const p = child.payload;
         if (child.type === 'LINE') return {
             ...child,
@@ -2149,6 +2161,20 @@ export class KJCanvasRenderer {
     }
     #drawEntity(entity, color, depth, overrideColor = false, projection, inherited) {
         if (depth > 12) return false;
+        if (entity.type === 'PROXY_ENTITY' && entity.payload.originalType === 'MULTILEADER') {
+            const parts = multiLeaderPreview(entity);
+            if (!parts) return false;
+            for (const part of parts){
+                const projected = projection?.matrix && part.type !== 'MTEXT' ? this.#projectChild(part, projection.matrix) : part;
+                const identity = projection ? {
+                    ...projection,
+                    payload: part.payload
+                } : undefined;
+                if (!this.#drawEntity(projected, color, depth, overrideColor, identity, inherited)) return false;
+            }
+            return true;
+        }
+        if (entity.type === 'PROXY_ENTITY') entity = tracePreview(entity) ?? entity;
         if (attributeHidden(entity)) return true;
         const context = this.#paintContext, payload = entity.payload;
         const view = this.#viewportState;
@@ -2311,7 +2337,7 @@ export class KJCanvasRenderer {
                 };
                 const measure = (value, height, family, fontStyle = '')=>{
                     font(height, family, fontStyle);
-                    return context.measureText(value).width / this.camera.scale;
+                    return measureShxText(style ?? {}, value, height) ?? context.measureText(value).width / this.camera.scale;
                 };
                 const left = !source.attachmentPoint && !source.horizontalAlignment;
                 const layout = entity.type === 'MTEXT' ? layoutCanvasMText(source, style, measure) : layoutCadText(source, style, left ? ()=>0 : measure);
@@ -2331,15 +2357,21 @@ export class KJCanvasRenderer {
                         const index = format.color, theme = this.#paperSheetState ? 'light' : this.#theme;
                         context.fillStyle = index === 256 ? this.#layerColor(layerPayload, theme) : index != null && index > 0 ? aciColor(index, theme) : color;
                     }
+                    if (run.bar) {
+                        const scale = this.camera.scale;
+                        const thickness = Math.max(.5, (format?.height ?? layout.height) * scale / 16);
+                        context.fillRect(run.bar.left * scale, -(line.baseline + run.bar.offset) * scale - thickness / 2, run.bar.width * scale, thickness);
+                    }
                     if (stretch !== 1) context.save();
                     try {
                         if (stretch !== 1) context.scale(stretch, 1);
-                        context.fillText(run.text, run.left * this.camera.scale / stretch, -(line.baseline + (run.offset ?? 0)) * this.camera.scale);
+                        const textX = run.left * this.camera.scale / stretch, textY = -(line.baseline + (run.offset ?? 0)) * this.camera.scale;
+                        if (run.format?.family !== layout.family && run.format || !drawShxText(context, style ?? {}, run.text, textX, textY, (format?.height ?? layout.height) * this.camera.scale)) context.fillText(run.text, textX, textY);
                     } finally{
                         if (stretch !== 1) context.restore();
                     }
                 }
-                else context.fillText(layout.text, layout.left * this.camera.scale, -layout.bottom * this.camera.scale);
+                else if (!drawShxText(context, style ?? {}, layout.text, layout.left * this.camera.scale, -layout.bottom * this.camera.scale, layout.height * this.camera.scale)) context.fillText(layout.text, layout.left * this.camera.scale, -layout.bottom * this.camera.scale);
                 this.#textDrawCount++;
                 this.#drawnTextTypes.add(entity.type);
             } catch  {
@@ -2621,6 +2653,19 @@ export class KJCanvasRenderer {
                 context.closePath();
                 context.globalAlpha = 1;
                 context.fillStyle = this.#paperSheetState ? '#fffefb' : this.#background ?? (this.#theme === 'dark' ? '#081016' : '#f8fafc');
+                context.fill();
+            }
+        } else if (entity.type === 'TRACE' && (payload.originalType === 'TRACE' || payload.originalType === 'MULTILEADER')) {
+            const values = points(payload.vertices);
+            drawn = values.length >= 3;
+            if (drawn) {
+                context.beginPath();
+                values.forEach((value, index)=>{
+                    const screen = this.worldToScreen(value);
+                    if (index === 0) context.moveTo(...screen);
+                    else context.lineTo(...screen);
+                });
+                context.closePath();
                 context.fill();
             }
         } else if ([
@@ -2992,9 +3037,10 @@ export class KJCanvasRenderer {
                     continue;
                 }
                 try {
-                    const transformed = {
-                        ...model,
-                        payload: transformEntityPayload(model.type, model.payload, matrix)
+                    const graphic = model.type === 'PROXY_ENTITY' ? tracePreview(model) ?? model : model;
+                    const transformed = graphic.type === 'PROXY_ENTITY' && graphic.payload.originalType === 'MULTILEADER' ? graphic : {
+                        ...graphic,
+                        payload: transformEntityPayload(graphic.type, graphic.payload, matrix)
                     };
                     const identity = {
                         payload: model.payload,

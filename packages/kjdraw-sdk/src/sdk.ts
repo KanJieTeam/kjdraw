@@ -3,6 +3,7 @@ import type { KJAgentPlanRecord, KJAgentPlanRegistryOptions } from './agent-plan
 import { buildSDKCapabilityManifest } from './capabilities.js'
 import { KJCommandRegistry, registerCoreCommands } from './commands.js'
 import type { KJCommandArguments, KJCommandDefinition, KJCommandInputContext, KJRegisteredCommand } from './commands.js'
+import type { KJCoreWorkerDocumentSession } from './kernel/worker-document.js'
 import { KJDocument } from './document.js'
 import type { KJCoreDocumentAuthority, KJCoreDocumentBatches } from './kernel/wasm-document.js'
 import { dxfBatchReader } from './dxf-worker-client.js'
@@ -378,11 +379,14 @@ export class KJDrawSDK {
     const document = this.documents.get(id)
     if (!document) return false
     this.documents.delete(id)
-    document.unbindAuthority()
-    this.selections.get(id)?.dispose()
-    this.selections.delete(id)
-    if (this.activeDocumentId === id) this.activeDocumentId = this.documents.keys().next().value ?? null
-    this.events.emit('document:closed', { documentId: id })
+    try {
+      document.unbindAuthority()
+    } finally {
+      this.selections.get(id)?.dispose()
+      this.selections.delete(id)
+      if (this.activeDocumentId === id) this.activeDocumentId = this.documents.keys().next().value ?? null
+      this.events.emit('document:closed', { documentId: id })
+    }
     return true
   }
 
@@ -396,6 +400,28 @@ export class KJDrawSDK {
 
   getSelectionManager(documentId: string | null = this.activeDocumentId): KJSelectionManager | null {
     return documentId === null ? null : this.selections.get(String(documentId)) ?? null
+  }
+
+  /** Bind only after the worker's readback agrees with the attached revision.
+   * The batch variant sends JSON page strings on demand, never live records. */
+  async bindDeferredDocumentAuthorityAsync(documentId: string,
+    open: (source: string) => Promise<KJCoreWorkerDocumentSession>,
+    options?: { objectBatches?: false }): Promise<KJDocument>
+  async bindDeferredDocumentAuthorityAsync(documentId: string,
+    open: (source: KJCoreDocumentBatches) => Promise<KJCoreWorkerDocumentSession>,
+    options: { objectBatches: true }): Promise<KJDocument>
+  async bindDeferredDocumentAuthorityAsync(documentId: string,
+    open: ((source: string) => Promise<KJCoreWorkerDocumentSession>) | ((source: KJCoreDocumentBatches) => Promise<KJCoreWorkerDocumentSession>),
+    options: { objectBatches?: boolean } = {}): Promise<KJDocument> {
+    const document = this.documents.get(documentId)
+    if (!document || document.hasAuthoritativeBackend) throw new KJValidationError('Expected an attached document without authority')
+    const revision = document.revision
+    const registration = this.selections.get(documentId)
+    const session = options.objectBatches
+      ? await (open as (source: KJCoreDocumentBatches) => Promise<KJCoreWorkerDocumentSession>)(document.objectBatches(512, true))
+      : await (open as (source: string) => Promise<KJCoreWorkerDocumentSession>)(document.serialize())
+    return document.bindWorkerAuthorityAsync(session, revision,
+      () => this.documents.get(documentId) === document && this.selections.get(documentId) === registration)
   }
 
   #bindDocument(document: KJDocument, authority: KJDocumentAuthorityProvider): void {

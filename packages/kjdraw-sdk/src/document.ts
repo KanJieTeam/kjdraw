@@ -1,3 +1,4 @@
+import { syncPlanTools } from './plan-tools-constraints.js'
 import { documentFingerprint, planContent } from './document-content.js'
 import { KJ_EVENT_NAMES } from './constants.js'
 import type { KJObjectKind, KJTableName } from './constants.js'
@@ -14,6 +15,7 @@ import { syncPlateAssociations } from './engineering.js'
 import { KJTransaction } from './transaction.js'
 import { envelope, forkRegistry, lookupRecord, publishRegistry, registryKeys, replaceRecord, replacementIds } from './object-registry.js'
 import { normalizeStandardEntityPayload } from './standard-entities.js'
+import { KJCoreWorkerDocumentSession, type KJWorkerBatchOptions } from './kernel/worker-document.js'
 import { KJCoreDocumentSession, type KJCoreDocumentBatches } from './kernel/wasm-document.js'
 import { createId } from './ids.js'
 import { canonicalStringify, clone, deepFreeze, nowIso, stableHash, fromHexHandle, toHexHandle } from './utils.js'
@@ -98,6 +100,24 @@ export interface KJDocumentQuery {
   type?: string
   ownerId?: string
   includeErased?: boolean
+}
+
+export interface KJEntityCopyOptions extends Omit<KJDocumentQuery, 'kind'> {
+  /** Exclude top-level payload fields before allocating the detached copy. */
+  omitPayloadFields?: readonly string[]
+}
+export interface KJProgressiveCopyOptions extends KJEntityCopyOptions {
+  signal?: AbortSignal
+  batchSize?: number
+}
+type ProjectedFields = ReadonlyDeep<Record<string, unknown>>
+type IdentifiedFields = { readonly id: string; readonly fields: ProjectedFields }
+
+function copyEntity(row: KJObjectRecord, omitted: readonly string[] | undefined): KJObjectRecord {
+  if (!omitted?.length) return clone(row)
+  const payload = { ...row.payload }
+  for (const key of omitted) delete payload[key]
+  return clone({ ...row, payload })
 }
 
 export interface KJDocumentTransactionOptions {
@@ -327,8 +347,17 @@ export class KJDocument {
   #redo: KJHistoryEntry[] = []
   #historyLimit: number
   #historyBaselineRevision: number
+  #activeTransaction: KJTransaction | null = null
+
+  /** @internal Identical serialized documents may have separate live transactions. */
+  _ownsTransaction(transaction: KJTransaction): boolean {
+    // Commands wrap transactions in an edit-policy proxy. Both share the same cached draft view.
+    return this.#activeTransaction !== null && !this.#activeTransaction.closed &&
+      transaction._draft() === this.#activeTransaction._draft()
+  }
+
   #queue: Promise<unknown> = Promise.resolve()
-  #authority: KJDocumentAuthority | null = null
+  #authority: KJDocumentAuthority | KJCoreWorkerDocumentSession | null = null
   #snapshotCache: ReadonlyDeep<KJDocumentState> | null = null
   #headerCache: ReadonlyDeep<KJDocumentState['header']> | null = null
   #fingerprintCache: string | null = null
@@ -355,14 +384,75 @@ export class KJDocument {
   static create(options: KJDocumentOptions & KJDocumentConstructorOptions = {}): KJDocument { return new KJDocument(options, options) }
   static open(input: string | KJDocumentState | KJLegacyScene | Record<string, unknown>, options: KJDocumentConstructorOptions = {}): KJDocument { return new KJDocument(typeof input === 'string' ? JSON.parse(input) as KJDocumentState : input, options) }
 
+  /** Parse once while a worker independently opens the same immutable KJD. */
+  static prepareWorkerOpen(source: string): (session: KJCoreWorkerDocumentSession) => KJDocument {
+    if (typeof source !== 'string') throw new KJValidationError('Expected a serialized worker drawing')
+    // The worker supplies current-schema JSON, already isolated by parsing.
+    // A constructor migration and two full graph clones would stall a large import.
+    const state = JSON.parse(source) as KJDocumentState
+    validateDocumentState(state)
+    const document = KJDocument.create()
+    document.#adoptState(state)
+    document.#historyBaselineRevision = state.revision
+    return KJDocument.#prepareWorkerAttachment(document, source)
+  }
+
+  static openWorkerPrepared(source: string, session: KJCoreWorkerDocumentSession): KJDocument {
+    let finish: (session: KJCoreWorkerDocumentSession) => KJDocument
+    try { finish = KJDocument.prepareWorkerOpen(source) }
+    catch (error) {
+      try { session.close() } catch { /* Preserve the parse failure. */ }
+      throw error
+    }
+    return finish(session)
+  }
+
+  /** Read staged maps without allocating a second document-sized text buffer. */
+  static async prepareWorkerBatchOpen(source: Blob, options: KJWorkerBatchOptions): Promise<(session: KJCoreWorkerDocumentSession) => KJDocument> {
+    const { metadata, objectCount, batches, signal } = options
+    const lengths = [...options.byteLengths]
+    async function* pages() {
+      const decoder = new TextDecoder('utf-8', { fatal: true })
+      let index = 0, offset = 0
+      for await (const page of batches) {
+        signal?.throwIfAborted()
+        if (!(page instanceof Uint8Array) || page.byteLength === 0 || page.byteLength !== lengths[index++] ||
+            (offset += page.byteLength) > source.size) throw new KJValidationError('Invalid staged worker page length')
+        yield decoder.decode(page)
+      }
+      if (index !== lengths.length || offset !== source.size) throw new KJValidationError('Incomplete staged worker drawing')
+    }
+    const document = await KJDocument.openObjectPages(typeof metadata === 'string' ? metadata : JSON.stringify(metadata), objectCount, pages(), signal)
+    return KJDocument.#prepareWorkerAttachment(document, source)
+  }
+
+  static #prepareWorkerAttachment(document: KJDocument, source: string | Blob): (session: KJCoreWorkerDocumentSession) => KJDocument {
+    const fingerprint = document.fingerprint()
+    let pending: string | Blob | undefined = source
+    return session => {
+      if (pending === undefined || !(session instanceof KJCoreWorkerDocumentSession)) throw new KJValidationError('Invalid or consumed worker attachment')
+      const prepared = pending
+      pending = undefined
+      session.claimPrepared(prepared, document.id, document.revision, fingerprint)
+      document.#authority = session
+      return document
+    }
+  }
+
   /** Assemble detached, current-schema JSON pages. Nothing is published until
    * the complete graph, including cross-page references, passes validation. */
   static async openObjectPages(metadata: string, objectCount: number, pages: AsyncIterable<string>, signal?: AbortSignal): Promise<KJDocument> {
     if (!Number.isSafeInteger(objectCount) || objectCount < 0) throw new KJValidationError('Invalid object count')
     const state = JSON.parse(metadata) as KJDocumentState
-    if (!state || typeof state !== 'object' || Array.isArray(state) || Object.hasOwn(state, 'objects')) throw new KJValidationError('Invalid object page metadata')
+    if (!state || typeof state !== 'object' || Array.isArray(state) ||
+        typeof state.spaces?.modelSpaceId !== 'string' || !state.spaces.modelSpaceId ||
+        (Object.hasOwn(state, 'objects') && (!state.objects || typeof state.objects !== 'object' ||
+          Array.isArray(state.objects) || Object.keys(state.objects).length))) {
+      throw new KJValidationError('Invalid object page metadata')
+    }
     state.objects = Object.create(null)
     const document = KJDocument.create()
+    document.#preferBatches = true
     // DXF usually writes a block before its entities, in membership order.
     // Check each block separately, even when records from several blocks are
     // interleaved. Only model-only drawings can share both query results.
@@ -554,7 +644,9 @@ export class KJDocument {
   get id(): string { return this.#state.documentId }
   get revision(): number { return this.#state.revision }
   get schemaVersion(): number { return this.#state.schemaVersion }
-  get hasAuthoritativeBackend(): boolean { return this.#authority != null }
+  get hasAuthoritativeBackend(): boolean {
+    return this.#authority != null && !(this.#authority instanceof KJCoreWorkerDocumentSession && this.#authority.closed)
+  }
   get history(): Readonly<KJDocumentHistory> {
     return Object.freeze({
       canUndo: this.#undo.length > 0,
@@ -735,6 +827,98 @@ export class KJDocument {
 
   validate(): KJValidationResult { return validateDocumentState(this.#state, { throwOnError: false }) }
 
+  // Keep a narrow immutable view for the editor. A new revision clears the
+  // existing header cache, so neither an old context nor its spaces can leak.
+  #context?: ReadonlyDeep<Pick<KJDocumentState, 'header' | 'spaces'>>
+  snapshotContext(): ReadonlyDeep<Pick<KJDocumentState, 'header' | 'spaces'>> {
+    const header = this.header
+    if (this.#context?.header !== header) this.#context = Object.freeze({ header, spaces: this.spaces })
+    return this.#context
+  }
+
+  /** The audit trail is distinct from the bounded undo stack. Do not invent
+   * missing records when opening a document saved without revisions. */
+  getRevisionsAfter(revision: number): ReadonlyDeep<KJRevisionRecord[]> {
+    if (!Number.isSafeInteger(revision) || revision < -1) throw new KJValidationError('Invalid revision cursor')
+    return deepFreeze(clone(this.#state.revisions.filter(row => row.revision > revision)))
+  }
+
+  // The SDK hashes in chunks even for tiny drawings. This compatibility flag
+  // means transports should also stay streamed for paged and large drawings.
+  #preferBatches = false
+  get usesStreamedFingerprint(): boolean {
+    if (this.#preferBatches) return true
+    const model = lookupRecord(this.#state, this.modelSpaceId)?.payload.entityIds
+    return (Array.isArray(model) && model.length >= 8192) || registryKeys(this.#state).length >= 8192
+  }
+
+  /** Serialize one immutable revision as complete JSON object maps. The
+   * limit is a UTF-8 byte budget. A single larger record travels alone. */
+  serializeObjectBatches(batchLimit?: number, options?: { includeRevisions?: boolean; utf8?: false }):
+    { metadata: string; objectCount: number; batches: Generator<string> }
+  serializeObjectBatches(batchLimit: number | undefined, options: { includeRevisions?: boolean; utf8: true }):
+    { metadata: string; objectCount: number; batches: Generator<Uint8Array> }
+  serializeObjectBatches(batchLimit: number | undefined, options: { includeRevisions?: boolean; utf8: boolean }):
+    { metadata: string; objectCount: number; batches: Generator<string | Uint8Array> }
+  serializeObjectBatches(batchLimit = 1024 * 1024, { includeRevisions = true, utf8 = false }: { includeRevisions?: boolean; utf8?: boolean } = {}):
+    { metadata: string; objectCount: number; batches: Generator<string | Uint8Array> } {
+    if (!Number.isSafeInteger(batchLimit) || batchLimit < 2) throw new RangeError('Invalid object batch byte limit')
+    const state = this.#state, keys = registryKeys(state)
+    const metadata = JSON.stringify({ ...envelope(state), revisions: includeRevisions ? state.revisions : [], objects: {} })
+    function* pages() {
+      const encoder = new TextEncoder()
+      const emit = (parts: string[]) => {
+        const text = '{' + parts.join(',') + '}'
+        return utf8 ? encoder.encode(text) : text
+      }
+      let parts: string[] = [], size = 2
+      for (const id of keys) {
+        const entry = JSON.stringify(id) + ':' + JSON.stringify(lookupRecord(state, id))
+        const length = /^[\x00-\x7f]*$/.test(entry) ? entry.length : encoder.encode(entry).length
+        if (parts.length && size + 1 + length > batchLimit) {
+          yield emit(parts)
+          parts = []
+          size = 2
+        }
+        size += length + (parts.length ? 1 : 0)
+        parts.push(entry)
+      }
+      if (parts.length) yield emit(parts)
+    }
+    return { metadata, objectCount: keys.length, batches: pages() }
+  }
+
+  /** Decode a KJD without accepting replacement characters in invalid UTF-8. */
+  static openBytes(source: Uint8Array, options: KJDocumentConstructorOptions = {}): KJDocument {
+    if (!(source instanceof Uint8Array)) throw new KJValidationError('Expected KJD bytes')
+    const document = KJDocument.open(new TextDecoder('utf-8', { fatal: true }).decode(source), options)
+    document.#preferBatches = true
+    return document
+  }
+
+  /** Inverse of serializeObjectBatches. Accept streamed bytes from a Worker
+   * or text pages directly, using the same graph checks as DXF page imports. */
+  static async openObjectBatches(source: {
+    metadata: string | object; objectCount: number
+    batches: Iterable<string | Uint8Array> | AsyncIterable<string | Uint8Array>
+  }, options: KJDocumentConstructorOptions & { signal?: AbortSignal } = {}): Promise<KJDocument> {
+    const { metadata, objectCount, batches } = source
+    const { signal } = options
+    signal?.throwIfAborted()
+    async function* pages() {
+      const decoder = new TextDecoder('utf-8', { fatal: true })
+      for await (const batch of batches) {
+        signal?.throwIfAborted()
+        if (typeof batch === 'string') yield batch
+        else if (batch instanceof Uint8Array) yield decoder.decode(batch)
+        else throw new KJValidationError('Invalid serialized object batch')
+      }
+    }
+    const document = await KJDocument.openObjectPages(typeof metadata === 'string' ? metadata : JSON.stringify(metadata), objectCount, pages(), signal)
+    if (options.historyLimit !== undefined) document.#historyLimit = Math.max(1, Number(options.historyLimit))
+    return document
+  }
+
   /** Capture one revision. Each yielded map is detached from the live document. */
   objectBatches(batchSize = 512, serialized = false): KJCoreDocumentBatches {
     if (!Number.isSafeInteger(batchSize) || batchSize < 1) throw new KJValidationError('Invalid object batch size')
@@ -752,6 +936,50 @@ export class KJDocument {
       }
     }
     return { metadata: clone(metadata), objectCount: keys.length, batches: batches() }
+  }
+
+  /** Deferred sessions must read back exactly the same content. Do not stall
+   * editing while the worker opens, and reject if it loses the race. */
+  async bindWorkerAuthorityAsync(session: KJCoreWorkerDocumentSession, expectedRevision: number,
+    isCurrent: () => boolean = () => true): Promise<this> {
+    if (!(session instanceof KJCoreWorkerDocumentSession)) throw new KJValidationError('Expected a worker document session')
+    session.claimDeferred()
+    try {
+      const verify = () => {
+        if (!isCurrent() || this.hasAuthoritativeBackend || session.closed ||
+            this.revision !== expectedRevision || session.revision !== expectedRevision) {
+          throw new KJValidationError('Deferred worker belongs to an obsolete document session')
+        }
+      }
+      verify()
+      const raw = await session.serialize()
+      verify()
+      const accepted = JSON.parse(raw) as KJDocumentState
+      validateDocumentState(accepted)
+      const serialized = this.serialize()
+      const received = canonicalStringify(accepted)
+      if (received !== serialized && received !== canonicalStringify(this.#canonicalAuthorityCandidate(serialized))) {
+        throw new KJValidationError('Deferred worker returned a mismatched drawing')
+      }
+      return await this.#enqueue(() => {
+        verify()
+        this.#authority = session
+        return this
+      })
+    } catch (error) {
+      try { session.close() } catch { /* Preserve the handoff error. */ }
+      throw error
+    }
+  }
+
+  /** A host may hand an already prepared drawing back to the same session.
+   * A matching revision alone never authorizes binding another document. */
+  bindWorkerAuthority(session: KJCoreWorkerDocumentSession, expectedRevision: number): this {
+    if (this.#authority !== session || !(session instanceof KJCoreWorkerDocumentSession) ||
+        session.closed || session.revision !== expectedRevision || this.revision !== expectedRevision) {
+      throw new KJValidationError('Expected an attached worker drawing at the requested revision')
+    }
+    return this
   }
 
   bindAuthority(session: KJDocumentAuthority): this {
@@ -784,6 +1012,48 @@ export class KJDocument {
     return true
   }
 
+  /** Read one retained header field without copying unrelated native DXF sections. */
+  getHeaderValue<K extends keyof KJDocumentState['header'] & string>(key: K): ReadonlyDeep<KJDocumentState['header'][K]>
+  getHeaderValue(key: string, field: string): unknown
+  getHeaderValue(key: string, field?: string): unknown {
+    const header = this.#state.header
+    if (!Object.hasOwn(header, key)) return undefined
+    let value = header[key]
+    if (field !== undefined) {
+      if (!value || typeof value !== 'object' || !Object.hasOwn(value, field)) return undefined
+      value = (value as Record<string, unknown>)[field]
+    }
+    return deepFreeze(clone(value))
+  }
+
+  /** Query retained TABLES records in source order. Normalized style tables are separate. */
+  getNativeDxfTableRecords(type: string): ReadonlyArray<{
+    readonly type: string
+    readonly tags: ReadonlyArray<{ readonly code: number; readonly value: string | number }>
+  }> {
+    const native = this.#state.header.nativeDxfRecords
+    const records = native && typeof native === 'object' && 'tables' in native ? native.tables : undefined
+    if (!Array.isArray(records)) return Object.freeze([])
+    const name = type.trim().toUpperCase()
+    const matches = records.filter(row => typeof row?.type === 'string' && row.type.toUpperCase() === name &&
+      Array.isArray(row.tags) && row.tags.every((tag: { code?: unknown; value?: unknown } | null) =>
+        Number.isInteger(tag?.code) && (typeof tag?.value === 'string' || typeof tag?.value === 'number')))
+    return deepFreeze(clone(matches))
+  }
+
+  /** Stop at the first matching group on a live entity, without cloning all entity payloads. */
+  someEntitySourceTag(code: number, predicate: (value: string | number) => boolean): boolean {
+    if (!Number.isInteger(code) || typeof predicate !== 'function') throw new KJValidationError('Expected a DXF group code and predicate')
+    for (const { payload } of this.#matchingEntityRows({})) {
+      const tags = payload.dxfSourceTags ?? payload.rawTags
+      if (!Array.isArray(tags)) continue
+      for (const tag of tags) {
+        if (tag?.code === code && (typeof tag.value === 'string' || typeof tag.value === 'number') && predicate(tag.value)) return true
+      }
+    }
+    return false
+  }
+
   getObject(id: string, { includeErased = false }: { includeErased?: boolean } = {}): KJReadonlyObjectRecord | null {
     const object = lookupRecord(this.#state, String(id))
     // Object records are immutable between revisions. Transactions clone each
@@ -813,6 +1083,92 @@ export class KJDocument {
     }
     const result = Object.freeze(records)
     this.#queryCache.set(key, result)
+    return result
+  }
+
+  /** Model-space owner, without allocating the paper-space list. */
+  get modelSpaceId(): string { return this.#state.spaces.modelSpaceId }
+
+  getObjectType(id: string): string | null {
+    const row = lookupRecord(this.#state, id)
+    return row?.id === id && !row.erased ? row.type : null
+  }
+
+  *#matchingEntityRows(options: Omit<KJDocumentQuery, 'kind'>): Generator<KJObjectRecord> {
+    const state = this.#state
+    const { ownerId, includeErased, type } = options
+    const target = type?.toUpperCase()
+    const ids = ownerId == null ? registryKeys(state) : this.#entitiesByOwner(ownerId)
+    for (const id of ids) {
+      const row = lookupRecord(state, id)
+      if (row?.kind !== 'entity' || (row.erased && !includeErased)) continue
+      if (target != null && row.type !== target) continue
+      yield row
+    }
+  }
+
+  listEntityIds(options: Omit<KJDocumentQuery, 'kind'> = {}): string[] {
+    return Array.from(this.#matchingEntityRows(options), row => row.id)
+  }
+
+  /** Return only live entities with at least one matching payload field. */
+  listEntityPayloadFields(keys: readonly string[], options: { ownerId?: string; includeId: true }): IdentifiedFields[]
+  listEntityPayloadFields(keys: readonly string[], options?: { ownerId?: string; includeId?: false }): ProjectedFields[]
+  listEntityPayloadFields(keys: readonly string[], options: { ownerId?: string; includeId?: boolean }): (IdentifiedFields | ProjectedFields)[]
+  listEntityPayloadFields(keys: readonly string[], {ownerId,includeId=false}: { ownerId?: string; includeId?: boolean } = {}): (IdentifiedFields | ProjectedFields)[] {
+    const rows: (IdentifiedFields | ProjectedFields)[] = []
+    const fields = [...new Set(keys)]
+    for (const row of this.#matchingEntityRows(ownerId == null ? {} : { ownerId })) {
+      let selected: Record<string, unknown> | undefined
+      for (const key of fields) {
+        if (!Object.hasOwn(row.payload,key)) continue
+        selected ??= Object.create(null) as Record<string,unknown>
+        selected[key] = row.payload[key]
+      }
+      if (selected) {
+        const projection = deepFreeze(clone(selected))
+        rows.push(includeId ? Object.freeze({ id: row.id, fields: projection }) : projection)
+      }
+    }
+    return rows
+  }
+
+  copyEntities(options: KJEntityCopyOptions = {}): KJObjectRecord[] {
+    return Array.from(this.#matchingEntityRows(options), row => copyEntity(row, options.omitPayloadFields))
+  }
+
+  /** Preserve input order and repeated IDs. Skip non-entities, erased and missing IDs. */
+  copyEntitiesById(ids: readonly string[], options: Pick<KJEntityCopyOptions, 'omitPayloadFields'> = {}): KJObjectRecord[] {
+    const rows: KJObjectRecord[] = []
+    for (const id of ids) {
+      const row = lookupRecord(this.#state,id)
+      if (row?.kind === 'entity' && row.id === id && !row.erased) rows.push(copyEntity(row,options.omitPayloadFields))
+    }
+    return rows
+  }
+
+  /** Pin a single revision even if the host edits the drawing between progress callbacks. */
+  async copyEntitiesProgressively(
+    options: KJProgressiveCopyOptions = {},
+    onProgress?: (copied: number, total: number) => unknown,
+  ): Promise<KJObjectRecord[]> {
+    const { batchSize = 512, signal } = options
+    if (!Number.isSafeInteger(batchSize) || batchSize <= 0) throw new KJValidationError('Invalid copy batch size')
+    signal?.throwIfAborted()
+    const omitted = options.omitPayloadFields?.slice()
+    const state = this.#state
+    const ids = this.listEntityIds(options)
+    const result: KJObjectRecord[] = []
+    for (let offset = 0; offset < ids.length; offset += batchSize) {
+      const end = Math.min(ids.length, offset + batchSize)
+      for (let i = offset; i < end; i++) result.push(copyEntity(lookupRecord(state,ids[i]!)!, omitted))
+      await onProgress?.(end,ids.length)
+      signal?.throwIfAborted()
+      if (end < ids.length) {
+        await yieldImportTask()
+        signal?.throwIfAborted()
+      }
+    }
     return result
   }
 
@@ -914,12 +1270,28 @@ export class KJDocument {
     return result
   }
 
-  transact<TResult>(label: string, work: (transaction: KJTransaction) => TResult | Promise<TResult>, options: KJDocumentTransactionOptions = {}): Promise<TResult> {
-    if (typeof work !== 'function') return Promise.reject(new KJTransactionError('Transaction callback must be a function'))
-    return this.#enqueue(() => this.#performTransaction(label, work, options))
+  // A queued edit must never fall through to a local write when its Worker
+  // fails or the host detaches the drawing while the edit is suspended.
+  #enqueueMutation<T>(work: (checkWorker: () => void) => Promise<T>): Promise<T> {
+    const scheduled = this.#authority
+    return this.#enqueue(() => {
+      const worker = scheduled instanceof KJCoreWorkerDocumentSession ? scheduled : this.#authority
+      const checkWorker = () => {
+        if (worker instanceof KJCoreWorkerDocumentSession && (worker.closed || this.#authority !== worker)) {
+          throw new KJValidationError('Worker document session is closed or obsolete')
+        }
+      }
+      checkWorker()
+      return work(checkWorker)
+    })
   }
 
-  async #performTransaction<TResult>(label: string, work: (transaction: KJTransaction) => TResult | Promise<TResult>, options: KJDocumentTransactionOptions): Promise<TResult> {
+  transact<TResult>(label: string, work: (transaction: KJTransaction) => TResult | Promise<TResult>, options: KJDocumentTransactionOptions = {}): Promise<TResult> {
+    if (typeof work !== 'function') return Promise.reject(new KJTransactionError('Transaction callback must be a function'))
+    return this.#enqueueMutation(check => this.#performTransaction(label, work, options, check))
+  }
+
+  async #performTransaction<TResult>(label: string, work: (transaction: KJTransaction) => TResult | Promise<TResult>, options: KJDocumentTransactionOptions, checkWorker: () => void): Promise<TResult> {
     if (options.expectedRevision != null && Number(options.expectedRevision) !== this.#state.revision) {
       throw new KJRevisionConflictError(Number(options.expectedRevision), this.#state.revision, { documentId: this.id })
     }
@@ -927,8 +1299,10 @@ export class KJDocument {
     const draft = createTransactionState(this.#state)
     const transaction = new KJTransaction(draft, { label, metadata: options.metadata ?? {} })
     try {
+      this.#activeTransaction = transaction
       const result = await work(transaction)
       syncPlateAssociations(transaction, before)
+      syncPlanTools(transaction, before)
       // Only the private DXF adapter owns this normalized graph. Its data
       // already passed structured cloning at construction. Use the same full
       // graph checks as detached pages, without re-cloning primitive payloads.
@@ -967,7 +1341,9 @@ export class KJDocument {
       })
       this.#events.emit(KJ_EVENT_NAMES.BEFORE_COMMIT, beforeCommit)
       if (this.#state !== before) throw new KJTransactionError('Document session changed before commit', { label })
+      checkWorker()
       const accepted = await this.#acceptAuthoritativeCommit(draft, before.revision, changes)
+      checkWorker()
       const changedEntityIds = accepted === draft ? changes : undefined
       if (this.#state !== before) throw new KJTransactionError('Document session changed during commit', { label })
       const acceptedFingerprint = accepted.revisions.at(-1)?.fingerprint
@@ -981,11 +1357,13 @@ export class KJDocument {
       transaction._close()
       if (error instanceof KJValidationError || error instanceof KJTransactionError) throw error
       throw new KJTransactionError(`Transaction failed: ${label}`, { label }, error)
+    } finally {
+      this.#activeTransaction = null
     }
   }
 
   undo(options: KJDocumentHistoryOptions = {}): Promise<boolean> {
-    return this.#enqueue(async () => {
+    return this.#enqueueMutation(async checkWorker => {
       const entry = this.#requireHistoryTarget('undo', options)
       if (!entry) return false
       const current = this.#state
@@ -993,7 +1371,9 @@ export class KJDocument {
         kind: 'undo', label: `Undo ${entry.label}`, targetRevision: entry.revision, ...options,
       })
       const changes = validateChange(current, restored)
+      checkWorker()
       const accepted = await this.#acceptAuthoritativeCommit(restored, current.revision, changes)
+      checkWorker()
       const changedEntityIds = accepted === restored ? changes : undefined
       if (this.#state !== current) throw new KJTransactionError('Document session changed during undo')
       this.#undo.pop()
@@ -1005,7 +1385,7 @@ export class KJDocument {
   }
 
   redo(options: KJDocumentHistoryOptions = {}): Promise<boolean> {
-    return this.#enqueue(async () => {
+    return this.#enqueueMutation(async checkWorker => {
       const entry = this.#requireHistoryTarget('redo', options)
       if (!entry) return false
       const before = this.#state
@@ -1013,7 +1393,9 @@ export class KJDocument {
         kind: 'redo', label: `Redo ${entry.label}`, targetRevision: entry.revision, ...options,
       })
       const changes = validateChange(before, restored)
+      checkWorker()
       const accepted = await this.#acceptAuthoritativeCommit(restored, before.revision, changes)
+      checkWorker()
       const changedEntityIds = accepted === restored ? changes : undefined
       if (this.#state !== before) throw new KJTransactionError('Document session changed during redo')
       this.#redo.pop()
@@ -1053,7 +1435,8 @@ export class KJDocument {
     const authority = this.#authority
     const sourceState = this.#state
     try {
-      if (authority instanceof KJCoreDocumentSession && authority.supportsObjectDelta) {
+      let readBack = false
+      if ((authority instanceof KJCoreDocumentSession || authority instanceof KJCoreWorkerDocumentSession) && authority.supportsObjectDelta) {
         const delta = ids ? {
           documentId: candidate.documentId, revision: candidate.revision, record: candidate.revisions.at(-1)!,
           metadata: candidate.metadata,
@@ -1061,15 +1444,19 @@ export class KJDocument {
         } : objectDelta(sourceState, candidate)
         if (delta) {
           const request = canonicalStringify(delta)!
-          const receipt = authority.commitObjectDelta(request, expectedRevision)
+          const receipt = authority instanceof KJCoreWorkerDocumentSession
+            ? await authority.commitObjectDelta(request, expectedRevision)
+            : authority.commitObjectDelta(request, expectedRevision)
           if (this.#authority !== authority || this.#state !== sourceState) {
             throw new KJValidationError('Object delta belongs to an obsolete document session')
           }
-          return applyReceipt(sourceState, candidate, request, receipt, ids)
+          if (typeof receipt === 'string') return applyReceipt(sourceState, candidate, request, receipt, ids)
+          // Revision-only RPCs have already committed. Never submit the edit twice.
+          readBack = true
         }
       }
       const serialized = canonicalStringify(candidate) ?? ''
-      const acceptedSource = await authority.commit(serialized, expectedRevision)
+      const acceptedSource = readBack ? await authority.serialize() : await authority.commit(serialized, expectedRevision)
       if (this.#authority !== authority || this.#state !== sourceState) {
         throw new KJValidationError('Authoritative backend response belongs to an obsolete document session')
       }
@@ -1085,7 +1472,9 @@ export class KJDocument {
       // The backend may already have advanced. Preserve the original error and
       // local state, but never reuse an uncertain or divergent session.
       if (this.#authority === authority) {
-        this.#authority = null
+        // Keep a closed Worker as a write barrier until the host explicitly
+        // unbinds it or attaches a new session with matching content.
+        if (!(authority instanceof KJCoreWorkerDocumentSession)) this.#authority = null
         try { authority.close() } catch { /* Preserve the commit failure. */ }
       }
       throw error

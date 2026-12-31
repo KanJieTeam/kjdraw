@@ -237,13 +237,16 @@ export class KJDrawSDK {
         const document = this.documents.get(id);
         if (!document) return false;
         this.documents.delete(id);
-        document.unbindAuthority();
-        this.selections.get(id)?.dispose();
-        this.selections.delete(id);
-        if (this.activeDocumentId === id) this.activeDocumentId = this.documents.keys().next().value ?? null;
-        this.events.emit('document:closed', {
-            documentId: id
-        });
+        try {
+            document.unbindAuthority();
+        } finally{
+            this.selections.get(id)?.dispose();
+            this.selections.delete(id);
+            if (this.activeDocumentId === id) this.activeDocumentId = this.documents.keys().next().value ?? null;
+            this.events.emit('document:closed', {
+                documentId: id
+            });
+        }
         return true;
     }
     get activeDocument() {
@@ -254,6 +257,14 @@ export class KJDrawSDK {
     }
     getSelectionManager(documentId = this.activeDocumentId) {
         return documentId === null ? null : this.selections.get(String(documentId)) ?? null;
+    }
+    async bindDeferredDocumentAuthorityAsync(documentId, open, options = {}) {
+        const document = this.documents.get(documentId);
+        if (!document || document.hasAuthoritativeBackend) throw new KJValidationError('Expected an attached document without authority');
+        const revision = document.revision;
+        const registration = this.selections.get(documentId);
+        const session = options.objectBatches ? await open(document.objectBatches(512, true)) : await open(document.serialize());
+        return document.bindWorkerAuthorityAsync(session, revision, ()=>this.documents.get(documentId) === document && this.selections.get(documentId) === registration);
     }
     #bindDocument(document, authority) {
         const session = authority.openBatches ? authority.openBatches(document.objectBatches()) : authority.open(document.serialize());

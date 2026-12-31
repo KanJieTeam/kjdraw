@@ -29,6 +29,30 @@ test('canvas rich paragraphs align and restore scoped font, width, color and hei
   assert.throws(() => layoutCadMText(payload(raw)), /Rich MTEXT/, 'strict export layout must not strip controls')
 })
 
+test('local font controls accept DXF charset hints without pitch and uppercase F', () => {
+  const raw = '{\\FStandard;\\H0.5x;\\S^ 2;}{\\FArial|c0;A}{\\fArial|b1|i0|c134;B}C'
+  const layout = layoutCanvasMText(payload(raw), {}, measure)
+  const [sub, normal, bold, restored] = layout.lines[0].runs
+  assert.equal(sub.text, '2')
+  assert.equal(sub.format.height, 1)
+  assert.match(normal.family, /^"Arial"/)
+  assert.equal(bold.format.fontStyle, 'bold ')
+  assert.equal(restored.format.fontStyle, '')
+  assert.throws(() => layoutCadMText(payload(raw)), /Rich MTEXT/)
+})
+
+test('fraction bars span both centered rows and do not bleed into plain text', () => {
+  const [n, d, next] = layoutCanvasMText(payload('\\S1/20;X'), {}, measure).lines[0].runs
+  assert.equal(n.left, 1)
+  assert.equal(d.left, 0)
+  assert.equal(n.offset, 3)
+  assert.deepEqual(n.bar, { left: 0, width: 4, offset: 2.5 })
+  assert.equal(d.bar, undefined)
+  assert.equal(next.left, 4)
+  assert.equal(next.bar, undefined)
+  assert.equal(layoutCanvasMText(payload('\\S 1 / 2 ;'), {}, measure).lines[0].runs[0].width, 6)
+})
+
 test('caret tolerance stacks share horizontal space and respect vertical alignment', () => {
   const raw = '\\A1;X{\\H0.7x;\\S+2^ -1;}Y'
   const layout = layoutCanvasMText(payload(raw), {}, measure)
@@ -57,7 +81,7 @@ test('canvas rich layout keeps the plain contract and rejects unsupported, unsaf
     assert.deepEqual(layoutCanvasMText(payload(raw)).lines.map(line => line.text), plain.lines.map(line => line.text))
   }
   for (const raw of ['\\C5;\\f../evil.ttf;A', '\\furl(x)|b1|i0|c0|p0;a', '\\fArial|b1;A', '\\C999;x',
-    '\\H2x;x\\X', '\\A3;x', '\\W0;A', '\\pxqj;A', '\\S1/2;', '\\S^ ;', '\\TInfinity;X', '\\C1;\\fA',
+    '\\H2x;x\\X', '\\A3;x', '\\W0;A', '\\pxqj;A', '\\S1/;', '\\S1/2/3;', '\\S /2;', '\\S1#2;', '\\Fbad|c256;X', '\\F../font;X', '\\S^ ;', '\\TInfinity;X', '\\C1;\\fA',
     '\\A0;' + '{'.repeat(9) + 'X' + '}'.repeat(9), '\\A0;' + 'X'.repeat(65536), '\\C1;X'.repeat(4097),
     '\\C1;' + 'X\\P'.repeat(4096)]) {
     assert.throws(() => layoutCanvasMText(payload(raw)), /MTEXT/)

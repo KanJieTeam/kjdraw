@@ -77,6 +77,7 @@ async function scan(bytes: Uint8Array, edits: readonly KJDXFTextEdit[], readback
   let needVersion = false, needSection = false, entities = false, header = false, eof = false
   let target: KJDXFTextEdit | undefined
   let subclass = '', textClasses = 0
+  let sortPairPending = false
   let handles = 0, values = 0, from = 0, to = 0, complex = false
 
   function nextLine() {
@@ -130,6 +131,16 @@ async function scan(bytes: Uint8Array, edits: readonly KJDXFTextEdit[], readback
     nextLine()
     if (eof) fail('data after EOF')
     if (code === 999) continue
+    // Inside AcDbSortentsTable, 331/5 is an entity reference and its draw
+    // order key. Either can be zero. Only the object's leading group 5
+    // defines its own nonzero handle.
+    if (sortPairPending) {
+      sortPairPending = false
+      if (code === 5) {
+        if (!/^[0-9A-F]{1,16}$/.test(token())) fail('invalid sort key')
+        continue
+      }
+    }
     if (needSection) {
       if (code !== 2 || !(section = token())) fail('invalid section name')
       if (section === 'HEADER') {
@@ -168,6 +179,12 @@ async function scan(bytes: Uint8Array, edits: readonly KJDXFTextEdit[], readback
         if (version) fail('ambiguous DXF version')
         needVersion = true
       }
+    } else if (section === 'OBJECTS' && record === 'SORTENTSTABLE' && code === 100) {
+      subclass = token()
+    } else if (section === 'OBJECTS' && record === 'SORTENTSTABLE' && handles === 1 &&
+               subclass === 'ACDBSORTENTSTABLE' && code === 331) {
+      if (!/^[0-9A-F]{1,16}$/.test(token())) fail('invalid sort reference')
+      sortPairPending = true
     } else if (code === (record === 'DIMSTYLE' ? 105 : 5)) {
       // DIMSTYLE group 5 is an arrow block name. Its handle is group 105.
       handles++

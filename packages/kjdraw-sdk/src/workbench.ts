@@ -1,3 +1,10 @@
+import { createToolDock } from './professional-tools.js'
+import { openPlanToolsPanel } from './plan-tools.js'
+import { openFormatTools } from './format-tools.js'
+import { openBaseReviewPanel } from './base-review-panel.js'
+import { draftingSnap, draftingCoordinate, openDraftingExtras } from './drafting-extras.js'
+import { transferReviewNotes, addRevisionClouds } from './base-review.js'
+import { openParameterPanel } from './parameter-panel.js'
 import { hasRecoverySource } from './dxf-recovery.js'
 import { KJAdapterError, KJValidationError } from './errors.js'
 import { sceneCursor } from './snap-scene.js'
@@ -180,7 +187,7 @@ const copy = {
     pageSetup: 'Page setup', dimensionStyles: 'Dimension styles', dimensionStylesDescription: 'Create, edit, or activate native dimension styles.', newDimensionStyle: 'New style', setCurrentStyle: 'Set current', currentStyle: 'Current', styleName: 'Style name', dimensionArrowSize: 'Arrow size', dimensionExtensionOffset: 'Extension-line offset', dimensionExtensionBeyond: 'Extension beyond dimension line', textStyles: 'Text styles', textStylesDescription: 'Manage local font references and native CAD text metrics. Font files are referenced, not embedded.', newTextStyle: 'New style', fontFamily: 'Font family / fallback name', fontFile: 'Local font file reference', bigFontFile: 'Big-font file reference', fixedTextHeight: 'Fixed height (0 = per object)', textWidthFactor: 'Width factor', textObliqueAngle: 'Oblique angle (degrees)', snapSettings: 'Object snap settings', snapSettingsDescription: 'Choose which native object snaps are active and the screen-pixel capture aperture.', snapModes: 'Object snap modes', snapAperture: 'Capture aperture (pixels)', snapApertureError: 'Capture aperture must be a positive number.', snapSettingsApplied: 'Object snap settings applied', pageDescription: 'Configure the selected sheet for DXF export. Blank fields keep existing values. This does not print the drawing.', pageSheet: 'Sheet', pageStale: 'The drawing changed. Close and reopen the dialog before applying.', pageWidth: 'Paper width (mm)', pageHeight: 'Paper height (mm)', pageLeft: 'Left margin (mm)', pageRight: 'Right margin (mm)', pageTop: 'Top margin (mm)', pageBottom: 'Bottom margin (mm)', pageUnits: 'Plot units', pageRotation: 'Rotation (counterclockwise)', pageNumerator: 'Custom scale: paper units', pageDenominator: 'Custom scale: drawing units', pageScaleNote: 'Choose Fit to paper or edit the custom ratio. Window coordinates use drawing units; physical offsets use millimeters.', pageUnchanged: 'Keep existing', pageInches: 'Inches', pageMm: 'Millimeters', pagePixels: 'Pixels', pageArea: 'Plot area', pageDisplay: 'Last display', pageExtents: 'Drawing extents', pageLimits: 'Drawing limits', pageView: 'Named view', pageWindow: 'Window', pageLayout: 'Layout', pageViewName: 'View name', pageMinX: 'Window minimum X', pageMinY: 'Window minimum Y', pageMaxX: 'Window maximum X', pageMaxY: 'Window maximum Y', pageOriginX: 'Origin X (mm)', pageOriginY: 'Origin Y (mm)', pageScaleMode: 'Scale mode', pageFit: 'Fit to paper', pageCustom: 'Custom ratio',
     openReadDxf: 'Reading and parsing DXF', openTags: 'tags', openSample: 'Sample preview', openFinalize: 'Finalizing drawing', openIndex: 'Building spatial index',
     open: 'Open', openSource: 'Reading file', openParse: 'Parsing drawing', openImport: 'Building drawing', openCancelHint: 'Esc cancels', openCancelled: 'Open cancelled', saveKjd: 'Save KJD', exportDxf: 'Export DXF', exportSvg: 'Export SVG', exportPng: 'Export PNG', print: 'Print / PDF', printOpened: 'Print dialog opened · choose Save as PDF for vector output', draw: 'Draw', modify: 'Modify', view: 'View',
-    inspectDrawing: 'Inspect', select: 'Select', pan: 'Pan', line: 'Line', polyline: 'Polyline', circle: 'Circle', arc: 'Arc', rectangle: 'Rectangle', text: 'Text', measure: 'Measure',
+    professional: 'More tools', baseReview: 'Compare bases', parameters: 'Parameters', inspectDrawing: 'Inspect', select: 'Select', pan: 'Pan', line: 'Line', polyline: 'Polyline', circle: 'Circle', arc: 'Arc', rectangle: 'Rectangle', text: 'Text', measure: 'Measure',
     undo: 'Undo', redo: 'Redo', erase: 'Delete', move: 'Move', copy: 'Copy', rotate: 'Rotate', offset: 'Offset', fit: 'Fit', grid: 'Grid', ortho: 'Ortho', orthoOn: 'Orthogonal drafting on', orthoOff: 'Orthogonal drafting off', orthoBusy: 'Finish or cancel the current operation before changing Ortho', polar: 'Polar', polarOn: 'Polar tracking on', polarOff: 'Polar tracking off', polarBusy: 'Finish or cancel the current operation before changing Polar tracking', layers: 'Layers', properties: 'Properties',
     noSelection: 'Select an object to inspect its properties.', drawing: 'Drawing', entities: 'entities', selected: 'selected',
     layer: 'Layer', textStyle: 'Text style', dimensionStyle: 'Dimension style', dimensionPrecision: 'Precision', dimensionScale: 'Overall scale', dimensionTextHeight: 'Dimension text height', dimensionTextOverride: 'Dimension text override', radius: 'Radius', apply: 'Apply', ready: 'Ready', readonly: 'Read only', linetypeScale: 'Entity linetype scale', globalLinetypeScale: 'Global linetype scale', blockCreate: 'Create block', blockCreateDescription: 'Turn the current selection into one native block. Selected INSERTs remain nested, and attributes remain editable.', blockName: 'Block name', blockBasePoint: 'Base point X, Y', blockAttributes: 'Attributes (one TAG=default per line)', blockInstanceAttributes: 'Instance attribute values', blockEditScope: 'Edit scope', blockInstanceScope: 'This instance', blockDefinitionScope: 'Shared definition', blockMember: 'Definition member', blockScopeHint: 'Instance changes affect this occurrence. Definition changes affect every instance.', hatchEdit: 'Edit hatch', hatchEditDescription: 'Edit this hatch in one undoable transaction. Polygon islands close automatically; do not repeat the first vertex.', hatchOperation: 'Operation', hatchUpdatePattern: 'Pattern only', hatchAddIsland: 'Add polygon island', hatchReplaceIsland: 'Replace with polygon', hatchAddSelected: 'Add exact selected boundary', hatchReplaceSelected: 'Replace with exact selected boundary', hatchSourceReview: 'Exact boundary sources', hatchRemoveIsland: 'Remove island', hatchIsland: 'Inner island', hatchVertices: 'Island vertices (x,y; x,y; …)', hatchPatternScale: 'Pattern scale', hatchPatternAngle: 'Pattern angle (degrees)', hatchNoIslands: 'No inner islands', hatchApply: 'Apply hatch edit', componentLibrary: 'Components', componentLibraryDescription: 'Search the versioned original catalog, review license and parameters, then insert a native editable block.', componentSearch: 'Search components', componentCategory: 'Category', componentAll: 'All categories', componentMechanical: 'Mechanical', componentArchitecture: 'Architecture', componentElectrical: 'Electrical', componentResults: 'Search results', componentLicense: 'License and source', componentPosition: 'Insertion X, Y', componentScale: 'Scale', componentRotation: 'Rotation (degrees)', componentParameters: 'Parameters', componentInsert: 'Insert component', previous: 'Previous', next: 'Next',
@@ -201,7 +208,7 @@ const copy = {
     pageSetup: '页面设置', dimensionStyles: '标注样式', dimensionStylesDescription: '创建、编辑或启用原生标注样式。', newDimensionStyle: '新建样式', setCurrentStyle: '设为当前', currentStyle: '当前', styleName: '样式名称', dimensionArrowSize: '箭头大小', dimensionExtensionOffset: '尺寸界线偏移', dimensionExtensionBeyond: '尺寸界线超出量', textStyles: '文字样式', textStylesDescription: '管理本地字体引用和原生 CAD 文字参数。字体文件仅引用，不会嵌入。', newTextStyle: '新建样式', fontFamily: '字体族 / 回退名称', fontFile: '本地字体文件引用', bigFontFile: '大字体文件引用', fixedTextHeight: '固定高度（0 表示按对象）', textWidthFactor: '宽度系数', textObliqueAngle: '倾斜角（度）', snapSettings: '对象捕捉设置', snapSettingsDescription: '选择启用的原生对象捕捉模式，并设置屏幕像素捕捉范围。', snapModes: '对象捕捉模式', snapAperture: '捕捉范围（像素）', snapApertureError: '捕捉范围必须是大于 0 的数字。', snapSettingsApplied: '对象捕捉设置已应用', pageDescription: '配置选定图纸的 DXF 导出参数。空字段保留已有值；本操作不执行打印。', pageSheet: '图纸布局', pageStale: '图档已变更，请关闭并重新打开对话框后再应用。', pageWidth: '纸张宽度（毫米）', pageHeight: '纸张高度（毫米）', pageLeft: '左边距（毫米）', pageRight: '右边距（毫米）', pageTop: '上边距（毫米）', pageBottom: '下边距（毫米）', pageUnits: '打印单位', pageRotation: '旋转（逆时针）', pageNumerator: '自定义比例：纸张单位', pageDenominator: '自定义比例：绘图单位', pageScaleNote: '可选适合纸张或编辑自定义比例。窗口坐标使用绘图单位，物理偏移使用毫米。', pageUnchanged: '保留已有值', pageInches: '英寸', pageMm: '毫米', pagePixels: '像素', pageArea: '打印范围', pageDisplay: '上次显示范围', pageExtents: '图形范围', pageLimits: '图形界限', pageView: '命名视图', pageWindow: '窗口', pageLayout: '布局', pageViewName: '视图名称', pageMinX: '窗口最小 X', pageMinY: '窗口最小 Y', pageMaxX: '窗口最大 X', pageMaxY: '窗口最大 Y', pageOriginX: '原点 X（毫米）', pageOriginY: '原点 Y（毫米）', pageScaleMode: '比例模式', pageFit: '适合纸张', pageCustom: '自定义比例',
     openReadDxf: '正在读取并解析 DXF', openTags: '组码', openSample: '抽样预览', openFinalize: '正在整理图纸', openIndex: '正在建立空间索引',
     open: '打开', openSource: '正在读取文件', openParse: '正在解析图纸', openImport: '正在构建图纸', openCancelHint: 'Esc 取消', openCancelled: '已取消打开', saveKjd: '保存 KJD', exportDxf: '导出 DXF', exportSvg: '导出 SVG', exportPng: '导出 PNG', print: '打印 / PDF', printOpened: '已打开打印对话框 · 选择另存为 PDF 可保留矢量', draw: '绘图', modify: '修改', view: '视图',
-    inspectDrawing: '图纸分析', select: '选择', pan: '平移', line: '直线', polyline: '多段线', circle: '圆', arc: '圆弧', rectangle: '矩形', text: '文字', measure: '测距',
+    professional: '更多工具', baseReview: '底图换版', parameters: '设计参数', inspectDrawing: '图纸分析', select: '选择', pan: '平移', line: '直线', polyline: '多段线', circle: '圆', arc: '圆弧', rectangle: '矩形', text: '文字', measure: '测距',
     undo: '撤销', redo: '重做', erase: '删除', move: '移动', copy: '复制', rotate: '旋转', offset: '偏移', fit: '全图', grid: '栅格', ortho: '正交', orthoOn: '正交绘图已开启', orthoOff: '正交绘图已关闭', orthoBusy: '请先完成或取消当前操作，再切换正交模式', polar: '极轴', polarOn: '极轴跟踪已开启', polarOff: '极轴跟踪已关闭', polarBusy: '请先完成或取消当前操作，再切换极轴跟踪', layers: '图层', properties: '特性',
     noSelection: '选择图元后可查看和修改属性。', drawing: '图纸', entities: '图元', selected: '已选择',
     layer: '图层', textStyle: '文字样式', dimensionStyle: '标注样式', dimensionPrecision: '标注精度', dimensionScale: '标注整体比例', dimensionTextHeight: '标注字高', dimensionTextOverride: '标注文字替代', radius: '半径', apply: '应用', ready: '就绪', readonly: '只读', linetypeScale: '对象线型比例', globalLinetypeScale: '全局线型比例', blockCreate: '创建图块', blockCreateDescription: '把当前选择转换为一个原生图块。选中的 INSERT 保持嵌套，属性仍可编辑。', blockName: '图块名称', blockBasePoint: '基点 X, Y', blockAttributes: '属性（每行一个 TAG=默认值）', blockInstanceAttributes: '实例属性值', blockEditScope: '修改范围', blockInstanceScope: '仅此实例', blockDefinitionScope: '共享块定义', blockMember: '定义成员', blockScopeHint: '实例修改仅影响当前对象；定义修改会影响全部实例。', hatchEdit: '编辑填充', hatchEditDescription: '在一个可撤销事务中修改当前填充。多边形内岛会自动闭合，请勿重复首点。', hatchOperation: '操作', hatchUpdatePattern: '仅修改图案', hatchAddIsland: '新增多边形内岛', hatchReplaceIsland: '替换为多边形', hatchAddSelected: '新增精确选中边界', hatchReplaceSelected: '替换为精确选中边界', hatchSourceReview: '精确边界来源', hatchRemoveIsland: '删除内岛', hatchIsland: '内岛边界', hatchVertices: '内岛顶点（x,y; x,y; …）', hatchPatternScale: '图案比例', hatchPatternAngle: '图案角度（度）', hatchNoIslands: '没有内岛', hatchApply: '应用填充修改', componentLibrary: '部件库', componentLibraryDescription: '搜索版本化原创目录，审查许可和参数后插入原生可编辑块。', componentSearch: '搜索部件', componentCategory: '类别', componentAll: '全部类别', componentMechanical: '机械', componentArchitecture: '建筑', componentElectrical: '电气', componentResults: '搜索结果', componentLicense: '许可与来源', componentPosition: '插入 X, Y', componentScale: '比例', componentRotation: '旋转角度（度）', componentParameters: '参数', componentInsert: '插入部件', previous: '上一页', next: '下一页',
@@ -707,6 +714,7 @@ export class KJDrawWorkbench {
   setLocale(locale: KJWorkbenchLocale): this {
     if (locale !== 'en' && locale !== 'zh-CN') throw new RangeError(`Unsupported KJDraw workbench locale: ${String(locale)}`)
     this.#locale = locale
+    this.#initDock()
     this.#boundarySession?.setLocale(locale === 'zh-CN' ? 'zh' : 'en')
     this.#updateCopy()
     this.#refreshDocumentPanels()
@@ -962,6 +970,63 @@ export class KJDrawWorkbench {
     return drawing
   }
 
+  /** Compare an older base with the active model. Only checked notes can be inserted. */
+  openBaseReview(previous?: KJDocument): HTMLDialogElement {
+    const drawing = this.document
+    const active = () => drawing && this.document === drawing && this.spaceId === drawing.modelSpaceId &&
+      this.sdk.documents.get(drawing.id) === drawing && !this.#abort.signal.aborted ? drawing : null
+    return openBaseReviewPanel({
+      root: this.root, getDocument: active, locale: this.#locale, theme: this.#theme, signal: this.#abort.signal,
+      ...(previous ? { previous } : {}),
+      ...(!this.#readOnly && !this.paperPreview ? {
+        onClouds: async (review,signal)=>{
+          if(active()!==drawing||!drawing||this.#readOnly)throw Error('Reopen the review')
+          await addRevisionClouds(drawing,review,{approved:true,signal})
+          this.#refreshViewport()
+        },
+        onApply: async (review, ids, signal) => {
+          const doc = active()
+          if (!doc || this.#readOnly || this.paperPreview) throw new Error('Review is no longer editable')
+          await transferReviewNotes(doc, review, { ids, approved: true, signal })
+          this.#refreshViewport()
+        },
+      } : {}),
+    })
+  }
+
+  #proDock?: ReturnType<typeof createToolDock>
+  #initDock(){
+    this.#proDock?.disconnect()
+    return this.#proDock=createToolDock({root:this.root,locale:this.#locale,signal:this.#abort.signal,getDocument:()=>this.document,open:n=>{
+      try{ this.openProfessionalTool(n) }catch(error){this.#setMessage(String(error))}
+    }})
+  }
+  /** Open drawing tools or a specific operation in the active model space. */
+  openProfessionalTool(operation=23): HTMLDialogElement {
+    const getDocument=()=>this.spaceId===this.document?.modelSpaceId?this.document:null
+    const canEdit=()=>!!getDocument()&&!this.#readOnly
+    const options={root:this.root,getDocument,getSelection:()=>this.#selection?.ids??[],locale:this.#locale,signal:this.#abort.signal,canEdit,onApplied:()=>{this.renderer.render();this.#refreshViewport()},operation}
+    if(!Number.isInteger(operation)||operation<1||operation>48)throw Error('Invalid drawing tool')
+    if(operation===2||operation===3)return this.openBaseReview()
+    if(operation>=5&&operation<=11)return openFormatTools(options)
+    if(operation>=12&&operation<=34&&operation!==23)return openDraftingExtras(this,this.#abort.signal,canEdit,operation)
+    if(operation>=35&&operation<=44)return openPlanToolsPanel({...options,selection:options.getSelection(),theme:this.#theme,backend:this.sdk.contourBackend})
+    return (this.#proDock??this.#initDock()).show(operation)
+  }
+
+  openParameters(): HTMLDialogElement {
+    const space = this.spaceId
+    return openParameterPanel({
+      root: this.root, locale: this.#locale, theme: this.#theme, signal: this.#abort.signal,
+      getDocument: () => this.spaceId === space ? this.document : null,
+      selection: this.#selection?.ids ?? [],
+      ...(!this.#readOnly && space === this.document?.spaces.modelSpaceId ? {
+        apply: (command: 'DESIGNUPDATE' | 'DESIGNCREATE' | 'DESIGNDELETE', args: KJCommandArguments, expectedRevision: number) =>
+          this.execute(command, args, { expectedRevision }),
+      } : {}),
+    })
+  }
+
   /** Inspect the current selection or drawing. Only explicit confirmation creates new contours. */
   openInspection({ view, operation, preview }: Pick<KJDrawingInspectionOptions, 'view' | 'operation' | 'preview'> = {}): HTMLDialogElement {
     const space = this.spaceId
@@ -1116,14 +1181,14 @@ export class KJDrawWorkbench {
         <div class="group"><button type="button" class="tool active" data-tool="select">${icon('select')}<small data-copy="select">${t('select')}</small></button><button type="button" class="tool" data-tool="pan">${icon('pan')}<small data-copy="pan">${t('pan')}</small></button><span data-copy="view">${t('view')}</span></div>
         <div class="group"><button type="button" class="tool" data-tool="point" ${readonly ? 'disabled' : ''}>${icon('point')}<small data-draft-label="point">${this.#localizedControlText(draftToolText.point)}</small></button><button type="button" class="tool" data-tool="line" ${readonly ? 'disabled' : ''}>${icon('line')}<small data-copy="line">${t('line')}</small></button><button type="button" class="tool" data-tool="polyline" ${readonly ? 'disabled' : ''}>${icon('polyline')}<small data-copy="polyline">${t('polyline')}</small></button><button type="button" class="tool" data-tool="circle" ${readonly ? 'disabled' : ''}>${icon('circle')}<small data-copy="circle">${t('circle')}</small></button><button type="button" class="tool" data-tool="arc" ${readonly ? 'disabled' : ''}>${icon('arc')}<small data-copy="arc">${t('arc')}</small></button><button type="button" class="tool" data-tool="ellipse" ${readonly ? 'disabled' : ''}>${icon('ellipse')}<small data-draft-label="ellipse">${this.#localizedControlText(draftToolText.ellipse)}</small></button><button type="button" class="tool" data-tool="rectangle" ${readonly ? 'disabled' : ''}>${icon('rectangle')}<small data-copy="rectangle">${t('rectangle')}</small></button><button type="button" class="tool" data-tool="polygon" ${readonly ? 'disabled' : ''}>${icon('rectangle')}<small data-draft-label="polygon">${this.#localizedControlText(draftToolText.polygon)}</small></button><button type="button" class="tool" data-tool="dimension" ${readonly ? 'disabled' : ''}>${icon('measure')}<small data-draft-label="dimension">${this.#localizedControlText(draftToolText.dimension)}</small></button><button type="button" class="tool" data-tool="leader" ${readonly ? 'disabled' : ''}>${icon('text')}<small data-draft-label="leader">${this.#localizedControlText(draftToolText.leader)}</small></button><button type="button" class="tool" data-tool="text" ${readonly ? 'disabled' : ''}>${icon('text')}<small data-copy="text">${t('text')}</small></button><button type="button" class="tool" data-action="block-create" ${readonly ? 'disabled' : ''}>${icon('plus')}<small data-copy="blockCreate">${t('blockCreate')}</small></button><button type="button" class="tool" data-action="component-library" ${readonly ? 'disabled' : ''}>${icon('layers')}<small data-copy="componentLibrary">${t('componentLibrary')}</small></button><button type="button" class="tool" data-action="draft" ${readonly ? 'disabled' : ''}>${icon('plus')}<small data-copy="moreDraw">${t('moreDraw')}</small></button><span data-copy="draw">${t('draw')}</span></div>
         <div class="group"><button type="button" class="tool" data-tool="move" ${readonly ? 'disabled' : ''}>${icon('move')}<small data-copy="move">${t('move')}</small></button><button type="button" class="tool" data-tool="copy" ${readonly ? 'disabled' : ''}>${icon('copy')}<small data-copy="copy">${t('copy')}</small></button><button type="button" class="tool" data-action="modify" ${readonly ? 'disabled' : ''}>${icon('rotate')}<small data-copy="modifyTools">${t('modifyTools')}</small></button><button type="button" class="tool" data-action="undo" ${readonly ? 'disabled' : ''}>${icon('undo')}<small data-copy="undo">${t('undo')}</small></button><button type="button" class="tool" data-action="redo" ${readonly ? 'disabled' : ''}>${icon('redo')}<small data-copy="redo">${t('redo')}</small></button><button type="button" class="tool" data-action="erase" ${readonly ? 'disabled' : ''}>${icon('delete')}<small data-copy="erase">${t('erase')}</small></button><span data-copy="modify">${t('modify')}</span></div>
-        <div class="group"><button type="button" class="tool" data-action="inspect-drawing">${icon('area')}<small data-copy="inspectDrawing">${t('inspectDrawing')}</small></button><button type="button" class="tool" data-action="fit">${icon('fit')}<small data-copy="fit">${t('fit')}</small></button><button type="button" class="tool" data-action="grid">${icon('grid')}<small data-copy="grid">${t('grid')}</small></button><button type="button" class="tool" data-action="snap-settings" ${readonly ? 'disabled' : ''}>${icon('point')}<small data-copy="snapSettings">${t('snapSettings')}</small></button><button type="button" class="tool" data-tool="measure">${icon('measure')}<small data-copy="measure">${t('measure')}</small></button><span data-copy="view">${t('view')}</span></div>
+        <div class="group"><button type="button" class="tool" data-action="professional">${icon('area')}<small data-copy="professional">${t('professional')}</small></button><div class="kj-pins"></div><button type="button" class="tool" data-action="base-review">${icon('area')}<small data-copy="baseReview">${t('baseReview')}</small></button><button type="button" class="tool" data-action="parameters">${icon('measure')}<small data-copy="parameters">${t('parameters')}</small></button><button type="button" class="tool" data-action="inspect-drawing">${icon('area')}<small data-copy="inspectDrawing">${t('inspectDrawing')}</small></button><button type="button" class="tool" data-action="fit">${icon('fit')}<small data-copy="fit">${t('fit')}</small></button><button type="button" class="tool" data-action="grid">${icon('grid')}<small data-copy="grid">${t('grid')}</small></button><button type="button" class="tool" data-action="snap-settings" ${readonly ? 'disabled' : ''}>${icon('point')}<small data-copy="snapSettings">${t('snapSettings')}</small></button><button type="button" class="tool" data-tool="measure">${icon('measure')}<small data-copy="measure">${t('measure')}</small></button><span data-copy="view">${t('view')}</span></div>
       </nav>
       <div class="workspace ${this.#options.showLayers === false ? 'no-layers' : ''} ${this.#options.showInspector === false ? 'no-inspector' : ''}">
         <aside class="side layers" ${this.#options.showLayers === false ? 'hidden' : ''}><h2 data-copy="layers">${t('layers')}</h2><div data-layers></div></aside>
         <main class="canvas-wrap"><div class="drawing-space"><select data-drawing-layout></select><span data-paper-preview role="status" hidden></span></div><canvas class="cad-canvas" data-canvas aria-label="KJDraw CAD canvas"></canvas><canvas class="overlay" data-overlay aria-hidden="true"></canvas><span class="snap" data-snap></span><nav class="navigator" aria-label="${t('view')}"><button type="button" class="active" data-tool="select" data-copy-title="select" title="${t('select')}">${icon('select')}</button><button type="button" data-tool="pan" data-copy-title="pan" title="${t('pan')}">${icon('pan')}</button><button type="button" data-action="nav-fit" data-copy-title="fit" title="${t('fit')}">${icon('fit')}</button><button type="button" data-action="zoom-in" data-copy-title="zoomIn" title="${t('zoomIn')}">${icon('zoom-in')}</button><button type="button" data-action="zoom-out" data-copy-title="zoomOut" title="${t('zoomOut')}">${icon('zoom-out')}</button></nav><div class="draft-actions" data-draft-actions hidden><button type="button" data-action="draft-undo" data-copy="undoPoint">${t('undoPoint')}</button><button type="button" data-action="draft-finish" data-copy="finish">${t('finish')}</button><button type="button" data-action="draft-close" data-copy="closeShape">${t('closeShape')}</button></div><div class="command"><span data-copy="command">${t('command')}</span><input data-command aria-label="${t('command')}" placeholder="${t('commandHint')}" autocomplete="off"><button type="button" data-action="run-command" data-copy="run">${t('run')}</button></div><div class="hint" data-hint>${t('ready')}</div></main>
         <aside class="side right" ${this.#options.showInspector === false ? 'hidden' : ''}><h2 data-copy="properties">${t('properties')}</h2><div class="inspector" data-inspector><p class="empty">${t('noSelection')}</p></div></aside>
       </div>
-      <footer class="statusbar"><span class="message" data-message>${readonly ? t('readonly') : t('ready')}</span><span data-coordinate>X 0.000 · Y 0.000</span><span data-selection>0 ${t('selected')}</span><b data-count>0 ${t('entities')}</b><span data-revision>REV 0</span><button type="button" class="draft-toggle" data-action="ortho" aria-pressed="false"><span data-copy="ortho">${t('ortho')}</span></button><button type="button" class="draft-toggle" data-action="polar" aria-pressed="false"><span data-copy="polar">${t('polar')}</span></button><span data-zoom>100%</span></footer>
+      <footer class="statusbar"><span class="message" data-message>${readonly ? t('readonly') : t('ready')}</span><span data-hatch-warning role="status" hidden></span><span data-coordinate>X 0.000 · Y 0.000</span><span data-selection>0 ${t('selected')}</span><b data-count>0 ${t('entities')}</b><span data-revision>REV 0</span><button type="button" class="draft-toggle" data-action="ortho" aria-pressed="false"><span data-copy="ortho">${t('ortho')}</span></button><button type="button" class="draft-toggle" data-action="polar" aria-pressed="false"><span data-copy="polar">${t('polar')}</span></button><span data-zoom>100%</span></footer>
       <dialog class="modify-dialog" data-modification-dialog aria-label="${t('modifyTitle')}">
         <div class="modify-form" data-modification-form>
           <header class="modify-head"><h2 data-copy="modifyTitle">${t('modifyTitle')}</h2><p data-copy="modifyDescription">${t('modifyDescription')}</p></header>
@@ -1256,6 +1321,17 @@ export class KJDrawWorkbench {
     query<HTMLButtonElement>(this.root, '[data-action="print"]').addEventListener('click', () => void this.#run(() => this.print()), { signal })
     query<HTMLButtonElement>(this.root, '[data-action="undo"]').addEventListener('click', () => void this.#run(() => this.execute('UNDO')), { signal })
     query<HTMLButtonElement>(this.root, '[data-action="redo"]').addEventListener('click', () => void this.#run(() => this.execute('REDO')), { signal })
+    this.#initDock()
+    const menu = query<HTMLButtonElement>(this.root, '[data-action="professional"]')
+    menu.addEventListener('click', () => this.openProfessionalTool(), { signal })
+
+    query<HTMLButtonElement>(this.root, '[data-action="base-review"]').addEventListener('click', () => {
+      if (this.document && this.spaceId === this.document.modelSpaceId) this.openBaseReview()
+      else this.#setMessage(this.#t('paperPreview'))
+    }, { signal })
+    query<HTMLButtonElement>(this.root, '[data-action="parameters"]').addEventListener('click', () => {
+      if (this.document) this.openParameters()
+    }, { signal })
     query<HTMLButtonElement>(this.root, '[data-action="inspect-drawing"]').addEventListener('click', () => {
       if (this.document) this.openInspection()
     }, { signal })
@@ -1737,7 +1813,7 @@ export class KJDrawWorkbench {
   async #addDraftCoordinate(value: string): Promise<boolean> {
     const gesture = this.#draftGesture
     if (!gesture || gesture.document !== this.document) { this.#cancelGesture(); return false }
-    const result = await this.#run(() => ({ spec: gesture.session.addInput(value, this.#draftInputDirection ?? undefined) }))
+    const result = await this.#run(() => ({ spec: gesture.session.addInput(draftingCoordinate(gesture.document,value), this.#draftInputDirection ?? undefined) }))
     if (!result) return false // Keep the validation error visible; no point was accepted.
     const { spec } = result
     this.#draftInputDirection = null
@@ -2464,7 +2540,7 @@ export class KJDrawWorkbench {
   async #addModificationCoordinate(value: string): Promise<void> {
     const gesture = this.#modificationGesture
     if (!gesture || gesture.document !== this.document) { this.#cancelGesture(); return }
-    await this.#addModificationPoint(parseDraftCoordinate(value, gesture.points.at(-1)))
+    await this.#addModificationPoint(parseDraftCoordinate(draftingCoordinate(gesture.document,value), gesture.points.at(-1)))
   }
 
   #beginBoundaryEdit(operation: 'trim' | 'extend'): void {
@@ -2733,7 +2809,7 @@ export class KJDrawWorkbench {
     try { settings = getDocumentSnapSettings(drawing) } catch { this.#snapMode = null; this.#snapCandidate = null; return null }
     if (!settings.modes.length) { this.#snapMode = null; this.#snapCandidate = null; return null }
     const referencePoint = this.#orthoBase()
-    const candidate = this.sdk.snap(sceneCursor(world, this.renderer), {
+    const candidate = draftingSnap(sceneCursor(world, this.renderer), {
       document: drawing,
       // The SDK checks layer and entity visibility on the current space.
       ...(excludeIds.length ? { excludeEntityIds: excludeIds } : {}),
@@ -2741,7 +2817,7 @@ export class KJDrawWorkbench {
       modes: settings.modes,
       spaceId: this.spaceId ?? drawing.spaces.modelSpaceId,
       ...(referencePoint ? { referencePoint } : {}),
-    })[0]
+    },this.sdk)
     this.#snapMode = candidate?.mode ?? null
     this.#snapCandidate = candidate ?? null
     return candidate ? [candidate.point[0], candidate.point[1]] : null
@@ -4011,10 +4087,14 @@ export class KJDrawWorkbench {
     const warning = this.root.querySelector<HTMLElement>('[data-hatch-warning]')
     if (!warning) return
     const denseHatches = this.renderer.report.hatchDiagnostics?.filter(item => item.reason === 'budget').length ?? 0
-    warning.hidden = denseHatches === 0
+    const {unsupported,unsupportedTypes,approximated,approximateTypes} = this.renderer.report
+    warning.hidden = denseHatches === 0 && !unsupported
+    warning.title = [unsupported ? unsupportedTypes.join(', ') : '', approximated ? (this.#locale==='zh-CN'?'近似显示 ':'Approximate ')+approximateTypes.join(', ') : ''].filter(Boolean).join(' · ')
+    if(!denseHatches)warning.textContent=''
     if (denseHatches) {
       warning.textContent = this.#locale === 'zh-CN' ? `${denseHatches} 个填充过密，当前仅显示部分图案。请放大查看。` : `${denseHatches} dense hatches are partially displayed. Zoom in to inspect their patterns.`
     }
+    if(unsupported)warning.textContent+=(denseHatches?' · ':'')+(this.#locale==='zh-CN'?('当前视图未显示 '+unsupported+' 个对象'):(unsupported+' unsupported in view'))
   }
 
   #kv(label: string, value: unknown): HTMLElement {

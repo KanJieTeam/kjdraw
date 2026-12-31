@@ -1,4 +1,5 @@
 // Generated from dxf-adapter.ts by scripts/build-typescript.mjs. Do not edit directly.
+import { isBinaryDXF, decodeBinaryDXF } from './format-tools-binary.js';
 import { planArcExports } from './geometry/arc-degree-plan.js';
 import { arcDegrees, arcRadians, resolveArcDegrees } from './geometry/arc-angle-units.js';
 import { missingLinksKey, rememberRecoverySource, writeRecoveryCopy } from './dxf-recovery.js';
@@ -375,6 +376,7 @@ function decodeBytes(bytes, decoder = dxfDecoder(bytes), stream = false) {
 async function sourceText(source, options = {}) {
     const limits = readLimits(options);
     const readOptions = options;
+    const decode = (bytes)=>isBinaryDXF(bytes) ? decodeBinaryDXF(bytes, limits) : decodeBytes(bytes);
     abortDXF(readOptions);
     if (typeof source === 'string') {
         const size = new TextEncoder().encode(source).byteLength;
@@ -385,12 +387,12 @@ async function sourceText(source, options = {}) {
     if (source instanceof Uint8Array) {
         assertSourceSize(source.byteLength, limits);
         reportDXF(readOptions, 'source', source.byteLength, 'bytes', source.byteLength);
-        return decodeBytes(source);
+        return decode(source);
     }
     if (source instanceof ArrayBuffer) {
         assertSourceSize(source.byteLength, limits);
         reportDXF(readOptions, 'source', source.byteLength, 'bytes', source.byteLength);
-        return decodeBytes(new Uint8Array(source));
+        return decode(new Uint8Array(source));
     }
     if (source !== null && typeof source === 'object' && 'stream' in source && typeof source.stream === 'function') {
         const streamed = source;
@@ -422,7 +424,7 @@ async function sourceText(source, options = {}) {
             offset += chunk.byteLength;
         }
         if (reported !== completed) reportDXF(readOptions, 'source', completed, 'bytes', streamed.size ?? completed);
-        return decodeBytes(bytes);
+        return decode(bytes);
     }
     if (source !== null && typeof source === 'object' && 'arrayBuffer' in source && typeof source.arrayBuffer === 'function') {
         const sized = source;
@@ -431,7 +433,7 @@ async function sourceText(source, options = {}) {
         abortDXF(readOptions);
         assertSourceSize(bytes.byteLength, limits);
         reportDXF(readOptions, 'source', bytes.byteLength, 'bytes', sized.size ?? bytes.byteLength);
-        return decodeBytes(bytes);
+        return decode(bytes);
     }
     if (source !== null && typeof source === 'object' && 'text' in source && typeof source.text === 'function') {
         const sized = source;
@@ -2026,7 +2028,7 @@ class ModelLines {
 async function readDXF(source, options = {}) {
     const limits = readLimits(options);
     abortDXF(options);
-    const blob = typeof Blob !== 'undefined' && source instanceof Blob && (source.size >= 1024 ** 2 || options.onDxfPreview) ? source : null;
+    const blob = typeof Blob !== 'undefined' && source instanceof Blob && (source.size >= 1024 ** 2 || options.onDxfPreview) && !isBinaryDXF(await source.slice(0, 22).arrayBuffer()) ? source : null;
     const index = {
         tags: [],
         highestHandle: 0n,
@@ -2047,6 +2049,7 @@ async function readDXF(source, options = {}) {
     const insertNames = new Set(), layoutHints = new Map();
     const paperHints = [];
     const handles = new Set(), repeatedHandles = new Set();
+    const referencedArrowBlocks = new Set();
     let entityCount = 0, sourceCount = 0, needsReferenceMap = false;
     const referencedLayers = new Set();
     const referencedStyles = new Set(), referencedLinetypes = new Set();
@@ -2061,6 +2064,10 @@ async function readDXF(source, options = {}) {
         }
     };
     const countRecord = (record)=>{
+        if (record.type === 'MULTILEADER') {
+            const arrow = first(record, 342);
+            if (arrow) referencedArrowBlocks.add(arrow.toUpperCase());
+        }
         rememberResources(record);
         if (record.attributes) for (const attribute of record.attributes)rememberResources(attribute);
         if (record.sequenceEnd) rememberResources(record.sequenceEnd);
@@ -2123,6 +2130,8 @@ async function readDXF(source, options = {}) {
             transaction.setCurrentTableRecord('textStyles', currentTextStyleId);
         }
         const definitions = blockDefinitions(section(tags, 'BLOCKS'));
+        const noArrowBlocks = definitions.filter((definition)=>normalizeName(definition.name) === '_NONE');
+        const emptyNoArrowBlock = noArrowBlocks.length === 1 && !noArrowBlocks[0].records.length;
         for (const definition of definitions)for (const record of definition.records)countRecord(record);
         for (const record of tableRecords)if (record.type === 'LAYER') {
             const linetype = first(record, 6);
@@ -2226,11 +2235,17 @@ async function readDXF(source, options = {}) {
             ...insertNames
         ]);
         const blockIds = new Map();
+        const noArrowRecords = emptyNoArrowBlock && referencedArrowBlocks.size ? tableRecords.filter((record)=>record.type === 'BLOCK_RECORD' && normalizeName(first(record, 2)) === '_NONE') : [];
+        const arrowHandle = noArrowRecords.length === 1 ? first(noArrowRecords[0], 5)?.toUpperCase() : null;
+        const keepArrowHandle = arrowHandle && /^[1-9A-F][0-9A-F]{0,15}$/.test(arrowHandle) && referencedArrowBlocks.has(arrowHandle) && !handles.has(arrowHandle) && tableRecords.filter((record)=>first(record, record.type === 'DIMSTYLE' ? 105 : 5)?.toUpperCase() === arrowHandle).length === 1;
         for (const block of documentTableRecords(document, 'blockRecords'))blockIds.set(normalizeName(block.name), block.id);
         for (const name of blockNames){
             if (isSpaceBlock(name)) continue;
             const definition = definitions.find((value)=>normalizeName(value.name) === name);
             const block = transaction.upsertTableRecord('blockRecords', {
+                ...name === '_NONE' && keepArrowHandle ? {
+                    handle: arrowHandle
+                } : {},
                 name: definition?.name ?? name,
                 type: 'BLOCK_RECORD',
                 payload: {
@@ -2380,6 +2395,11 @@ async function readDXF(source, options = {}) {
             const layerName = normalizeName(first(record, 8, '0'));
             const layerId = layerIds.get(layerName) ?? defaultLayerId;
             const converted = entityPayload(record, blockIds, resources);
+            if (record.type === 'MULTILEADER' && converted.type === 'PROXY_ENTITY') {
+                const arrow = first(record, 342);
+                const blockId = arrow && resourceHandleIds.get(arrow.toUpperCase());
+                if (blockId && blockIds.get('_NONE') === blockId && keepArrowHandle) converted.payload.dxfMLeaderNoArrow = true;
+            }
             const dimensionAssociations = record.type === 'DIMENSION' ? readDimensionAssociationHandles(record) : null;
             const sourceHandle = String(first(record, 5, '')).toUpperCase();
             const handleAvailable = /^[0-9A-F]+$/.test(sourceHandle) && !occupiedHandles.has(sourceHandle);
@@ -2530,12 +2550,13 @@ async function readDXF(source, options = {}) {
             if (++importCompleted % 512 === 0) await importCheckpoint();
         }
         if (entityIndex !== sourceCount) throw new KJValidationError('DXF source changed during import');
+        const linkObjects = transaction._draft().objects;
         for (const id of hatchReferences){
             const hatch = transaction.getObject(id), unresolved = [];
             const boundaryLoops = hatch.payload.boundaryLoops.map((loop)=>{
                 if (!loop.sourceBoundaryHandles?.length) return loop;
                 const sourceBoundaryIds = loop.sourceBoundaryHandles.map((handle)=>{
-                    const boundaryId = entityHandleIds.get(handle), boundary = boundaryId ? transaction.getObject(boundaryId) : null;
+                    const boundaryId = entityHandleIds.get(handle), boundary = boundaryId ? linkObjects[boundaryId] : null;
                     if (!boundary || boundary.kind !== 'entity' || boundary.erased || boundary.ownerId !== hatch.ownerId) {
                         unresolved.push(handle);
                         return '';
@@ -2573,7 +2594,7 @@ async function readDXF(source, options = {}) {
             });
         }
         for (const { id, annotationHandle } of leaderReferences){
-            const leader = transaction.getObject(id);
+            const leader = linkObjects[id];
             if (annotationHandle === null || annotationHandle === '0') {
                 continue;
             }
@@ -2668,7 +2689,7 @@ async function readDXF(source, options = {}) {
             for (const handle of handles){
                 const ambiguous = Number(entityHandleIds.has(handle)) + Number(resourceHandleIds.has(handle)) + Number(metadataHandles.has(handle)) > 1;
                 const targetId = entityHandleIds.has(handle) ? entityHandleIds.get(handle) : resourceHandleIds.get(handle);
-                const target = targetId ? transaction.getObject(targetId) : null;
+                const target = targetId ? linkObjects[targetId] : null;
                 if (!ambiguous && target && !target.erased) {
                     dxfReactorIds.push(target.id);
                     references.push({
@@ -5068,7 +5089,7 @@ export function createDXFFileAdapter(options = {}) {
                 'VIEW'
             ],
             limitations: [
-                'binary DXF',
+                'binary DXF compatibility subset',
                 'layout object metadata',
                 'not Autodesk certified'
             ]
@@ -5081,6 +5102,8 @@ export function createDXFFileAdapter(options = {}) {
         },
         sniff: async (source, readOptions = {})=>{
             try {
+                if (typeof Blob !== 'undefined' && source instanceof Blob && isBinaryDXF(await source.slice(0, 22).arrayBuffer())) return true;
+                if ((source instanceof ArrayBuffer || source instanceof Uint8Array) && isBinaryDXF(source)) return true;
                 const text = typeof Blob !== 'undefined' && source instanceof Blob ? new TextDecoder().decode(await source.slice(0, 16384).arrayBuffer()) : await sourceText(source, readOptions);
                 return /\bSECTION\b/.test(text.slice(0, 4096)) && /\bHEADER\b|\bENTITIES\b/.test(text.slice(0, 16384));
             } catch  {

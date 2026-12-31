@@ -342,7 +342,10 @@ function plan(document, tx, model, values, match) {
     ];
 }
 function records(document) {
-    return Object.values(document.snapshot().objects).filter((item)=>!item.erased && item.kind === 'custom' && item.type === TYPE);
+    return document.listObjects({
+        kind: 'custom',
+        type: TYPE
+    });
 }
 export function createDesignRelations(document, tx, name, input, id) {
     if (typeof name !== 'string' || !name.trim() || name.length > 128) fail('a design name of 1–128 characters is required');
@@ -362,7 +365,7 @@ export function createDesignRelations(document, tx, name, input, id) {
         },
         kind: 'custom',
         type: TYPE,
-        ownerId: document.snapshot().namedObjectsDictionaryId,
+        ownerId: document.namedObjectsDictionaryId,
         name,
         payload: {
             contractVersion: 1,
@@ -374,7 +377,7 @@ export function createDesignRelations(document, tx, name, input, id) {
                 ]))
         }
     });
-    tx.addDictionaryEntry(document.snapshot().namedObjectsDictionaryId, `KJDRAW_DESIGN:${name}`, record.id);
+    tx.addDictionaryEntry(document.namedObjectsDictionaryId, `KJDRAW_DESIGN:${name}`, record.id);
     return record;
 }
 export function updateDesignRelations(document, tx, id, changes) {
@@ -382,6 +385,7 @@ export function updateDesignRelations(document, tx, id, changes) {
     if (!record || record.erased || record.kind !== 'custom' || record.type !== TYPE || record.payload.contractVersion !== 1) fail('live version-1 design does not exist');
     if (record.payload.units !== tx._draft().header.units) fail('drawing units changed; rebind explicitly');
     const model = definition(record.payload.definition);
+    const prior = resolve(model);
     const keys = model.parameters.map((parameter)=>parameter.name);
     if (!changes || typeof changes !== 'object' || Array.isArray(changes) || ![
         Object.prototype,
@@ -396,7 +400,26 @@ export function updateDesignRelations(document, tx, id, changes) {
     }
     const saved = record.payload.geometry;
     for (const entityId of new Set(model.bindings.map((binding)=>binding.entityId)))if (stableHash(geometry(target(tx, entityId))) !== stableHash(saved?.[entityId])) fail(`geometry conflict at ${entityId}; rebind the manually edited design explicitly`);
-    const entities = plan(document, tx, model, resolve(model), false);
+    const next = resolve(model);
+    const entities = plan(document, tx, model, next, false);
+    const moves = new Map();
+    for (const { entityId, path, expression } of model.bindings){
+        const key = JSON.stringify([
+            entityId,
+            path.replace(/\.[01]$/, '')
+        ]);
+        const move = moves.get(key) ?? {
+            expected: false,
+            observed: false
+        };
+        const term = expression.terms[0];
+        if (term && expression.terms.length === 1 && term.coefficient !== 0 && prior[term.parameter] !== next[term.parameter]) move.expected = true;
+        if (evaluate(expression, prior) !== evaluate(expression, next)) move.observed = true;
+        moves.set(key, move);
+    }
+    for (const move of moves.values()){
+        if (move.expected && !move.observed) fail('coordinate precision cannot represent the requested change');
+    }
     if (stableHash(model) === stableHash(record.payload.definition)) fail('parameter update makes no change');
     for (const entity of entities)tx.updateObject(entity.id, {
         payload: entity.payload
@@ -414,7 +437,7 @@ export function updateDesignRelations(document, tx, id, changes) {
 export function deleteDesignRelations(document, tx, id) {
     const record = tx.getObject(id);
     if (!record || record.erased || record.kind !== 'custom' || record.type !== TYPE || record.payload.contractVersion !== 1) fail('live version-1 design does not exist');
-    const dictionaryId = document.snapshot().namedObjectsDictionaryId;
+    const dictionaryId = document.namedObjectsDictionaryId;
     const entries = tx.getObject(dictionaryId)?.payload.entries ?? {};
     const keys = Object.entries(entries).filter(([, value])=>value === record.id).map(([key])=>key);
     if (keys.length !== 1 || !keys[0].startsWith('KJDRAW_DESIGN:')) fail('design dictionary binding is missing or ambiguous');

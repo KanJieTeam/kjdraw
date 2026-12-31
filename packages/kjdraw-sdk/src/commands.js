@@ -4142,13 +4142,41 @@ function validateBatchPointDisplay(value) {
     }
     return result;
 }
-function createEntityBatch({ document, transaction }, args = {}) {
+export function createEntityBatch({ document, transaction }, args = {}) {
+    if (!document._ownsTransaction(transaction)) throw new KJValidationError('CREATEBATCH needs an active transaction on the supplied document');
     const pointDisplay = validateBatchPointDisplay(args.systemVariables);
     const specs = args.entities;
     if (!Array.isArray(specs) || !specs.length) throw new KJValidationError('CREATEBATCH requires at least one entity');
     const blockMemberCount = args.resources?.blocks?.reduce((sum, block)=>sum + (Array.isArray(block.entities) ? block.entities.length : 0), 0) ?? 0;
     const attributeSequenceCount = specs.reduce((sum, spec)=>sum + (Array.isArray(spec.attributeSequence?.attributes) ? spec.attributeSequence.attributes.length + 1 : 0), 0);
     if (specs.length + blockMemberCount + attributeSequenceCount + (args.layout ? 1 : 0) > 100000) throw new KJValidationError('CREATEBATCH exceeds the 100000 entity safety limit');
+    if (Object.hasOwn(args, 'replaceIds')) {
+        const ids = args.replaceIds;
+        if (!Array.isArray(ids) || ids.length > 4096 || new Set(ids).size !== ids.length) {
+            throw new KJValidationError('CREATEBATCH requires at most 4096 distinct replacement IDs');
+        }
+        for (const id of ids){
+            const old = typeof id === 'string' && id.trim() ? transaction.getObject(id) : null;
+            if (!old || old.erased || old.kind !== 'entity' || old.ownerId !== document.spaces.modelSpaceId || old.payload.editable === false) {
+                throw new KJValidationError('CREATEBATCH replacement must be a live editable model-space entity');
+            }
+            const layer = transaction.getObject(effectiveEntityLayerId(document, old));
+            if (!layer || layer.erased || [
+                old.payload,
+                layer.payload
+            ].some((p)=>p.locked === true || p.frozen === true || p.visible === false)) {
+                throw new KJValidationError('CREATEBATCH replacement is locked, frozen, hidden or missing its layer');
+            }
+        }
+        if (ids.length) eraseEntities({
+            document,
+            transaction
+        }, {
+            ids: [
+                ...ids
+            ]
+        });
+    }
     const attributeSequences = validateBatchAttributeSequences(document, args, specs);
     const batchLayout = validateBatchLayout(document, args.layout, args);
     const created = [];
