@@ -496,7 +496,7 @@ const referenceSections = modules.map(module => `<section class="api-module" id=
   <header class="module-header"><div><p class="eyebrow">PACKAGE EXPORT</p><h2><code>${escapeHtml(module.packageName)}</code></h2></div>${permalink(module.anchor, module.packageName)}</header>
   <p class="module-source">${localized('Declaration', '类型声明')} <code>${escapeHtml(module.declaration)}</code></p>
   <div class="api-symbols">
-    ${module.symbols.map(symbol => `<article class="api-symbol" id="${symbol.anchor}" data-search="${escapeHtml(`${symbol.name} ${symbol.kind} ${module.packageName}`.toLowerCase())}">
+    ${module.symbols.map(symbol => `<article class="api-symbol" id="${symbol.anchor}">
       <header><div><span class="kind">${escapeHtml(symbol.kind)}</span><h3>${escapeHtml(symbol.name)}</h3></div>${permalink(symbol.anchor, symbol.name)}</header>
       ${symbolImport(symbol, module) ? `<div class="symbol-import"><code>${escapeHtml(symbolImport(symbol, module))}</code><button type="button" data-copy-import="${escapeHtml(symbolImport(symbol, module))}">${localized('Copy import', '复制导入')}</button></div>` : ''}
       <details class="symbol-declaration" data-symbol="${symbol.anchor}"><summary>${localized('Type declaration', '类型声明')}</summary></details>
@@ -628,7 +628,7 @@ async function search(){
   for(const module of modules){
     let moduleVisible=0
     for(const symbol of module.querySelectorAll('.api-symbol')){
-      const haystack=fullSearch?.get(symbol.id)??symbol.dataset.search
+      const haystack=fullSearch?.get(symbol.id)??(terms.length?(symbol.querySelector("h3").textContent+" "+symbol.querySelector(".kind").textContent+" "+module.dataset.module).toLowerCase():"")
       const show=terms.every(term=>haystack.includes(term))
       symbol.hidden=!show
       if(show)moduleVisible+=1

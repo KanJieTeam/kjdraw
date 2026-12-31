@@ -8,6 +8,7 @@ type Style = {
     stretch: number;
     tracking: number;
     color?: number;
+    underline?: boolean;
     align: number;
 };
 type Positioned = {
@@ -28,6 +29,7 @@ type Layout = Omit<Plain, 'lines'> & {
     lines: Array<Omit<Plain['lines'][number], 'runs'> & {
         runs: Positioned[];
     }>;
+    approximations?: readonly string[];
 };
 export declare function layoutCanvasMText(payload: Data, style?: Data, measure?: Measure): Layout;
 export {};

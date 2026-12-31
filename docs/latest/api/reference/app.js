@@ -88,7 +88,7 @@ async function search(){
   for(const module of modules){
     let moduleVisible=0
     for(const symbol of module.querySelectorAll('.api-symbol')){
-      const haystack=fullSearch?.get(symbol.id)??symbol.dataset.search
+      const haystack=fullSearch?.get(symbol.id)??(terms.length?(symbol.querySelector("h3").textContent+" "+symbol.querySelector(".kind").textContent+" "+module.dataset.module).toLowerCase():"")
       const show=terms.every(term=>haystack.includes(term))
       symbol.hidden=!show
       if(show)moduleVisible+=1

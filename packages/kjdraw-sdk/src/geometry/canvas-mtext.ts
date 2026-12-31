@@ -10,6 +10,7 @@ type Style = {
   stretch: number
   tracking: number
   color?: number
+  underline?: boolean
   align: number
 }
 type Span = Style & { text: string; lower?: string; fraction?: boolean }
@@ -28,14 +29,23 @@ function numeric(value: string, min = 0.01, max = 100): number {
 
 // Only local family names are accepted. DXF charset and pitch hints cannot
 // select a font file. Inline controls are interpreted for display only.
-function localFont(value: string, family: string) {
+function localFont(value: string, family: string, approximations: Set<string>) {
+  // Only decode DXF Unicode spelling inside a bounded local name. Never
+  // forward untrusted punctuation, path syntax or CSS to the font stack.
+  if (value.length > 512) reject()
+  value = value.replace(/\\U\+([0-9a-f]{4})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+  const name = value.split('|', 1)[0]!
+  if (!/^[\p{L}\p{N} _-]+$/u.test(name) && /^[\p{L}\p{N} _\p{Pd}\p{Pc}·、。!！?？（）-]{1,80}$/u.test(name) && /\p{L}/u.test(name)) {
+    approximations.add('local-font-fallback')
+    value = 'sans-serif' + value.slice(name.length)
+  }
   const match = /^([\p{L}\p{N} _-]{1,80})(?:(?:\|b([01])\|i([01]))?\|c(\d{1,3})(?:\|p(\d{1,3}))?)?$/u.exec(value)
   if (!match || !match[1]!.trim() || Number(match[4]) > 255 || Number(match[5]) > 255) reject()
   const fontStyle = (match[3] === '1' ? 'italic ' : '') + (match[2] === '1' ? 'bold ' : '')
   return { family: textFontFamily({ fontFamily: match[1]!.trim() }, family), fontStyle }
 }
 
-function paragraphs(raw: string, family: string, height: number, spacing: number) {
+function paragraphs(raw: string, family: string, height: number, spacing: number, approximations: Set<string>) {
   let current: Paragraph = { spans: [], indent: 0, spacing }
   const result = [current], scopes: Style[] = []
   let style: Style = { family, fontStyle: '', height, stretch: 1, tracking: 1, align: 0 }
@@ -60,6 +70,10 @@ function paragraphs(raw: string, family: string, height: number, spacing: number
     const control = c === '\\' ? raw[++i] : 'P'
     if (control === '\\' || control === '{' || control === '}') { pending += control; continue }
     flush()
+    if (control === 'L' || control === 'l') {
+      style.underline = control === 'L'
+      continue
+    }
     if (control === 'P') {
       if (c === '\r' && raw[i + 1] === '\n') i++
       if (result.length >= 4096) reject()
@@ -76,7 +90,7 @@ function paragraphs(raw: string, family: string, height: number, spacing: number
     i = end
     switch (control) {
       case 'F':
-      case 'f': Object.assign(style, localFont(arg, family)); break
+      case 'f': Object.assign(style, localFont(arg, family, approximations)); break
       case 'A':
         if (!/^[012]$/.test(arg)) reject()
         style.align = Number(arg)
@@ -92,8 +106,17 @@ function paragraphs(raw: string, family: string, height: number, spacing: number
         if (!/^\d{1,3}$/.test(arg) || Number(arg) > 256) reject()
         style.color = Number(arg)
         break
-      case 'p':
+      case 'p': {
+        let stops = 0
         for (const setting of arg.replace(/^x/, '').split(',')) {
+          // Unused tab stops have no visual effect. A paragraph containing
+          // actual tabs still requires a tab-aware layout engine.
+          if (setting.startsWith('t') || stops && /^[+.\d-]/.test(setting)) {
+            if (raw.includes('\t') || ++stops > 32) reject()
+            const stop = setting.replace(/^t/, '')
+            if (stop !== 'z') numeric(stop, 0, 10000)
+            continue
+          }
           if (/^q[lcr]$/.test(setting)) current.column = 'lcr'.indexOf(setting[1]!)
           else if (setting === 'q*') delete current.column
           else if (setting.startsWith('sm')) current.spacing = spacing * numeric(setting.slice(2), .25, 4)
@@ -102,6 +125,7 @@ function paragraphs(raw: string, family: string, height: number, spacing: number
           else reject()
         }
         break
+      }
       case 'S': {
         const fraction = /^([^\\^#/\r\n]+)\/([^\\^#/\r\n]+)$/.exec(arg)
         if (fraction) {
@@ -119,7 +143,13 @@ function paragraphs(raw: string, family: string, height: number, spacing: number
     }
   }
   flush()
-  if (scopes.length) reject()
+  if (scopes.length) {
+    // A format-only marker has no visible glyphs. Recover only the one
+    // dangling scope in this specific empty local-font + colour sequence.
+    if (scopes.length !== 1 || raw.length > 512 ||
+        !/^\{\\f[^;{}\\]+\|[^;{}\\]+;\\C\d{1,3};$/.test(raw)) reject()
+    approximations.add('unterminated-local-font-scope')
+  }
   return result
 }
 
@@ -127,12 +157,13 @@ function paragraphs(raw: string, family: string, height: number, spacing: number
 // Canvas previews and picking use the same rich run geometry. Metrics without
 // a browser are estimates in drawing units, as for plain CAD text.
 type Plain = ReturnType<typeof layoutCadMText>
-type Layout = Omit<Plain, 'lines'> & { lines: Array<Omit<Plain['lines'][number], 'runs'> & { runs: Positioned[] }> }
+type Layout = Omit<Plain, 'lines'> & { lines: Array<Omit<Plain['lines'][number], 'runs'> & { runs: Positioned[] }>; approximations?: readonly string[] }
 
 export function layoutCanvasMText(payload: Data, style: Data = {}, measure?: Measure): Layout {
   const raw = String(payload.text ?? '')
   if (raw.length > 65536 || raw.includes('\0')) reject()
-  if (!/\\[AWHCTpSF]|\\f[^;\\]*\|/.test(raw)) return layoutCadMText(payload, style, measure)
+  if (!/\\[AWHCTpSFLl]|\\f[^;]*\|/.test(raw)) return layoutCadMText(payload, style, measure)
+  const approximations = new Set<string>()
 
   const frame = layoutCadMText({ ...payload, text: '' }, style)
   const { family, height, matrix } = frame
@@ -150,7 +181,7 @@ export function layoutCanvasMText(payload: Data, style: Data = {}, measure?: Mea
   type Box = { width: number; height: number; span: Span }
   type Row = { boxes: Box[]; height: number; width: number; indent: number; column: number; spacing: number }
   const rows: Row[] = []
-  for (const p of paragraphs(raw, family, height, frame.lineAdvance / height)) {
+  for (const p of paragraphs(raw, family, height, frame.lineAdvance / height, approximations)) {
     let boxes: Box[] = [], width = 0, indent = (p.left ?? 0) + p.indent
     const push = () => {
       if (rows.length >= 4096) reject()
@@ -212,6 +243,7 @@ export function layoutCanvasMText(payload: Data, style: Data = {}, measure?: Mea
         const width = span.fraction ? metric(text, span) : box.width
         const run: Positioned = { text, family: span.family, left: cursor + (box.width - width) / 2, width, format: span, offset: offset + dy }
         if (span.fraction && dy > 0) run.bar = { left: cursor, width: box.width, offset: offset + span.height * 1.25 }
+        else if (span.underline && span.lower == null) run.bar = { left: cursor, width: box.width, offset: offset - span.height * .12 }
         runs.push(run)
       }
       append(span.text, span.lower == null ? 0 : span.height * (span.fraction ? 1.5 : 1))
@@ -227,5 +259,5 @@ export function layoutCanvasMText(payload: Data, style: Data = {}, measure?: Mea
   const bottom = top - boxHeight
   const corners = [map(min,bottom), map(max,bottom), map(max,top), map(min,top)]
   if (!corners.flat().every(Number.isFinite)) reject()
-  return { ...frame, text: raw, width: boxWidth, corners, lines }
+  return { ...frame, text: raw, width: boxWidth, corners, lines, ...(approximations.size ? { approximations: [...approximations] } : {}) }
 }

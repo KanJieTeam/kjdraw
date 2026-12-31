@@ -10,7 +10,14 @@ function numeric(value, min = 0.01, max = 100) {
     if (!(n >= min && n <= max)) reject();
     return n;
 }
-function localFont(value, family) {
+function localFont(value, family, approximations) {
+    if (value.length > 512) reject();
+    value = value.replace(/\\U\+([0-9a-f]{4})/gi, (_, hex)=>String.fromCharCode(parseInt(hex, 16)));
+    const name = value.split('|', 1)[0];
+    if (!/^[\p{L}\p{N} _-]+$/u.test(name) && /^[\p{L}\p{N} _\p{Pd}\p{Pc}·、。!！?？（）-]{1,80}$/u.test(name) && /\p{L}/u.test(name)) {
+        approximations.add('local-font-fallback');
+        value = 'sans-serif' + value.slice(name.length);
+    }
     const match = /^([\p{L}\p{N} _-]{1,80})(?:(?:\|b([01])\|i([01]))?\|c(\d{1,3})(?:\|p(\d{1,3}))?)?$/u.exec(value);
     if (!match || !match[1].trim() || Number(match[4]) > 255 || Number(match[5]) > 255) reject();
     const fontStyle = (match[3] === '1' ? 'italic ' : '') + (match[2] === '1' ? 'bold ' : '');
@@ -21,7 +28,7 @@ function localFont(value, family) {
         fontStyle
     };
 }
-function paragraphs(raw, family, height, spacing) {
+function paragraphs(raw, family, height, spacing, approximations) {
     let current = {
         spans: [],
         indent: 0,
@@ -70,6 +77,10 @@ function paragraphs(raw, family, height, spacing) {
             continue;
         }
         flush();
+        if (control === 'L' || control === 'l') {
+            style.underline = control === 'L';
+            continue;
+        }
         if (control === 'P') {
             if (c === '\r' && raw[i + 1] === '\n') i++;
             if (result.length >= 4096) reject();
@@ -88,7 +99,7 @@ function paragraphs(raw, family, height, spacing) {
         switch(control){
             case 'F':
             case 'f':
-                Object.assign(style, localFont(arg, family));
+                Object.assign(style, localFont(arg, family, approximations));
                 break;
             case 'A':
                 if (!/^[012]$/.test(arg)) reject();
@@ -110,15 +121,24 @@ function paragraphs(raw, family, height, spacing) {
                 style.color = Number(arg);
                 break;
             case 'p':
-                for (const setting of arg.replace(/^x/, '').split(',')){
-                    if (/^q[lcr]$/.test(setting)) current.column = 'lcr'.indexOf(setting[1]);
-                    else if (setting === 'q*') delete current.column;
-                    else if (setting.startsWith('sm')) current.spacing = spacing * numeric(setting.slice(2), .25, 4);
-                    else if (setting.startsWith('l')) current.left = height * numeric(setting.slice(1), 0, 10000);
-                    else if (setting.startsWith('i')) current.indent = height * numeric(setting.slice(1), -10000, 10000);
-                    else reject();
+                {
+                    let stops = 0;
+                    for (const setting of arg.replace(/^x/, '').split(',')){
+                        if (setting.startsWith('t') || stops && /^[+.\d-]/.test(setting)) {
+                            if (raw.includes('\t') || ++stops > 32) reject();
+                            const stop = setting.replace(/^t/, '');
+                            if (stop !== 'z') numeric(stop, 0, 10000);
+                            continue;
+                        }
+                        if (/^q[lcr]$/.test(setting)) current.column = 'lcr'.indexOf(setting[1]);
+                        else if (setting === 'q*') delete current.column;
+                        else if (setting.startsWith('sm')) current.spacing = spacing * numeric(setting.slice(2), .25, 4);
+                        else if (setting.startsWith('l')) current.left = height * numeric(setting.slice(1), 0, 10000);
+                        else if (setting.startsWith('i')) current.indent = height * numeric(setting.slice(1), -10000, 10000);
+                        else reject();
+                    }
+                    break;
                 }
-                break;
             case 'S':
                 {
                     const fraction = /^([^\\^#/\r\n]+)\/([^\\^#/\r\n]+)$/.exec(arg);
@@ -146,13 +166,17 @@ function paragraphs(raw, family, height, spacing) {
         }
     }
     flush();
-    if (scopes.length) reject();
+    if (scopes.length) {
+        if (scopes.length !== 1 || raw.length > 512 || !/^\{\\f[^;{}\\]+\|[^;{}\\]+;\\C\d{1,3};$/.test(raw)) reject();
+        approximations.add('unterminated-local-font-scope');
+    }
     return result;
 }
 export function layoutCanvasMText(payload, style = {}, measure) {
     const raw = String(payload.text ?? '');
     if (raw.length > 65536 || raw.includes('\0')) reject();
-    if (!/\\[AWHCTpSF]|\\f[^;\\]*\|/.test(raw)) return layoutCadMText(payload, style, measure);
+    if (!/\\[AWHCTpSFLl]|\\f[^;]*\|/.test(raw)) return layoutCadMText(payload, style, measure);
+    const approximations = new Set();
     const frame = layoutCadMText({
         ...payload,
         text: ''
@@ -171,7 +195,7 @@ export function layoutCanvasMText(payload, style = {}, measure) {
         return width;
     };
     const rows = [];
-    for (const p of paragraphs(raw, family, height, frame.lineAdvance / height)){
+    for (const p of paragraphs(raw, family, height, frame.lineAdvance / height, approximations)){
         let boxes = [], width = 0, indent = (p.left ?? 0) + p.indent;
         const push = ()=>{
             if (rows.length >= 4096) reject();
@@ -264,6 +288,11 @@ export function layoutCanvasMText(payload, style = {}, measure) {
                     width: box.width,
                     offset: offset + span.height * 1.25
                 };
+                else if (span.underline && span.lower == null) run.bar = {
+                    left: cursor,
+                    width: box.width,
+                    offset: offset - span.height * .12
+                };
                 runs.push(run);
             };
             append(span.text, span.lower == null ? 0 : span.height * (span.fraction ? 1.5 : 1));
@@ -297,6 +326,11 @@ export function layoutCanvasMText(payload, style = {}, measure) {
         text: raw,
         width: boxWidth,
         corners,
-        lines
+        lines,
+        ...approximations.size ? {
+            approximations: [
+                ...approximations
+            ]
+        } : {}
     };
 }
