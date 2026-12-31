@@ -1408,7 +1408,11 @@ export class KJDrawWorkbench {
     }, { signal })
     this.root.addEventListener('keydown', event => {
       // Modal controls own their keyboard input even if a host replaces the drawing.
-      if (event.target instanceof Element && event.target.closest('dialog,[role="dialog"]')) return
+      if (event.target instanceof Element && event.target.closest('dialog,[role="dialog"]')) {
+        // WebKit can navigate away on Backspace when a non-text control has focus.
+        if (event.key === 'Backspace' && !event.target.closest('input,textarea,[contenteditable]:not([contenteditable="false"])')) event.preventDefault()
+        return
+      }
       if (event.key === 'F8') { event.preventDefault(); void this.#toggleOrtho(); return }
       if (event.key === 'F10') { event.preventDefault(); void this.#togglePolar(); return }
       if (event.key === 'Escape' && this.#fileReadAbort) { event.preventDefault(); this.#fileReadAbort.abort(); return }

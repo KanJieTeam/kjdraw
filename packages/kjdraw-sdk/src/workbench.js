@@ -2515,7 +2515,10 @@ export class KJDrawWorkbench {
             signal
         });
         this.root.addEventListener('keydown', (event)=>{
-            if (event.target instanceof Element && event.target.closest('dialog,[role="dialog"]')) return;
+            if (event.target instanceof Element && event.target.closest('dialog,[role="dialog"]')) {
+                if (event.key === 'Backspace' && !event.target.closest('input,textarea,[contenteditable]:not([contenteditable="false"])')) event.preventDefault();
+                return;
+            }
             if (event.key === 'F8') {
                 event.preventDefault();
                 void this.#toggleOrtho();
