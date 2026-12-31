@@ -645,8 +645,9 @@ function indexHandle(index: DxfIndex, tag: DxfTag): void {
 // The first pass keeps resources and ownership hints, including OBJECTS after
 // ENTITIES. Replay the immutable Blob to import only after resolving those
 // dependencies. Neither pass holds a whole-file byte, text or entity tag array.
-async function* blobEntityBatches(source: Blob, options: DxfReadOptions, index?: DxfIndex): AsyncGenerator<DxfRecord[]> {
-  const limits = readLimits(options), chunkSize = 256 * 1024
+const DXF_STREAM_CHUNK = 256 * 1024
+async function* blobEntityBatches(source: Blob, options: DxfReadOptions, index?: DxfIndex, firstChunk?: Uint8Array): AsyncGenerator<DxfRecord[]> {
+  const limits = readLimits(options), chunkSize = DXF_STREAM_CHUNK
   assertSourceSize(source.size, limits)
   let decoder: TextDecoder | undefined, partial = '', codeLine: string | undefined
   let tagCount = 0, sectionStart = false, inEntities = false, doneEntities = false
@@ -685,7 +686,7 @@ async function* blobEntityBatches(source: Blob, options: DxfReadOptions, index?:
   for (let start = 0; start < source.size; start += chunkSize) {
     abortDXF(options)
     const end = Math.min(source.size, start + chunkSize), final = end === source.size
-    const bytes = new Uint8Array(await source.slice(start, end).arrayBuffer())
+    const bytes = start === 0 && firstChunk ? firstChunk : new Uint8Array(await source.slice(start, end).arrayBuffer())
     abortDXF(options)
     if (index) {
       index.bytesRead = end
@@ -1344,7 +1345,16 @@ class ModelLines {
 async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<KJDocument> {
   const limits = readLimits(options)
   abortDXF(options)
-  const blob = typeof Blob !== 'undefined' && source instanceof Blob && (source.size >= 1024 ** 2 || options.onDxfPreview) && !isBinaryDXF(await source.slice(0,22).arrayBuffer()) ? source : null
+  let blob: Blob | null = null
+  let firstChunk: Uint8Array | undefined
+  if (typeof Blob !== 'undefined' && source instanceof Blob && (source.size >= 1024 ** 2 || options.onDxfPreview)) {
+    assertSourceSize(source.size, limits)
+    // Sniff the actual first streaming chunk so text imports keep two passes.
+    firstChunk = new Uint8Array(await source.slice(0, Math.min(source.size, DXF_STREAM_CHUNK)).arrayBuffer())
+    abortDXF(options)
+    if (!isBinaryDXF(firstChunk)) blob = source
+    else if (source.size === firstChunk.length) source = firstChunk
+  }
   const index: DxfIndex = { tags: [], highestHandle: 0n, bytesRead: 0 }
   const buffered: DxfRecord[][] = []
   if (!blob) {
@@ -1400,7 +1410,7 @@ async function readDXF(source: unknown, options: DxfReadOptions = {}): Promise<K
       if (name) insertNames.add(name)
     }
   }
-  for await (const batch of blob ? blobEntityBatches(blob, options, index) : buffered) {
+  for await (const batch of blob ? blobEntityBatches(blob, options, index, firstChunk) : buffered) {
     if (compact && !compact.add(batch)) compact = null
     sourceCount += batch.length
     for (const record of batch) {
@@ -3271,11 +3281,11 @@ export function createDXFFileAdapter(options: DxfAdapterOptions = {}): Readonly<
       try {
         // A byte prefix may end halfway through a UTF-8 character. These
         // signatures are ASCII, so defer strict decoding to the actual reader.
-        if (typeof Blob !== 'undefined' && source instanceof Blob && isBinaryDXF(await source.slice(0,22).arrayBuffer())) return true
-        if ((source instanceof ArrayBuffer || source instanceof Uint8Array) && isBinaryDXF(source)) return true
-        const text = typeof Blob !== 'undefined' && source instanceof Blob
-          ? new TextDecoder().decode(await source.slice(0, 16384).arrayBuffer())
-          : await sourceText(source, readOptions as DxfReadOptions)
+        const prefix = typeof Blob !== 'undefined' && source instanceof Blob
+          ? await source.slice(0, 16384).arrayBuffer() : undefined
+        const bytes = prefix ?? source
+        if ((bytes instanceof ArrayBuffer || bytes instanceof Uint8Array) && isBinaryDXF(bytes)) return true
+        const text = prefix ? new TextDecoder().decode(prefix) : await sourceText(source, readOptions as DxfReadOptions)
         return /\bSECTION\b/.test(text.slice(0, 4096)) && /\bHEADER\b|\bENTITIES\b/.test(text.slice(0, 16384))
       } catch { return false }
     },

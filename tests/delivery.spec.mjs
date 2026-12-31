@@ -60,7 +60,7 @@ test('binary DXF detection and non-worker document import for buffers and files'
   const bytes = encodeBinaryDXF(await dx.write(doc, { version: '2018' }))
   for (const input of [bytes, new Blob([bytes]), bytes.buffer]) {
     assert.ok(await dx.sniff(input))
-    const copy = await dx.read(input, { dxfWorker: false })
+    const copy = await dx.read(input, { dxfWorker: false, onDxfPreview() {} })
     assert.equal(copy.listEntities({ type: 'CIRCLE' })[0].payload.radius, 3)
   }
 })

@@ -619,8 +619,9 @@ function indexHandle(index, tag) {
     const value = BigInt('0x' + tag.value);
     if (value > index.highestHandle) index.highestHandle = value;
 }
-async function* blobEntityBatches(source, options, index) {
-    const limits = readLimits(options), chunkSize = 256 * 1024;
+const DXF_STREAM_CHUNK = 256 * 1024;
+async function* blobEntityBatches(source, options, index, firstChunk) {
+    const limits = readLimits(options), chunkSize = DXF_STREAM_CHUNK;
     assertSourceSize(source.size, limits);
     let decoder, partial = '', codeLine;
     let tagCount = 0, sectionStart = false, inEntities = false, doneEntities = false;
@@ -672,7 +673,7 @@ async function* blobEntityBatches(source, options, index) {
     for(let start = 0; start < source.size; start += chunkSize){
         abortDXF(options);
         const end = Math.min(source.size, start + chunkSize), final = end === source.size;
-        const bytes = new Uint8Array(await source.slice(start, end).arrayBuffer());
+        const bytes = start === 0 && firstChunk ? firstChunk : new Uint8Array(await source.slice(start, end).arrayBuffer());
         abortDXF(options);
         if (index) {
             index.bytesRead = end;
@@ -2028,7 +2029,15 @@ class ModelLines {
 async function readDXF(source, options = {}) {
     const limits = readLimits(options);
     abortDXF(options);
-    const blob = typeof Blob !== 'undefined' && source instanceof Blob && (source.size >= 1024 ** 2 || options.onDxfPreview) && !isBinaryDXF(await source.slice(0, 22).arrayBuffer()) ? source : null;
+    let blob = null;
+    let firstChunk;
+    if (typeof Blob !== 'undefined' && source instanceof Blob && (source.size >= 1024 ** 2 || options.onDxfPreview)) {
+        assertSourceSize(source.size, limits);
+        firstChunk = new Uint8Array(await source.slice(0, Math.min(source.size, DXF_STREAM_CHUNK)).arrayBuffer());
+        abortDXF(options);
+        if (!isBinaryDXF(firstChunk)) blob = source;
+        else if (source.size === firstChunk.length) source = firstChunk;
+    }
     const index = {
         tags: [],
         highestHandle: 0n,
@@ -2084,7 +2093,7 @@ async function readDXF(source, options = {}) {
             if (name) insertNames.add(name);
         }
     };
-    for await (const batch of blob ? blobEntityBatches(blob, options, index) : buffered){
+    for await (const batch of blob ? blobEntityBatches(blob, options, index, firstChunk) : buffered){
         if (compact && !compact.add(batch)) compact = null;
         sourceCount += batch.length;
         for (const record of batch){
@@ -5102,9 +5111,10 @@ export function createDXFFileAdapter(options = {}) {
         },
         sniff: async (source, readOptions = {})=>{
             try {
-                if (typeof Blob !== 'undefined' && source instanceof Blob && isBinaryDXF(await source.slice(0, 22).arrayBuffer())) return true;
-                if ((source instanceof ArrayBuffer || source instanceof Uint8Array) && isBinaryDXF(source)) return true;
-                const text = typeof Blob !== 'undefined' && source instanceof Blob ? new TextDecoder().decode(await source.slice(0, 16384).arrayBuffer()) : await sourceText(source, readOptions);
+                const prefix = typeof Blob !== 'undefined' && source instanceof Blob ? await source.slice(0, 16384).arrayBuffer() : undefined;
+                const bytes = prefix ?? source;
+                if ((bytes instanceof ArrayBuffer || bytes instanceof Uint8Array) && isBinaryDXF(bytes)) return true;
+                const text = prefix ? new TextDecoder().decode(prefix) : await sourceText(source, readOptions);
                 return /\bSECTION\b/.test(text.slice(0, 4096)) && /\bHEADER\b|\bENTITIES\b/.test(text.slice(0, 16384));
             } catch  {
                 return false;
