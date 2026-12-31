@@ -308,11 +308,12 @@ export async function previewPlanEdit(doc, request, scope = {}) {
     previews.set(result, doc);
     return result;
 }
-export async function applyPlanEdit(doc, preview) {
+export async function applyPlanEdit(doc, preview, canApply) {
     if (previews.get(preview) !== doc || preview.documentId !== doc.id) fail('Expected a live preview from this drawing');
     if (!preview.create.length && !preview.update.length) fail('No remaining geometry');
     if (preview.issues.some((i)=>i.kind === 'overlap')) fail('Resolve face overlaps before applying');
     return doc.transact('Plan geometry', (transaction)=>{
+        if (canApply && canApply() !== true) fail('The plan preview is no longer editable');
         const { transaction: tx } = createCommandEditScope(transaction, 'PLANTOOLS');
         const ids = [];
         for (const { id, points } of preview.update){

@@ -149,16 +149,27 @@ export function createToolDock(o: ToolDockOptions) {
   const key = 'kjdraw.tools.v1'
   const pins = root.querySelector<HTMLElement>('.kj-pins')
   let favorites: number[] = []
-  try {
-    const ids: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
-    if (Array.isArray(ids)) favorites = [...new Set(ids.filter(valid))].slice(0, 6)
-  } catch {}
+  const readPins = () => {
+    try {
+      const ids: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
+      if (Array.isArray(ids)) favorites = [...new Set(ids.filter(valid))].slice(0, 6)
+    } catch {}
+  }
   const refresh = () => {
     if (!pins) return
     pins.replaceChildren()
     for (const n of favorites) element(pins, 'button', names[n - 1]).onclick = () => o.open(n)
   }
-  refresh()
+  const sync = () => {
+    readPins()
+    refresh()
+  }
+  // Storage events only reach other windows. Notify sibling editors here too.
+  window.addEventListener(key, sync, { signal })
+  window.addEventListener('storage', (event) => {
+    if (event.key === key || event.key === null) sync()
+  }, { signal })
+  sync()
   function show(n: number): HTMLDialogElement {
     if (!valid(n) || signal.aborted) throw Error('Invalid tool')
     const doc = o.getDocument(),
@@ -208,15 +219,23 @@ export function createToolDock(o: ToolDockOptions) {
                 o.open(i)
                 return
               }
-              favorites = favorites.includes(i)
+              const pinned = btn.getAttribute('aria-pressed') === 'true'
+              if (!edit.title) readPins()
+              if (favorites.includes(i) !== pinned || (!pinned && favorites.length >= 6)) {
+                refresh()
+                render()
+                return
+              }
+              favorites = pinned
                 ? favorites.filter((v) => v !== i)
                 : [...favorites, i]
               try {
                 localStorage.setItem(key, JSON.stringify(favorites))
+                window.dispatchEvent(new Event(key))
               } catch {
+                refresh()
                 edit.title = t('Session only', '仅当前会话')
               }
-              refresh()
               render()
             }
           }

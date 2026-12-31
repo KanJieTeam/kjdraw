@@ -1407,6 +1407,8 @@ export class KJDrawWorkbench {
       if (session.state.canFinish) { event.preventDefault(); void this.#finishDraft(false) }
     }, { signal })
     this.root.addEventListener('keydown', event => {
+      // Modal controls own their keyboard input even if a host replaces the drawing.
+      if (event.target instanceof Element && event.target.closest('dialog,[role="dialog"]')) return
       if (event.key === 'F8') { event.preventDefault(); void this.#toggleOrtho(); return }
       if (event.key === 'F10') { event.preventDefault(); void this.#togglePolar(); return }
       if (event.key === 'Escape' && this.#fileReadAbort) { event.preventDefault(); this.#fileReadAbort.abort(); return }

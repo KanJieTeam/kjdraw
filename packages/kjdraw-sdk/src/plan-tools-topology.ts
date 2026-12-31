@@ -317,7 +317,12 @@ export async function previewPlanEdit(
   previews.set(result, doc)
   return result
 }
-export async function applyPlanEdit(doc: KJDocument, preview: KJPlanPreview) {
+/** A host can revoke a queued approval before the transaction begins. */
+export async function applyPlanEdit(
+  doc: KJDocument,
+  preview: KJPlanPreview,
+  canApply?: () => boolean,
+) {
   if (previews.get(preview) !== doc || preview.documentId !== doc.id)
     fail('Expected a live preview from this drawing')
   if (!preview.create.length && !preview.update.length) fail('No remaining geometry')
@@ -326,6 +331,7 @@ export async function applyPlanEdit(doc: KJDocument, preview: KJPlanPreview) {
   return doc.transact(
     'Plan geometry',
     (transaction) => {
+      if (canApply && canApply() !== true) fail('The plan preview is no longer editable')
       const { transaction: tx } = createCommandEditScope(transaction, 'PLANTOOLS')
       const ids: string[] = []
       for (const { id, points } of preview.update) {

@@ -275,7 +275,18 @@ export function openPlanToolsPanel(options: KJPlanPanelOptions): HTMLDialogEleme
     paint([])
   }
   const current = () =>
-    options.getDocument() === doc && doc!.revision === revision && dialog.open && !signal?.aborted
+    options.getDocument() === doc &&
+    doc!.revision === revision &&
+    dialog.open &&
+    dialog.isConnected &&
+    !signal?.aborted
+  // A switch away and back while waiting must also invalidate an earlier approval.
+  let editEpoch = 0
+  const onHostChange = () => {
+    if (!current() || !options.canEdit?.()) editEpoch++
+  }
+  root.addEventListener('kjdraw:document', onHostChange)
+  root.addEventListener('kjdraw:space', onHostChange)
   const requireCurrent = () => {
     if (!current())
       throw Error(t('Drawing changed. Reopen this tool.', '图纸已变化，请重新打开工具。'))
@@ -819,6 +830,9 @@ export function openPlanToolsPanel(options: KJPlanPanelOptions): HTMLDialogEleme
     reset()
     const token = generation,
       op = Number(operation.value)
+    const epoch = editEpoch
+    const editable = () =>
+      epoch === editEpoch && token === generation && current() && options.canEdit?.() === true
     const scope = {
       layerId: inputs.has('layer') ? value('layer') : '',
       tolerance: inputs.has('tol') ? num('tol') : 0.1,
@@ -881,9 +895,13 @@ export function openPlanToolsPanel(options: KJPlanPanelOptions): HTMLDialogEleme
         ' · ' +
         status.textContent
       if (strokes.length && !p.issues.some((i) => i.kind === 'overlap'))
-        commit = () => applyPlanEdit(doc!, p)
+        commit = () => applyPlanEdit(doc!, p, editable)
     } else {
       const branch = doc!.fork()
+      const checkWrite = (target: KJDocument) => {
+        if (target !== branch && !editable())
+          throw Error(t('Preview expired. Review the edit again.', '预览已失效，请重新检查。'))
+      }
       let write: (doc: KJDocument) => Promise<unknown>
       if (op === 44) {
         const source = value('source'),
@@ -908,9 +926,16 @@ export function openPlanToolsPanel(options: KJPlanPanelOptions): HTMLDialogEleme
                   dy: num('dy'),
                 }
         write = (d) =>
-          d.transact('Plan array', (tx) => setPlanArray(tx, id, params), {
-            expectedRevision: revision,
-          })
+          d.transact(
+            'Plan array',
+            (tx) => {
+              checkWrite(d)
+              return setPlanArray(tx, id, params)
+            },
+            {
+              expectedRevision: revision,
+            },
+          )
       } else {
         const list = structuredClone(model.constraints)
         if (!list.length && !readPlanModel(doc!).constraints.length)
@@ -941,9 +966,16 @@ export function openPlanToolsPanel(options: KJPlanPanelOptions): HTMLDialogEleme
           return
         }
         write = (d) =>
-          d.transact('Plan constraints', (tx) => setPlanConstraints(tx, list), {
-            expectedRevision: revision,
-          })
+          d.transact(
+            'Plan constraints',
+            (tx) => {
+              checkWrite(d)
+              return setPlanConstraints(tx, list)
+            },
+            {
+              expectedRevision: revision,
+            },
+          )
       }
       await write(branch)
       if (token !== generation) return
@@ -1097,6 +1129,8 @@ export function openPlanToolsPanel(options: KJPlanPanelOptions): HTMLDialogEleme
   close.onclick = () => dialog.close()
   const remove = () => {
     generation++
+    root.removeEventListener('kjdraw:document', onHostChange)
+    root.removeEventListener('kjdraw:space', onHostChange)
     observer.disconnect()
     dialog.remove()
     signal?.removeEventListener('abort', remove)

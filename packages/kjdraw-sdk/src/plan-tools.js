@@ -269,7 +269,13 @@ export function openPlanToolsPanel(options) {
         updateAccents();
         paint([]);
     }
-    const current = ()=>options.getDocument() === doc && doc.revision === revision && dialog.open && !signal?.aborted;
+    const current = ()=>options.getDocument() === doc && doc.revision === revision && dialog.open && dialog.isConnected && !signal?.aborted;
+    let editEpoch = 0;
+    const onHostChange = ()=>{
+        if (!current() || !options.canEdit?.()) editEpoch++;
+    };
+    root.addEventListener('kjdraw:document', onHostChange);
+    root.addEventListener('kjdraw:space', onHostChange);
     const requireCurrent = ()=>{
         if (!current()) throw Error(t('Drawing changed. Reopen this tool.', '图纸已变化，请重新打开工具。'));
     };
@@ -790,6 +796,8 @@ export function openPlanToolsPanel(options) {
         requireCurrent();
         reset();
         const token = generation, op = Number(operation.value);
+        const epoch = editEpoch;
+        const editable = ()=>epoch === editEpoch && token === generation && current() && options.canEdit?.() === true;
         const scope = {
             layerId: inputs.has('layer') ? value('layer') : '',
             tolerance: inputs.has('tol') ? num('tol') : 0.1,
@@ -862,9 +870,12 @@ export function openPlanToolsPanel(options) {
             paint(strokes);
             showIssues(p.issues);
             status.textContent = t('Objects', '图元') + ' ' + (p.create.length + p.update.length) + ' · ' + status.textContent;
-            if (strokes.length && !p.issues.some((i)=>i.kind === 'overlap')) commit = ()=>applyPlanEdit(doc, p);
+            if (strokes.length && !p.issues.some((i)=>i.kind === 'overlap')) commit = ()=>applyPlanEdit(doc, p, editable);
         } else {
             const branch = doc.fork();
+            const checkWrite = (target)=>{
+                if (target !== branch && !editable()) throw Error(t('Preview expired. Review the edit again.', '预览已失效，请重新检查。'));
+            };
             let write;
             if (op === 44) {
                 const source = value('source'), id = value('name');
@@ -885,7 +896,10 @@ export function openPlanToolsPanel(options) {
                     dx: num('dx'),
                     dy: num('dy')
                 };
-                write = (d)=>d.transact('Plan array', (tx)=>setPlanArray(tx, id, params), {
+                write = (d)=>d.transact('Plan array', (tx)=>{
+                        checkWrite(d);
+                        return setPlanArray(tx, id, params);
+                    }, {
                         expectedRevision: revision
                     });
             } else {
@@ -907,7 +921,10 @@ export function openPlanToolsPanel(options) {
                     paint(marks);
                     return;
                 }
-                write = (d)=>d.transact('Plan constraints', (tx)=>setPlanConstraints(tx, list), {
+                write = (d)=>d.transact('Plan constraints', (tx)=>{
+                        checkWrite(d);
+                        return setPlanConstraints(tx, list);
+                    }, {
                         expectedRevision: revision
                     });
             }
@@ -1094,6 +1111,8 @@ export function openPlanToolsPanel(options) {
     close.onclick = ()=>dialog.close();
     const remove = ()=>{
         generation++;
+        root.removeEventListener('kjdraw:document', onHostChange);
+        root.removeEventListener('kjdraw:space', onHostChange);
         observer.disconnect();
         dialog.remove();
         signal?.removeEventListener('abort', remove);

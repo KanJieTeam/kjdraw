@@ -136,18 +136,32 @@ export function createToolDock(o) {
     const key = 'kjdraw.tools.v1';
     const pins = root.querySelector('.kj-pins');
     let favorites = [];
-    try {
-        const ids = JSON.parse(localStorage.getItem(key) ?? '[]');
-        if (Array.isArray(ids)) favorites = [
-            ...new Set(ids.filter(valid))
-        ].slice(0, 6);
-    } catch  {}
+    const readPins = ()=>{
+        try {
+            const ids = JSON.parse(localStorage.getItem(key) ?? '[]');
+            if (Array.isArray(ids)) favorites = [
+                ...new Set(ids.filter(valid))
+            ].slice(0, 6);
+        } catch  {}
+    };
     const refresh = ()=>{
         if (!pins) return;
         pins.replaceChildren();
         for (const n of favorites)element(pins, 'button', names[n - 1]).onclick = ()=>o.open(n);
     };
-    refresh();
+    const sync = ()=>{
+        readPins();
+        refresh();
+    };
+    window.addEventListener(key, sync, {
+        signal
+    });
+    window.addEventListener('storage', (event)=>{
+        if (event.key === key || event.key === null) sync();
+    }, {
+        signal
+    });
+    sync();
     function show(n) {
         if (!valid(n) || signal.aborted) throw Error('Invalid tool');
         const doc = o.getDocument(), revision = doc?.revision;
@@ -222,16 +236,24 @@ export function createToolDock(o) {
                                 o.open(i);
                                 return;
                             }
-                            favorites = favorites.includes(i) ? favorites.filter((v)=>v !== i) : [
+                            const pinned = btn.getAttribute('aria-pressed') === 'true';
+                            if (!edit.title) readPins();
+                            if (favorites.includes(i) !== pinned || !pinned && favorites.length >= 6) {
+                                refresh();
+                                render();
+                                return;
+                            }
+                            favorites = pinned ? favorites.filter((v)=>v !== i) : [
                                 ...favorites,
                                 i
                             ];
                             try {
                                 localStorage.setItem(key, JSON.stringify(favorites));
+                                window.dispatchEvent(new Event(key));
                             } catch  {
+                                refresh();
                                 edit.title = t('Session only', '仅当前会话');
                             }
-                            refresh();
                             render();
                         };
                     }

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createKJDrawSDK } from '../src/sdk.js'
@@ -99,7 +99,7 @@ test('existing unrelated MCP settings are planned without printing or changing p
 
 test('an exact existing KJDraw entry is unchanged; an unrelated entry conflict is never overwritten', async t => {
   const workspace = await fixture(t)
-  const desired = { command: process.execPath, args: [mcpBin, '--workspace', workspace, '--input', 'fixture.kjd', '--proposals', 'kjdraw-pending.json'] }
+  const desired = { command: process.execPath, args: [mcpBin, '--workspace', await realpath(workspace), '--input', 'fixture.kjd', '--proposals', 'kjdraw-pending.json'] }
   const unchangedFile = join(workspace, '.kimi-code', 'mcp.json')
   const conflictFile = join(workspace, '.zcode', 'config.json')
   await mkdir(dirname(unchangedFile), { recursive: true })

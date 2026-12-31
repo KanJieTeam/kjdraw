@@ -58,7 +58,8 @@ export interface KJPlanPreview {
 export declare function inspectPlanNetwork(rows: readonly Row[], scope?: KJPlanScope): Promise<KJPlanIssue[]>;
 /** Approving a preview binds the exact geometry to this document and revision. */
 export declare function previewPlanEdit(doc: KJDocument, request: KJPlanEdit, scope?: KJPlanScope): Promise<KJPlanPreview>;
-export declare function applyPlanEdit(doc: KJDocument, preview: KJPlanPreview): Promise<string[]>;
+/** A host can revoke a queued approval before the transaction begins. */
+export declare function applyPlanEdit(doc: KJDocument, preview: KJPlanPreview, canApply?: () => boolean): Promise<string[]>;
 /** Enumerate alternative simple routes by deviating at branch vertices of the shortest route. */
 export declare function tracePlanPaths(rows: readonly Row[], start: P, end: P, scope?: KJPlanScope): Promise<KJPlanRoute[]>;
 export declare function inspectPlanFaces(rows: readonly Row[], scope?: KJPlanScope): Promise<KJPlanIssue[]>;
